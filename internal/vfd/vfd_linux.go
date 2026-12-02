@@ -4,9 +4,9 @@ package vfd
 
 /*
 #cgo linux,arm64 CFLAGS: -I${SRCDIR}/lib/aarch64/static
-#cgo linux,arm64 LDFLAGS: -L${SRCDIR}/lib/aarch64/static -l:libch347.a -lpthread
+#cgo linux,arm64 LDFLAGS: ${SRCDIR}/lib/aarch64/static/libch347.a -lpthread
 #cgo linux,amd64 CFLAGS: -I${SRCDIR}/lib/x64/static
-#cgo linux,amd64 LDFLAGS: -L${SRCDIR}/lib/x64/static -l:libch347.a -lpthread
+#cgo linux,amd64 LDFLAGS: ${SRCDIR}/lib/x64/static/libch347.a -lpthread
 #include "xkvm_vfd.h"
 #include <stdlib.h>
 */
