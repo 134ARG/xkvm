@@ -2,6 +2,16 @@
 
 This document summarizes the major changes made to XKVM during its evolution from the original JetKVM embedded system to a full Linux-based KVM-over-IP solution.
 
+## Version 0.2.2 (2026-12-03)
+
+### VU Meters
+- Added PWM VU meters for controlled-host CPU and memory usage
+- Added independent PWM chip/channel selection and 100% scale/full-range display modes in Hardware settings
+- Added live configuration, smooth needle movement, and automatic zeroing on stale telemetry
+
+### Build and Release
+- Fixed cgo compatibility when linking the CH347 static library
+
 ## Version 0.2.1 (2026-08-14)
 
 ### Video
