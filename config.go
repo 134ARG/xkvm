@@ -129,6 +129,7 @@ type Config struct {
 	HostMetricsListenPort int                  `json:"host_metrics_listen_port"`
 	VFDEnabled            bool                 `json:"vfd_enabled"`
 	VFDDevicePath         string               `json:"vfd_device_path"`
+	VU                    VUConfig             `json:"vu"`
 	SerialPortPath        string               `json:"serial_port_path"`
 }
 
@@ -202,6 +203,7 @@ func getDefaultConfig() Config {
 		HostMetricsListenPort: 9101,
 		VFDEnabled:            false,
 		VFDDevicePath:         "",
+		VU:                    defaultVUConfig(),
 		SerialPortPath:        "",
 	}
 }

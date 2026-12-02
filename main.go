@@ -147,6 +147,7 @@ func Main() {
 	initSerialPort()
 	initHostMetricsListener()
 	initVFD()
+	initVU()
 
 	setProcTitle("ready")
 
@@ -155,6 +156,7 @@ func Main() {
 	<-sigs
 
 	logger.Log().Msg("XKVM Shutting Down")
+	shutdownVU()
 	if gadget != nil {
 		if err := gadget.Close(); err != nil {
 			usbLogger.Warn().Err(err).Msg("failed to close USB gadget")

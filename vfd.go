@@ -64,6 +64,7 @@ type hostMetricsPayload struct {
 var vfdState = struct {
 	sync.Mutex
 	hostMetrics VFDHostMetrics
+	childMu     sync.Mutex
 	childStdin  io.WriteCloser
 }{}
 
@@ -75,21 +76,42 @@ const (
 )
 
 func initHostMetricsListener() {
-	if !config.HostMetricsEnabled && !config.VFDEnabled {
+	configLock.Lock()
+	enabled := config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled
+	port := config.HostMetricsListenPort
+	configLock.Unlock()
+	if !enabled {
 		return
 	}
-
-	listenPort := config.HostMetricsListenPort
-	if listenPort <= 0 {
-		listenPort = 9101
+	if err := startHostMetricsListener(port); err != nil {
+		logger.Warn().Err(err).Msg("failed to start host metrics listener")
 	}
+}
 
-	go runVFDHostMetricsServer(listenPort)
+var hostMetricsListener struct {
+	sync.Mutex
+	listener net.Listener
+}
 
-	logger.Info().
-		Int("listen_port", listenPort).
-		Bool("required_by_vfd", config.VFDEnabled).
-		Msg("host metrics listener initialized")
+// VU can be enabled live. Reuse the existing listener if already running;
+// changing its port still requires a restart, as in the existing settings.
+func startHostMetricsListener(port int) error {
+	hostMetricsListener.Lock()
+	defer hostMetricsListener.Unlock()
+	if hostMetricsListener.listener != nil {
+		return nil
+	}
+	if port <= 0 {
+		port = 9101
+	}
+	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		return fmt.Errorf("listen for host metrics on %d: %w", port, err)
+	}
+	hostMetricsListener.listener = listener
+	go runVFDHostMetricsServer(listener)
+	logger.Info().Int("port", port).Msg("host metrics server started")
+	return nil
 }
 
 func initVFD() {
@@ -195,19 +217,19 @@ func startVFDChildAttempt(devicePath string) (func(), bool) {
 		return nil, false
 	}
 
-	vfdState.Lock()
+	vfdState.childMu.Lock()
 	vfdState.childStdin = stdin
-	vfdState.Unlock()
+	vfdState.childMu.Unlock()
 
 	logger.Info().Int("pid", cmd.Process.Pid).Msg("VFD renderer started")
 
 	waitExit := func() {
 		waitErr := cmd.Wait()
-		vfdState.Lock()
+		vfdState.childMu.Lock()
 		if vfdState.childStdin == stdin {
 			vfdState.childStdin = nil
 		}
-		vfdState.Unlock()
+		vfdState.childMu.Unlock()
 		_ = stdin.Close()
 		if waitErr != nil {
 			logger.Warn().Err(waitErr).Msg("VFD renderer exited")
@@ -218,15 +240,8 @@ func startVFDChildAttempt(devicePath string) (func(), bool) {
 	return waitExit, true
 }
 
-func runVFDHostMetricsServer(port int) {
-	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
-	if err != nil {
-		logger.Warn().Err(err).Int("port", port).Msg("failed to listen for host metrics")
-		return
-	}
+func runVFDHostMetricsServer(listener net.Listener) {
 	defer listener.Close()
-
-	logger.Info().Int("port", port).Msg("host metrics server started")
 
 	for {
 		conn, err := listener.Accept()
@@ -299,8 +314,8 @@ func writeVFDChildMetrics(metrics VFDHostMetrics) {
 	}
 	payload = append(payload, '\n')
 
-	vfdState.Lock()
-	defer vfdState.Unlock()
+	vfdState.childMu.Lock()
+	defer vfdState.childMu.Unlock()
 	if vfdState.childStdin == nil {
 		return
 	}
@@ -318,9 +333,11 @@ func ptr[T any](value T) *T {
 }
 
 func rpcGetVFDConfig() (VFDConfig, error) {
+	configLock.Lock()
+	defer configLock.Unlock()
 	return VFDConfig{
 		Enabled:               config.VFDEnabled,
-		HostMetricsEnabled:    config.HostMetricsEnabled || config.VFDEnabled,
+		HostMetricsEnabled:    config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled,
 		DevicePath:            config.VFDDevicePath,
 		HostMetricsListenPort: config.HostMetricsListenPort,
 	}, nil
@@ -331,13 +348,15 @@ func rpcSetVFDConfig(vfdConfig VFDConfig) error {
 		return fmt.Errorf("invalid host metrics listen port: %d", vfdConfig.HostMetricsListenPort)
 	}
 
+	configLock.Lock()
 	config.VFDEnabled = vfdConfig.Enabled
 	config.HostMetricsEnabled = vfdConfig.HostMetricsEnabled
-	if config.VFDEnabled {
+	if config.VFDEnabled || config.VU.Enabled {
 		config.HostMetricsEnabled = true
 	}
 	config.VFDDevicePath = vfdConfig.DevicePath
 	config.HostMetricsListenPort = vfdConfig.HostMetricsListenPort
+	configLock.Unlock()
 	return SaveConfig()
 }
 

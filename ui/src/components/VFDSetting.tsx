@@ -54,7 +54,7 @@ function FeatureToggle({
   );
 }
 
-export function VFDSetting() {
+export function VFDSetting({ vuEnabled = false }: { vuEnabled?: boolean }) {
   const { send } = useJsonRpc();
   const [vfdConfig, setVFDConfig] = useState<VFDConfig>(defaultConfig);
 
@@ -63,7 +63,7 @@ export function VFDSetting() {
       if ("error" in resp) return;
       setVFDConfig({ ...defaultConfig, ...((resp.result as Partial<VFDConfig>) || {}) });
     });
-  }, [send]);
+  }, [send, vuEnabled]);
 
   const saveVFDConfig = useCallback(
     (updated: VFDConfig) => {
@@ -81,7 +81,7 @@ export function VFDSetting() {
     [send],
   );
 
-  const hostMetricsEnabled = vfdConfig.hostMetricsEnabled || vfdConfig.enabled;
+  const hostMetricsEnabled = vfdConfig.hostMetricsEnabled || vfdConfig.enabled || vuEnabled;
 
   return (
     <div className="space-y-4">
@@ -94,12 +94,12 @@ export function VFDSetting() {
           <FeatureToggle
             label={m.vfd_host_metrics_enabled()}
             description={
-              vfdConfig.enabled
+              vfdConfig.enabled || vuEnabled
                 ? m.vfd_host_metrics_required_description()
                 : m.vfd_host_metrics_enabled_description()
             }
             checked={hostMetricsEnabled}
-            disabled={vfdConfig.enabled}
+            disabled={vfdConfig.enabled || vuEnabled}
             onChange={(e: ChangeEvent<HTMLInputElement>) => {
               saveVFDConfig({ ...vfdConfig, hostMetricsEnabled: e.target.checked });
             }}
