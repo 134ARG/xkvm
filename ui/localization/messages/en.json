@@ -950,6 +950,8 @@
     "virtual_keyboard_header": "Virtual Keyboard",
     "vu_cpu": "CPU",
     "vu_description": "Display controlled-host CPU and memory usage on PWM VU meters.",
+    "vu_dj_mode": "DJ mode",
+    "vu_dj_mode_description": "Swing both needles in opposite directions. Turn off to return smoothly to live metrics.",
     "vu_enabled": "Enable VU meters",
     "vu_enabled_description": "Also starts the host metrics receiver. Changes take effect immediately.",
     "vu_load_error": "Failed to load VU settings: {error}",

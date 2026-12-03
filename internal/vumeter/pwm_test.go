@@ -7,7 +7,41 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestDJDuties(t *testing.T) {
+	for _, tt := range []struct {
+		elapsed time.Duration
+		want    [2]float64
+	}{
+		{0, [2]float64{46, 46}},
+		{500 * time.Millisecond, [2]float64{84, 8}},
+		{time.Second, [2]float64{46, 46}},
+		{1500 * time.Millisecond, [2]float64{8, 84}},
+		{2 * time.Second, [2]float64{46, 46}},
+		{24*time.Hour + 500*time.Millisecond, [2]float64{84, 8}},
+	} {
+		got := DJDuties(tt.elapsed)
+		for i := range got {
+			if math.Abs(got[i]-tt.want[i]) > 0.001 {
+				t.Errorf("DJDuties(%s)[%d] = %v, want %v", tt.elapsed, i, got[i], tt.want[i])
+			}
+		}
+	}
+	for elapsed := time.Duration(0); elapsed < 2*time.Second; elapsed += time.Millisecond {
+		pair := DJDuties(elapsed)
+		opposite := DJDuties(elapsed + time.Second)
+		for i, duty := range pair {
+			if duty < 8 || duty > 84 || math.IsNaN(duty) {
+				t.Fatalf("DJ duty outside calibrated travel at %s: %v", elapsed, pair)
+			}
+			if math.Abs(duty-opposite[1-i]) > 0.001 {
+				t.Fatalf("DJ needles lost half-cycle phase offset at %s", elapsed)
+			}
+		}
+	}
+}
 
 func TestDutyCalibration(t *testing.T) {
 	for _, tt := range []struct {

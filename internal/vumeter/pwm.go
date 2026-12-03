@@ -53,6 +53,14 @@ func Duty(util float64, mode string) float64 {
 	return lut[len(lut)-1].duty
 }
 
+// DJDuties returns two opposing sine waves over a two-second cycle. The
+// calibrated 8..84% duty range leaves room before both mechanical end stops.
+func DJDuties(elapsed time.Duration) [2]float64 {
+	const period = 2 * time.Second
+	swing := 38 * math.Sin(2*math.Pi*float64(elapsed%period)/float64(period))
+	return [2]float64{46 + swing, 46 - swing}
+}
+
 type Chip struct {
 	Path     string `json:"path"`
 	Channels int    `json:"channels"`

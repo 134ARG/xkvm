@@ -1027,6 +1027,8 @@
     "virtual_keyboard_header": "虚拟键盘",
     "vu_cpu": "CPU",
     "vu_description": "通过 PWM VU 表显示被控主机的 CPU 和内存占用。",
+    "vu_dj_mode": "DJ 模式",
+    "vu_dj_mode_description": "两只表针反向往返摆动，关闭后平滑恢复实时指标。",
     "vu_enabled": "启用 VU 表",
     "vu_enabled_description": "同时启动主机指标接收器。设置更改即时生效。",
     "vu_load_error": "加载 VU 设置失败：{error}",

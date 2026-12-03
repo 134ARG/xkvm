@@ -78,11 +78,13 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 | `sensor_env_chip`<br>`sensor_soc_chip` | hwmon 芯片选择 | hwmon 芯片名 |
 | `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature 选择 | hwmon feature 名 |
 | `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path` | 主机指标接收器与 VFD 显示支持 | 布尔值、TCP 端口、设备路径字符串 |
-| `vu` | PWM VU 表 | `{enabled,cpu:{chip,channel,mode},ram:{chip,channel,mode}}`；<br>`mode` 为 `scale_100` 或 `full_range`，`channel: -1` 禁用该路输出 |
+| `vu` | PWM VU 表 | `{enabled,djMode,cpu:{chip,channel,mode},ram:{chip,channel,mode}}`；<br>`mode` 为 `scale_100` 或 `full_range`，`channel: -1` 禁用该路输出 |
 | `serial_port_path` | 串口控制台设备 | 串口设备路径；`""` 禁用串口控制台 |
 | `wake_on_lan_devices` | 已废弃的 Wake-on-LAN 列表 | 已废弃的 `{name,macAddress}` 数组 |
 
 VU 表可在硬件设置中分别选择 CPU／内存的 PWM 芯片、通道和显示模式，更改即时生效。固定标定使用 1 kHz、normal 极性：`scale_100` 满载以 43% PWM 指向 0 dB，`full_range` 满载以 97% PWM 指向 +6 dB。主机指标超过 3 秒未更新时指针回零。
+
+DJ 模式下，两只表针以半周期相位差反向摆动，完整周期为 2 秒，PWM 占空比范围为 8%～84%，开启和退出均有半秒平滑过渡。该模式不依赖主机遥测，关闭后恢复最新实时读数。
 
 ## 演示
 

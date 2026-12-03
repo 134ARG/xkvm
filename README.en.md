@@ -78,11 +78,13 @@ Missing keys use built-in defaults. Deprecated rows are kept for old config comp
 | `sensor_env_chip`<br>`sensor_soc_chip` | hwmon chip selectors | hwmon chip names |
 | `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature selectors | hwmon feature names |
 | `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path` | Host metrics receiver and VFD display support | booleans, TCP port, device path string |
-| `vu` | PWM VU meters | `{enabled,cpu:{chip,channel,mode},ram:{chip,channel,mode}}`;<br>`mode`: `scale_100` or `full_range`; `channel: -1` disables that output |
+| `vu` | PWM VU meters | `{enabled,djMode,cpu:{chip,channel,mode},ram:{chip,channel,mode}}`;<br>`mode`: `scale_100` or `full_range`; `channel: -1` disables that output |
 | `serial_port_path` | Serial console device | serial device path; `""` disables serial console |
 | `wake_on_lan_devices` | Deprecated Wake-on-LAN list | deprecated array of `{name,macAddress}` |
 
 VU meters have independent CPU/memory PWM chip, channel, and mode selectors in Hardware settings. Changes apply immediately. The fixed calibration uses 1 kHz, normal polarity: `scale_100` reaches 0 dB at 43% PWM; `full_range` reaches +6 dB at 97% PWM. No host metrics for 3 seconds returns the needles to zero.
+
+DJ mode swings both needles 180 degrees out of phase over a two-second cycle, using 8–84% PWM duty with a half-second transition in and out. It runs independently of host telemetry and returns to the latest live readings when disabled.
 
 ## Demo
 

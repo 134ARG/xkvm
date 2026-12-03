@@ -11,6 +11,8 @@ import (
 	"github.com/134ARG/xkvm/internal/vumeter"
 )
 
+const vuDJTransition = 500 * time.Millisecond
+
 type VUChannelConfig struct {
 	Chip    string `json:"chip"`
 	Channel int    `json:"channel"`
@@ -19,6 +21,7 @@ type VUChannelConfig struct {
 
 type VUConfig struct {
 	Enabled bool            `json:"enabled"`
+	DJMode  bool            `json:"djMode"`
 	CPU     VUChannelConfig `json:"cpu"`
 	RAM     VUChannelConfig `json:"ram"`
 }
@@ -119,6 +122,8 @@ func runVUWorker() {
 
 	var outputs [2]*vumeter.Output
 	var duties [2]float64
+	var djBlend [2]float64
+	var djStart time.Time
 	var lastAttempt [2]time.Time
 	var applied VUConfig
 	closeOutputs := func() {
@@ -131,6 +136,8 @@ func runVUWorker() {
 			outputs[i] = nil
 		}
 		duties = [2]float64{}
+		djBlend = [2]float64{}
+		djStart = time.Time{}
 		lastAttempt = [2]time.Time{}
 	}
 	defer closeOutputs()
@@ -154,6 +161,13 @@ func runVUWorker() {
 			if !cfg.Enabled {
 				continue
 			}
+			if cfg.DJMode && djStart.IsZero() {
+				djStart = now
+			}
+			var djTargets [2]float64
+			if !djStart.IsZero() {
+				djTargets = vumeter.DJDuties(now.Sub(djStart))
+			}
 			metrics, _ := rpcGetVFDHostMetrics()
 			fresh := metrics.Connected && metrics.UpdatedAt > 0 && now.UnixMilli()-metrics.UpdatedAt <= 3000
 			values := [2]*float64{metrics.CPUUtil, metrics.RAMUtil}
@@ -173,6 +187,7 @@ func runVUWorker() {
 					}
 					outputs[i] = output
 					duties[i] = 0
+					djBlend[i] = 0
 				}
 				target := 0.0
 				if fresh && values[i] != nil {
@@ -186,12 +201,27 @@ func runVUWorker() {
 				if target == 0 && duties[i] < 0.05 {
 					duties[i] = 0
 				}
-				if err := outputs[i].Set(duties[i]); err != nil {
+				// Keep following metrics behind DJ mode so exiting returns to the
+				// latest reading. Only the transition blends; the sine wave itself
+				// bypasses the per-meter smoothing to preserve its phase and range.
+				step := dt / vuDJTransition.Seconds()
+				if cfg.DJMode {
+					djBlend[i] = math.Min(1, djBlend[i]+step)
+				} else {
+					djBlend[i] = math.Max(0, djBlend[i]-step)
+				}
+				blend := djBlend[i] * djBlend[i] * (3 - 2*djBlend[i])
+				duty := duties[i]*(1-blend) + djTargets[i]*blend
+				if err := outputs[i].Set(duty); err != nil {
 					logger.Warn().Err(err).Str("chip", channel.Chip).Int("channel", channel.Channel).Msg("failed to update VU output")
 					_ = outputs[i].Close()
 					outputs[i] = nil
+					djBlend[i] = 0
 					lastAttempt[i] = now
 				}
+			}
+			if !cfg.DJMode && djBlend == [2]float64{} {
+				djStart = time.Time{}
 			}
 		}
 	}

@@ -20,6 +20,7 @@ interface VUChannelConfig {
 
 interface VUConfig {
   enabled: boolean;
+  djMode: boolean;
   cpu: VUChannelConfig;
   ram: VUChannelConfig;
 }
@@ -31,6 +32,7 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
   const [chips, setChips] = useState<PWMChip[]>([]);
   const [vuConfig, setVUConfig] = useState<VUConfig>({
     enabled: false,
+    djMode: false,
     cpu: { ...emptyChannel },
     ram: { ...emptyChannel },
   });
@@ -85,13 +87,22 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
     <div className="space-y-4">
       <div className="h-px w-full bg-slate-800/10 dark:bg-slate-300/20" />
       <SettingsSectionHeader title={m.vu_title()} description={m.vu_description()} />
-      <CheckboxWithLabel
-        label={m.vu_enabled()}
-        description={m.vu_enabled_description()}
-        checked={vuConfig.enabled}
-        disabled={!loaded || saving}
-        onChange={e => saveConfig({ ...vuConfig, enabled: e.target.checked })}
-      />
+      <div className="flex flex-col items-start gap-3">
+        <CheckboxWithLabel
+          label={m.vu_enabled()}
+          description={m.vu_enabled_description()}
+          checked={vuConfig.enabled}
+          disabled={!loaded || saving}
+          onChange={e => saveConfig({ ...vuConfig, enabled: e.target.checked })}
+        />
+        <CheckboxWithLabel
+          label={m.vu_dj_mode()}
+          description={m.vu_dj_mode_description()}
+          checked={vuConfig.djMode}
+          disabled={!loaded || saving || !vuConfig.enabled}
+          onChange={e => saveConfig({ ...vuConfig, djMode: e.target.checked })}
+        />
+      </div>
       {(["cpu", "ram"] as const).map(metric => {
         const channel = vuConfig[metric];
         const chip = chips.find(c => c.path === channel.chip);
@@ -144,7 +155,7 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
                 label={m.vu_mode()}
                 options={modeOptions}
                 value={channel.mode}
-                disabled={!loaded || saving}
+                disabled={!loaded || saving || vuConfig.djMode}
                 onChange={e => updateChannel({ mode: e.target.value as VUChannelConfig["mode"] })}
               />
             </div>
