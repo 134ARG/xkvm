@@ -1,87 +1,12 @@
-import { ChangeEvent, type ReactNode, useCallback, useEffect, useState } from "react";
-
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { Checkbox } from "@components/Checkbox";
-import FieldLabel from "@components/FieldLabel";
+import type { HostDisplaySettings } from "@hooks/useHostDisplayConfig";
+import { CheckboxWithLabel } from "@components/Checkbox";
 import { InputFieldWithLabel } from "@components/InputField";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
-import notifications from "@/notifications";
-import { cx } from "@/cva.config";
+import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { m } from "@localizations/messages.js";
 
-interface VFDConfig {
-  enabled: boolean;
-  hostMetricsEnabled: boolean;
-  devicePath: string;
-  hostMetricsListenPort: number;
-}
-
-const defaultConfig: VFDConfig = {
-  enabled: false,
-  hostMetricsEnabled: false,
-  devicePath: "",
-  hostMetricsListenPort: 9101,
-};
-
-function FeatureToggle({
-  label,
-  description,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: ReactNode;
-  description: ReactNode;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (e: ChangeEvent<HTMLInputElement>) => void;
-}) {
-  return (
-    <label
-      className={cx(
-        "flex items-start gap-x-3",
-        disabled ? "cursor-default opacity-50" : "cursor-pointer",
-      )}
-    >
-      <Checkbox
-        checked={checked}
-        disabled={disabled}
-        onChange={onChange}
-        className="mt-0.5 shrink-0"
-      />
-      <FieldLabel label={label} description={description} as="span" />
-    </label>
-  );
-}
-
-export function VFDSetting({ vuEnabled = false }: { vuEnabled?: boolean }) {
-  const { send } = useJsonRpc();
-  const [vfdConfig, setVFDConfig] = useState<VFDConfig>(defaultConfig);
-
-  useEffect(() => {
-    send("getVFDConfig", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return;
-      setVFDConfig({ ...defaultConfig, ...((resp.result as Partial<VFDConfig>) || {}) });
-    });
-  }, [send, vuEnabled]);
-
-  const saveVFDConfig = useCallback(
-    (updated: VFDConfig) => {
-      send("setVFDConfig", { vfdConfig: updated }, (resp: JsonRpcResponse) => {
-        if ("error" in resp) {
-          notifications.error(
-            m.vfd_save_error({ error: String(resp.error.data || m.unknown_error()) }),
-          );
-          return;
-        }
-        setVFDConfig(updated);
-        notifications.success(m.vfd_saved_restart());
-      });
-    },
-    [send],
-  );
-
-  const hostMetricsEnabled = vfdConfig.hostMetricsEnabled || vfdConfig.enabled || vuEnabled;
+export function VFDSetting({ settings }: { settings: HostDisplaySettings }) {
+  const { config, loaded, saving, saveConfig } = settings;
 
   return (
     <div className="space-y-4">
@@ -89,60 +14,45 @@ export function VFDSetting({ vuEnabled = false }: { vuEnabled?: boolean }) {
 
       <SettingsSectionHeader title={m.vfd_display_title()} description={m.vfd_description()} />
 
-      <div className="space-y-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:items-start">
-          <FeatureToggle
-            label={m.vfd_host_metrics_enabled()}
-            description={
-              vfdConfig.enabled || vuEnabled
-                ? m.vfd_host_metrics_required_description()
-                : m.vfd_host_metrics_enabled_description()
-            }
-            checked={hostMetricsEnabled}
-            disabled={vfdConfig.enabled || vuEnabled}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => {
-              saveVFDConfig({ ...vfdConfig, hostMetricsEnabled: e.target.checked });
-            }}
-          />
+      <div className="flex flex-col items-start">
+        <CheckboxWithLabel
+          label={m.vfd_enabled()}
+          description={m.vfd_enabled_description()}
+          checked={config.enabled}
+          disabled={!loaded || saving}
+          onChange={e => saveConfig({ enabled: e.target.checked })}
+        />
+      </div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-start">
+        <SelectMenuBasic
+          label={m.vfd_theme()}
+          value={config.theme}
+          disabled={!loaded || saving}
+          options={[
+            { label: m.vfd_theme_numeric(), value: "numeric" },
+            { label: m.vfd_theme_smart_trends(), value: "smart_trends" },
+            { label: m.vfd_theme_dense(), value: "dense" },
+            { label: m.vfd_theme_triple_bar(), value: "triple_bar" },
+            { label: m.vfd_theme_cpu(), value: "cpu" },
+          ]}
+          onChange={e => saveConfig({ theme: e.target.value as typeof config.theme })}
+        />
+        <div className="space-y-2">
           <InputFieldWithLabel
-            label={m.host_metrics_listen_port()}
-            description={m.host_metrics_listen_port_description()}
-            type="number"
-            min={1}
-            max={65535}
-            value={vfdConfig.hostMetricsListenPort}
-            disabled={!hostMetricsEnabled}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => {
-              setVFDConfig({ ...vfdConfig, hostMetricsListenPort: Number(e.target.value) });
-            }}
-            onBlur={() => saveVFDConfig(vfdConfig)}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:items-start">
-          <FeatureToggle
-            label={m.vfd_enabled()}
-            description={m.vfd_enabled_description()}
-            checked={vfdConfig.enabled}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => {
-              saveVFDConfig({
-                ...vfdConfig,
-                enabled: e.target.checked,
-                hostMetricsEnabled: e.target.checked ? true : vfdConfig.hostMetricsEnabled,
-              });
-            }}
-          />
-          <InputFieldWithLabel
+            key={config.devicePath}
             label={m.vfd_device_path()}
-            description={m.vfd_device_path_description()}
             placeholder="/dev/hidrawN"
-            value={vfdConfig.devicePath}
-            disabled={!vfdConfig.enabled}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => {
-              setVFDConfig({ ...vfdConfig, devicePath: e.target.value });
+            defaultValue={config.devicePath}
+            disabled={!loaded || saving || !config.enabled}
+            onBlur={e => {
+              if (e.target.value !== config.devicePath) {
+                saveConfig({ devicePath: e.target.value });
+              }
             }}
-            onBlur={() => saveVFDConfig(vfdConfig)}
           />
+          <p className="text-sm text-slate-700 dark:text-slate-300">
+            {m.vfd_device_path_description()}
+          </p>
         </div>
       </div>
     </div>
