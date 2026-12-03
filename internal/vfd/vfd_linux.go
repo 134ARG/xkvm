@@ -44,6 +44,32 @@ func Shutdown() {
 	C.xkvm_vfd_shutdown()
 }
 
+func setTheme(theme string) {
+	value := C.XKVM_VFD_THEME_NUMERIC
+	switch theme {
+	case "smart_trends":
+		value = C.XKVM_VFD_THEME_SMART_TRENDS
+	case "dense":
+		value = C.XKVM_VFD_THEME_DENSE
+	case "triple_bar":
+		value = C.XKVM_VFD_THEME_TRIPLE_BAR
+	case "cpu":
+		value = C.XKVM_VFD_THEME_CPU
+	}
+	C.xkvm_vfd_set_theme(C.int(value))
+}
+
+func updateSmartTrends(trends [4]smartTrend) {
+	var frame [4]C.xkvm_vfd_smart_trend_t
+	for i, trend := range trends {
+		frame[i].metric = C.int(trend.metric)
+		for x, level := range trend.levels {
+			frame[i].levels[x] = C.uint8_t(level)
+		}
+	}
+	C.xkvm_vfd_update_smart_trends(&frame[0])
+}
+
 func UpdateHostMetrics(metrics HostMetrics) {
 	C.xkvm_vfd_update_host_metrics(&C.xkvm_vfd_host_metrics_t{
 		cpu_util:     C.double(metrics.CPUUtil),

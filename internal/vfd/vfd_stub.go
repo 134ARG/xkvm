@@ -24,3 +24,7 @@ func Init(devicePath string) error {
 func Shutdown() {}
 
 func UpdateHostMetrics(metrics HostMetrics) {}
+
+func setTheme(theme string) {}
+
+func updateSmartTrends(trends [4]smartTrend) {}

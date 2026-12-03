@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"time"
 )
 
 type childMetrics struct {
+	Type        string   `json:"type"`
+	Theme       string   `json:"theme"`
 	CPUUtil     *float64 `json:"cpuUtil"`
 	RAMUtil     *float64 `json:"ramUtil"`
 	GPUUtil     *float64 `json:"gpuUtil"`
@@ -27,6 +30,7 @@ func RunVFDProcess(devicePath string) {
 	}
 	fmt.Fprintln(os.Stdout, "READY")
 
+	var trends smartTrends
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 0, 4096), 1024*1024)
 	for scanner.Scan() {
@@ -35,6 +39,11 @@ func RunVFDProcess(devicePath string) {
 			fmt.Fprintf(os.Stderr, "invalid VFD metrics payload: %v\n", err)
 			continue
 		}
+		if metrics.Type == "config" {
+			setTheme(metrics.Theme)
+			continue
+		}
+		updateSmartTrends(trends.update(metrics, time.Now()))
 		UpdateHostMetrics(HostMetrics{
 			CPUUtil:     float64Value(metrics.CPUUtil),
 			RAMUtil:     float64Value(metrics.RAMUtil),

@@ -17,6 +17,7 @@
 
 static pthread_t render_thread;
 static atomic_bool render_running = false;
+static atomic_int active_theme = XKVM_VFD_THEME_NUMERIC;
 
 #define VFD_RENDER_HZ 75
 #define VFD_RENDER_INTERVAL_NS (1000000000L / VFD_RENDER_HZ)
@@ -39,7 +40,13 @@ static void* render_loop(void* arg) {
     clock_gettime(CLOCK_MONOTONIC, &next_frame);
 
     while (atomic_load_explicit(&render_running, memory_order_acquire)) {
-        numeric_map_monitor();
+        switch (atomic_load_explicit(&active_theme, memory_order_relaxed)) {
+            case XKVM_VFD_THEME_SMART_TRENDS: smart_trends_monitor(); break;
+            case XKVM_VFD_THEME_DENSE: dense_map_monitor(); break;
+            case XKVM_VFD_THEME_TRIPLE_BAR: triple_bar_monitor(); break;
+            case XKVM_VFD_THEME_CPU: cpu_monitor(); break;
+            default: numeric_map_monitor(); break;
+        }
 
         struct timespec now;
         add_nsec(&next_frame, VFD_RENDER_INTERVAL_NS);
@@ -51,6 +58,10 @@ static void* render_loop(void* arg) {
         }
     }
     return NULL;
+}
+
+void xkvm_vfd_set_theme(int theme) {
+    atomic_store_explicit(&active_theme, theme, memory_order_relaxed);
 }
 
 int xkvm_vfd_init(const char* device_path) {

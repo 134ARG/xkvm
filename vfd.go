@@ -17,6 +17,7 @@ type VFDConfig struct {
 	Enabled               bool   `json:"enabled"`
 	HostMetricsEnabled    bool   `json:"hostMetricsEnabled"`
 	DevicePath            string `json:"devicePath"`
+	Theme                 string `json:"theme"`
 	HostMetricsListenPort int    `json:"hostMetricsListenPort"`
 }
 
@@ -221,6 +222,8 @@ func startVFDChildAttempt(devicePath string) (func(), bool) {
 	vfdState.childMu.Lock()
 	vfdState.childStdin = stdin
 	vfdState.childMu.Unlock()
+	syncVFDChildConfig()
+	syncVFDChildMetrics()
 
 	logger.Info().Int("pid", cmd.Process.Pid).Msg("VFD renderer started")
 
@@ -322,10 +325,32 @@ func syncVFDChildMetrics() {
 	vfdState.Lock()
 	metrics := vfdState.hostMetrics
 	vfdState.Unlock()
+	if metrics.Connected && time.Now().UnixMilli()-metrics.UpdatedAt > hostMetricsReadTimeout.Milliseconds() {
+		metrics = VFDHostMetrics{UpdatedAt: time.Now().UnixMilli()}
+	}
+	writeVFDChildMessageLocked(metrics)
+}
 
-	payload, err := json.Marshal(metrics)
+func syncVFDChildConfig() {
+	vfdState.childMu.Lock()
+	defer vfdState.childMu.Unlock()
+	configLock.Lock()
+	theme := config.VFDTheme
+	configLock.Unlock()
+	writeVFDChildMessageLocked(struct {
+		Type  string `json:"type"`
+		Theme string `json:"theme"`
+	}{Type: "config", Theme: theme})
+}
+
+// Caller holds childMu so control messages and telemetry cannot interleave.
+func writeVFDChildMessageLocked(message any) {
+	if vfdState.childStdin == nil {
+		return
+	}
+	payload, err := json.Marshal(message)
 	if err != nil {
-		logger.Warn().Err(err).Msg("failed to marshal VFD renderer metrics")
+		logger.Warn().Err(err).Msg("failed to marshal VFD renderer message")
 		return
 	}
 	payload = append(payload, '\n')
@@ -335,7 +360,7 @@ func syncVFDChildMetrics() {
 	// transient write hiccup into a forced restart (or, before supervision, a
 	// permanently dark display).
 	if _, err := vfdState.childStdin.Write(payload); err != nil {
-		logger.Debug().Err(err).Msg("failed to write VFD renderer metrics")
+		logger.Debug().Err(err).Msg("failed to write VFD renderer message")
 	}
 }
 
@@ -350,6 +375,7 @@ func rpcGetVFDConfig() (VFDConfig, error) {
 		Enabled:               config.VFDEnabled,
 		HostMetricsEnabled:    config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled,
 		DevicePath:            config.VFDDevicePath,
+		Theme:                 config.VFDTheme,
 		HostMetricsListenPort: config.HostMetricsListenPort,
 	}, nil
 }
@@ -357,6 +383,13 @@ func rpcGetVFDConfig() (VFDConfig, error) {
 func rpcSetVFDConfig(vfdConfig VFDConfig) error {
 	if vfdConfig.HostMetricsListenPort <= 0 || vfdConfig.HostMetricsListenPort > 65535 {
 		return fmt.Errorf("invalid host metrics listen port: %d", vfdConfig.HostMetricsListenPort)
+	}
+	if vfdConfig.Theme != "" {
+		switch vfdConfig.Theme {
+		case "numeric", "smart_trends", "dense", "triple_bar", "cpu":
+		default:
+			return fmt.Errorf("invalid VFD theme: %q", vfdConfig.Theme)
+		}
 	}
 
 	configLock.Lock()
@@ -366,9 +399,16 @@ func rpcSetVFDConfig(vfdConfig VFDConfig) error {
 		config.HostMetricsEnabled = true
 	}
 	config.VFDDevicePath = vfdConfig.DevicePath
+	if vfdConfig.Theme != "" {
+		config.VFDTheme = vfdConfig.Theme
+	}
 	config.HostMetricsListenPort = vfdConfig.HostMetricsListenPort
 	configLock.Unlock()
-	return SaveConfig()
+	if err := SaveConfig(); err != nil {
+		return err
+	}
+	syncVFDChildConfig()
+	return nil
 }
 
 func rpcGetVFDHostMetrics() (VFDHostMetrics, error) {
