@@ -20,6 +20,8 @@ uint8_t vram[NUM_GRID][GRID_SIZE] = {0};
 
 static uint8_t vram_shadow[NUM_GRID][GRID_SIZE];
 static bool shadow_init = false;
+static uint8_t dc_shadow[NUM_GRID];
+static bool dc_shadow_valid[NUM_GRID] = {false};
 
 uint8_t* flatten_vram(void) { return (uint8_t*)vram; }
 
@@ -39,22 +41,51 @@ const uint8_t partial_col_up[8] = {
 // -----------------------
 
 bool vfd_write_dc(uint8_t begin_idx, const uint8_t* addrs, uint8_t len) {
+    if (len == 0) {
+        return true;
+    }
+
     if (begin_idx > MAX_IDX) {
         begin_idx = MAX_IDX;
     }
 
-    if (len + begin_idx > NUM_GRID) {
+    if (len > NUM_GRID - begin_idx) {
         len = NUM_GRID - begin_idx;
     }
 
-    len += 1;
-    uint8_t buffer[NUM_GRID + 1];
-    buffer[0] = DC_ADDR_START + begin_idx;
-    for (int i = 1; i < len; i++) {
-        buffer[i] = addrs[i - 1];
+    int first = -1;
+    int last = -1;
+    for (int i = 0; i < len; i++) {
+        uint8_t idx = begin_idx + i;
+        if (!dc_shadow_valid[idx] || dc_shadow[idx] != addrs[i]) {
+            if (first < 0) first = i;
+            last = i;
+        }
     }
 
-    bool ret = spi_write(len, buffer);
+    // spi_write() owns recovery, so a pending failure must bypass the cache.
+    if (spi_get_fail_count() > 0) {
+        first = 0;
+        last = len - 1;
+    }
+
+    if (first < 0) {
+        return true;
+    }
+
+    uint8_t write_len = (uint8_t)(last - first + 1);
+    uint8_t buffer[NUM_GRID + 1];
+    buffer[0] = DC_ADDR_START + begin_idx + first;
+    memcpy(&buffer[1], &addrs[first], write_len);
+
+    bool ret = spi_write(write_len + 1, buffer);
+    if (ret) {
+        for (int i = first; i <= last; i++) {
+            uint8_t idx = begin_idx + i;
+            dc_shadow[idx] = addrs[i];
+            dc_shadow_valid[idx] = true;
+        }
+    }
     return ret;
 }
 
@@ -129,6 +160,7 @@ bool vfd_display_string(uint8_t idx, const char* str) {
 
 void vfd_init(void) {
     shadow_init = false;
+    memset(dc_shadow_valid, 0, sizeof(dc_shadow_valid));
 
     uint8_t dim[] = {0xe0, 0x07};
     uint8_t lightness[] = {0xe4, 0x3F};

@@ -5,9 +5,11 @@
 #include <string.h>
 #include <time.h>
 
+#define VFD_REMOTE_STALE_SEC 6.0
+
 typedef struct {
     metrics_snapshot_t snapshot;
-    time_t last_update;
+    struct timespec last_update;
     pthread_mutex_t lock;
     bool connected;
 } vfd_metrics_t;
@@ -20,7 +22,9 @@ void vfd_set_remote_metrics(const metrics_snapshot_t* in, bool connected) {
     pthread_mutex_lock(&vfd_metrics.lock);
     if (in) {
         vfd_metrics.snapshot = *in;
-        vfd_metrics.last_update = time(NULL);
+        if (connected) {
+            clock_gettime(CLOCK_MONOTONIC, &vfd_metrics.last_update);
+        }
     } else {
         memset(&vfd_metrics.snapshot, 0, sizeof(vfd_metrics.snapshot));
     }
@@ -45,6 +49,15 @@ void get_remote_metrics(double* cpu, double* ram, double* gpu) {
 bool is_remote_connected(void) {
     pthread_mutex_lock(&vfd_metrics.lock);
     bool c = vfd_metrics.connected;
+    if (c) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        double elapsed = (now.tv_sec - vfd_metrics.last_update.tv_sec) +
+                         (now.tv_nsec - vfd_metrics.last_update.tv_nsec) / 1e9;
+        if (elapsed > VFD_REMOTE_STALE_SEC) {
+            c = false;
+        }
+    }
     pthread_mutex_unlock(&vfd_metrics.lock);
     return c;
 }

@@ -69,10 +69,11 @@ var vfdState = struct {
 }{}
 
 const (
-	vfdChildReadyMessage = "READY"
-	vfdChildReadyTimeout = 10 * time.Second
-	vfdChildRestartDelay = 2 * time.Second
-	vfdChildMaxBackoff   = 30 * time.Second
+	vfdChildReadyMessage   = "READY"
+	vfdChildReadyTimeout   = 10 * time.Second
+	vfdChildRestartDelay   = 2 * time.Second
+	vfdChildMaxBackoff     = 30 * time.Second
+	hostMetricsReadTimeout = 5 * time.Second
 )
 
 func initHostMetricsListener() {
@@ -260,20 +261,25 @@ func handleVFDHostMetricsConn(conn net.Conn) {
 
 	scanner := bufio.NewScanner(conn)
 	scanner.Buffer(make([]byte, 0, 4096), 1024*1024)
+	_ = conn.SetReadDeadline(time.Now().Add(hostMetricsReadTimeout))
 	for scanner.Scan() {
 		var payload hostMetricsPayload
 		if err := json.Unmarshal(scanner.Bytes(), &payload); err != nil {
 			logger.Debug().Err(err).Msg("invalid host metrics payload")
 			continue
 		}
+		_ = conn.SetReadDeadline(time.Now().Add(hostMetricsReadTimeout))
 		hostMetrics := hostMetricsFromPayload(payload, true)
 		setVFDHostMetrics(hostMetrics)
-		writeVFDChildMetrics(hostMetrics)
+		syncVFDChildMetrics()
+	}
+	if err := scanner.Err(); err != nil {
+		logger.Debug().Err(err).Str("remote", conn.RemoteAddr().String()).Msg("host metrics read ended")
 	}
 
 	hostMetrics := VFDHostMetrics{UpdatedAt: time.Now().UnixMilli()}
 	setVFDHostMetrics(hostMetrics)
-	writeVFDChildMetrics(hostMetrics)
+	syncVFDChildMetrics()
 	logger.Info().Str("remote", conn.RemoteAddr().String()).Msg("host metrics disconnected")
 }
 
@@ -306,7 +312,17 @@ func setVFDHostMetrics(metrics VFDHostMetrics) {
 	vfdState.hostMetrics = metrics
 }
 
-func writeVFDChildMetrics(metrics VFDHostMetrics) {
+func syncVFDChildMetrics() {
+	vfdState.childMu.Lock()
+	defer vfdState.childMu.Unlock()
+	if vfdState.childStdin == nil {
+		return
+	}
+
+	vfdState.Lock()
+	metrics := vfdState.hostMetrics
+	vfdState.Unlock()
+
 	payload, err := json.Marshal(metrics)
 	if err != nil {
 		logger.Warn().Err(err).Msg("failed to marshal VFD renderer metrics")
@@ -314,11 +330,6 @@ func writeVFDChildMetrics(metrics VFDHostMetrics) {
 	}
 	payload = append(payload, '\n')
 
-	vfdState.childMu.Lock()
-	defer vfdState.childMu.Unlock()
-	if vfdState.childStdin == nil {
-		return
-	}
 	// On error, just log: the supervisor owns the child lifecycle and will
 	// observe the exit and restart it. Tearing the pipe down here would turn a
 	// transient write hiccup into a forced restart (or, before supervision, a

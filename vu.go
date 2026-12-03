@@ -174,15 +174,17 @@ func runVUWorker() {
 					outputs[i] = output
 					duties[i] = 0
 				}
-				if !fresh || values[i] == nil {
+				target := 0.0
+				if fresh && values[i] != nil {
+					target = vumeter.Duty(*values[i], channel.Mode)
+				}
+				tau := 0.5
+				if i == 0 && target > duties[i] {
+					tau = 0.2
+				}
+				duties[i] += (target - duties[i]) * (1 - math.Exp(-dt/tau))
+				if target == 0 && duties[i] < 0.05 {
 					duties[i] = 0
-				} else {
-					target := vumeter.Duty(*values[i], channel.Mode)
-					tau := 0.5
-					if i == 0 && target > duties[i] {
-						tau = 0.2
-					}
-					duties[i] += (target - duties[i]) * (1 - math.Exp(-dt/tau))
 				}
 				if err := outputs[i].Set(duties[i]); err != nil {
 					logger.Warn().Err(err).Str("chip", channel.Chip).Int("channel", channel.Channel).Msg("failed to update VU output")
