@@ -5,9 +5,19 @@
 #define FONT_3X5_WIDTH 3
 #define FONT_3X5_HEIGHT 5
 #define FONT_3X5_SYMBOL_DOT (-1)
+#define FONT_3X5_SYMBOL_H 16
+#define FONT_3X5_SYMBOL_I 17
 
 static const uint8_t font_3x5_dot[FONT_3X5_HEIGHT] = {
     0x0, 0x0, 0x2, 0x0, 0x0,
+};
+
+static const uint8_t font_3x5_h[FONT_3X5_HEIGHT] = {
+    0x5, 0x5, 0x7, 0x5, 0x5,
+};
+
+static const uint8_t font_3x5_i[FONT_3X5_HEIGHT] = {
+    0x7, 0x2, 0x2, 0x2, 0x7,
 };
 
 static const uint8_t font_3x5_hex[16][FONT_3X5_HEIGHT] = {

@@ -92,6 +92,8 @@ Smart selection uses one-second score smoothing and evaluation, a 15-point switc
 
 `smart_numeric` shares the smart trend selection and labels, replacing each graph with its current actual value. Switching between the two themes preserves selection and history. Utilization and temperatures are rounded to integers; network rates use decimal MB/s, with `.0`–`.9` below 0.95 MB/s. Each cell uses the existing two-digit 3×5 font; values that round to three digits display `HI`.
 
+The original numeric theme and smart numeric share vertical digit rolls. Only changed digits roll, directly to their targets. Smart numeric uses a synchronized horizontal scan of the label and value when a metric changes, lasting about 0.19 seconds. Initial display, theme entry and reconnection show the current values immediately.
+
 ## Demo
 
 Screenshots below are from the Tauri native desktop UI (macOS):

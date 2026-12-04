@@ -6,12 +6,10 @@
 #include <time.h>
 
 #include "font_3x5.h"
+#include "numeric_roll.h"
 #include "remote.h"
 #include "vfd.h"
 
-#define NUMERIC_CANVAS_WIDTH 7
-#define NUMERIC_CANVAS_HEIGHT 5
-#define NUMERIC_ROLL_FRAMES 5
 #define NUMERIC_TARGET_HYSTERESIS 0.75
 #define NUMERIC_TARGET_HOLD_FRAMES 10
 #define NUMERIC_NET_EMA_ALPHA 0.05
@@ -23,14 +21,6 @@
 #define NUMERIC_NET_IDLE_ZERO_SEC 0.5
 #define NUMERIC_ALERT_BLINK_PERIOD_MS 500
 #define NUMERIC_ALERT_BLANK_MS 100
-
-typedef struct {
-    bool initialized;
-    int digits[2];
-    int next_digits[2];
-    int directions[2];
-    int frames[2];
-} numeric_roll_state_t;
 
 typedef struct {
     bool initialized;
@@ -63,181 +53,13 @@ static int numeric_round_clamped(double value, int min, int max) {
     return numeric_clamp_int((int)(value + 0.5), min, max);
 }
 
-static void numeric_set_pixel(int cell, int x, int y) {
-    if (cell < 0 || cell >= NUM_GRID) return;
-    if (x < 0 || x >= NUMERIC_CANVAS_WIDTH) return;
-    if (y < 0 || y >= NUMERIC_CANVAS_HEIGHT) return;
-
-    int col = y;
-    int row_from_bottom = x;
-    vram[cell][col] |= (uint8_t)(1u << (6 - row_from_bottom));
-}
-
-static void numeric_draw_symbol_at(int cell, int symbol, int x_offset,
-                                   int y_offset) {
-    const uint8_t* glyph = font_3x5_dot;
-    if (symbol != FONT_3X5_SYMBOL_DOT) {
-        int digit = numeric_clamp_int(symbol, 0, 15);
-        glyph = font_3x5_hex[digit];
-    }
-
-    for (int y = 0; y < FONT_3X5_HEIGHT; y++) {
-        uint8_t row = glyph[y];
-        for (int x = 0; x < FONT_3X5_WIDTH; x++) {
-            if ((row & (1u << (FONT_3X5_WIDTH - 1 - x))) != 0) {
-                numeric_set_pixel(cell, x_offset + x, y + y_offset);
-            }
-        }
-    }
-}
-
-static void numeric_advance_roll_frames(numeric_roll_state_t* state) {
-    for (int i = 0; i < 2; i++) {
-        if (state->directions[i] == 0) continue;
-        state->frames[i]++;
-        if (state->frames[i] >= NUMERIC_ROLL_FRAMES) {
-            state->digits[i] = state->next_digits[i];
-            state->directions[i] = 0;
-            state->frames[i] = 0;
-        }
-    }
-}
-
-static void numeric_start_base_roll(numeric_roll_state_t* state, int digit_idx,
-                                    int direction, int base) {
-    state->directions[digit_idx] = direction;
-    state->next_digits[digit_idx] =
-        (state->digits[digit_idx] + direction + base) % base;
-    state->frames[digit_idx] = 1;
-}
-
-static int numeric_base_state_value(const numeric_roll_state_t* state,
-                                    int base) {
-    return state->digits[0] * base + state->digits[1];
-}
-
-static void numeric_update_base_roll(numeric_roll_state_t* state,
-                                     const int target_symbols[2], int base) {
-    if (!state->initialized) {
-        state->initialized = true;
-        state->digits[0] = target_symbols[0];
-        state->digits[1] = target_symbols[1];
-        return;
-    }
-
-    numeric_advance_roll_frames(state);
-    int target = target_symbols[0] * base + target_symbols[1];
-    int current = numeric_base_state_value(state, base);
-    int direction = target > current ? 1 : target < current ? -1 : 0;
-    if (direction == 0) return;
-
-    for (int i = 0; i < 2; i++) {
-        if (state->directions[i] == 0 &&
-            state->digits[i] != target_symbols[i]) {
-            numeric_start_base_roll(state, i, direction, base);
-        }
-    }
-}
-
-static void numeric_update_decimal_roll(numeric_roll_state_t* state,
-                                        int target) {
-    target = numeric_clamp_int(target, 0, 99);
-    int symbols[2] = {target / 10, target % 10};
-    numeric_update_base_roll(state, symbols, 10);
-}
-
-static int numeric_symbol_rank(const int symbols[2]) {
-    if (symbols[0] == FONT_3X5_SYMBOL_DOT)
-        return symbols[1];
-    return (symbols[0] * 10 + symbols[1]) * 10;
-}
-
-static int numeric_next_symbol(int current, int direction, int target) {
-    if (direction > 0) {
-        if (current == FONT_3X5_SYMBOL_DOT) return 0;
-        if (current >= 9) return 0;
-        return current + 1;
-    }
-
-    if (current == 0)
-        return target == FONT_3X5_SYMBOL_DOT ? FONT_3X5_SYMBOL_DOT : 9;
-    if (current == FONT_3X5_SYMBOL_DOT)
-        return FONT_3X5_SYMBOL_DOT;
-    return current - 1;
-}
-
-static void numeric_start_symbol_roll(numeric_roll_state_t* state,
-                                      int symbol_idx, int direction,
-                                      int target) {
-    state->directions[symbol_idx] = direction;
-    state->next_digits[symbol_idx] =
-        numeric_next_symbol(state->digits[symbol_idx], direction, target);
-    state->frames[symbol_idx] = 1;
-}
-
-static void numeric_update_symbol_roll(numeric_roll_state_t* state,
-                                       const int target_symbols[2],
-                                       int direction_hint) {
-    if (!state->initialized) {
-        state->initialized = true;
-        state->digits[0] = target_symbols[0];
-        state->digits[1] = target_symbols[1];
-        return;
-    }
-
-    numeric_advance_roll_frames(state);
-    int direction = direction_hint;
-    if (direction == 0) {
-        int target_rank = numeric_symbol_rank(target_symbols);
-        int current_rank = numeric_symbol_rank(state->digits);
-        direction = target_rank > current_rank ? 1
-                    : target_rank < current_rank ? -1
-                                                 : 0;
-    }
-    if (direction == 0) return;
-
-    for (int i = 0; i < 2; i++) {
-        if (state->directions[i] == 0 &&
-            state->digits[i] != target_symbols[i]) {
-            numeric_start_symbol_roll(state, i, direction, target_symbols[i]);
-        }
-    }
-}
-
-static void numeric_render_digit_roll(int cell,
-                                      const numeric_roll_state_t* state,
-                                      int digit_idx) {
-    int x_offset = digit_idx == 0 ? 0 : 4;
-    int direction = state->directions[digit_idx];
-    int frame = state->frames[digit_idx];
-
-    if (direction == 0 || frame <= 0) {
-        numeric_draw_symbol_at(cell, state->digits[digit_idx], x_offset, 0);
-        return;
-    }
-
-    int current_y = direction > 0 ? -frame : frame;
-    int next_y = direction > 0 ? FONT_3X5_HEIGHT - frame
-                               : frame - FONT_3X5_HEIGHT;
-    numeric_draw_symbol_at(cell, state->digits[digit_idx], x_offset,
-                           current_y);
-    numeric_draw_symbol_at(cell, state->next_digits[digit_idx], x_offset,
-                           next_y);
-}
-
-static void numeric_render_roll(int cell, const numeric_roll_state_t* state) {
-    memset(vram[cell], 0, GRID_SIZE);
-    numeric_render_digit_roll(cell, state, 0);
-    numeric_render_digit_roll(cell, state, 1);
-}
-
 static void numeric_render_uptime_remainder(int cell, int remainder_hours) {
     remainder_hours = numeric_clamp_int(remainder_hours, 0, 2);
     if (remainder_hours == 1) {
-        numeric_set_pixel(cell, 3, 2);
+        vram[cell][2] |= 0x08;
     } else if (remainder_hours == 2) {
-        numeric_set_pixel(cell, 3, 1);
-        numeric_set_pixel(cell, 3, 3);
+        vram[cell][1] |= 0x08;
+        vram[cell][3] |= 0x08;
     }
 }
 
@@ -460,8 +282,8 @@ void numeric_map_monitor(void) {
     uptime_hours = numeric_clamp_int(uptime_hours, 0, 767);
     int uptime_bucket = uptime_hours / 3;
     int uptime_symbols[2] = {uptime_bucket / 16, uptime_bucket % 16};
-    numeric_update_base_roll(&states[0], uptime_symbols, 16);
-    numeric_render_roll(0, &states[0]);
+    numeric_roll_update(&states[0], uptime_symbols, 0);
+    numeric_roll_render(0, &states[0]);
     numeric_render_uptime_remainder(0, uptime_hours % 3);
 
     double raw_values[5] = {
@@ -475,8 +297,9 @@ void numeric_map_monitor(void) {
     for (int cell = 1; cell < 6; cell++) {
         int value = numeric_stabilize_target(&target_states[cell],
                                              raw_values[cell - 1]);
-        numeric_update_decimal_roll(&states[cell], value);
-        numeric_render_roll(cell, &states[cell]);
+        int symbols[2] = {value / 10, value % 10};
+        numeric_roll_update(&states[cell], symbols, 0);
+        numeric_roll_render(cell, &states[cell]);
     }
 
     if (numeric_alert_blank_now(&now_ts, snap.failed_units)) {
@@ -485,14 +308,12 @@ void numeric_map_monitor(void) {
 
     int net_symbols[2];
     numeric_stabilize_net(&net_states[0], tx_rate, net_symbols);
-    numeric_update_symbol_roll(&states[6], net_symbols,
-                               net_states[0].direction);
-    numeric_render_roll(6, &states[6]);
+    numeric_roll_update(&states[6], net_symbols, net_states[0].direction);
+    numeric_roll_render(6, &states[6]);
 
     numeric_stabilize_net(&net_states[1], rx_rate, net_symbols);
-    numeric_update_symbol_roll(&states[7], net_symbols,
-                               net_states[1].direction);
-    numeric_render_roll(7, &states[7]);
+    numeric_roll_update(&states[7], net_symbols, net_states[1].direction);
+    numeric_roll_render(7, &states[7]);
 
     vfd_update_all_vram();
     vfd_display_all_vram();
