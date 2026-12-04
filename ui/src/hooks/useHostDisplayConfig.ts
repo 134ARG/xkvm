@@ -8,7 +8,7 @@ interface HostDisplayConfig {
   enabled: boolean;
   hostMetricsEnabled: boolean;
   devicePath: string;
-  theme: "numeric" | "smart_trends" | "dense" | "triple_bar" | "cpu";
+  theme: "numeric" | "smart_trends" | "smart_numeric" | "dense" | "triple_bar" | "cpu";
   hostMetricsListenPort: number;
 }
 

@@ -950,6 +950,7 @@
     "vfd_theme_dense": "密集点阵（旧版）",
     "vfd_theme_numeric": "八行数字",
     "vfd_theme_saved": "主题已保存，运行中的 VFD 会即时应用。",
+    "vfd_theme_smart_numeric": "智能四组数字（竖放）",
     "vfd_theme_smart_trends": "智能四组趋势（竖放）",
     "vfd_theme_triple_bar": "三条柱状（旧版）",
     "video_brightness_description": "亮度级别 ({value}x)",

@@ -30,11 +30,13 @@ const (
 
 type smartTrend struct {
 	metric trendMetric
+	value  float64
 	levels [trendColumns]uint8
 }
 
 type trendSeries struct {
 	valid   bool
+	value   float64
 	score   float64
 	history [trendColumns]uint8
 }
@@ -150,6 +152,7 @@ func (s *smartTrends) update(metrics childMetrics, now time.Time) [4]smartTrend 
 	for metric := trendMetric(0); metric < trendMetricCount; metric++ {
 		series := &s.series[metric]
 		if valid[metric] {
+			series.value = values[metric]
 			score := trendScore(metric, values[metric])
 			if !series.valid || dt <= 0 {
 				series.score = score
@@ -264,7 +267,7 @@ func (s *smartTrends) frame() [4]smartTrend {
 	for i, metric := range s.slots {
 		result[i].metric = trendNone
 		if s.connected && s.series[metric].valid {
-			result[i] = smartTrend{metric: metric, levels: s.series[metric].history}
+			result[i] = smartTrend{metric: metric, value: s.series[metric].value, levels: s.series[metric].history}
 		}
 	}
 	return result

@@ -73,9 +73,13 @@ func TestTrendNetworkBaselineAndReset(t *testing.T) {
 		t.Fatal("first cumulative counter was treated as a rate")
 	}
 	sample.NetRxBytes, sample.NetTxBytes = trendPtr(125_000_010), trendPtr(62_500_020)
-	state.update(sample, now.Add(time.Second))
+	frame := state.update(sample, now.Add(time.Second))
 	if state.series[trendRX].score != 100 || state.series[trendTX].score != 50 {
 		t.Fatalf("wrong 1 Gbps normalization: RX=%v TX=%v", state.series[trendRX].score, state.series[trendTX].score)
+	}
+	if frame[2].metric != trendTX || frame[2].value != 62_500_000 ||
+		frame[3].metric != trendRX || frame[3].value != 125_000_000 {
+		t.Fatal("network numbers did not retain the actual byte rates")
 	}
 	sample.NetRxBytes, sample.NetTxBytes = trendPtr(0), trendPtr(0)
 	state.update(sample, now.Add(2*time.Second))
@@ -86,6 +90,35 @@ func TestTrendNetworkBaselineAndReset(t *testing.T) {
 	state.update(sample, now.Add(3*time.Second))
 	if math.Abs(state.series[trendRX].score-0.8) > 0.001 {
 		t.Fatalf("did not resume from reset counter: %v", state.series[trendRX].score)
+	}
+}
+
+func TestTrendFrameContainsActualValues(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		metric trendMetric
+		sample childMetrics
+		want   float64
+	}{
+		{"cpu", trendCPU, trendSample(80, 20, 0, 0, 0), 80},
+		{"ram", trendRAM, trendSample(0, 39, 0, 0, 0), 39},
+		{"gpu", trendGPU, trendSample(0, 20, 70, 0, 0), 70},
+		{"cpu_temperature", trendCPUTemp, trendSample(0, 20, 0, 80, 0), 80},
+		{"gpu_temperature", trendGPUTemp, trendSample(0, 20, 0, 0, 90), 90},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var state smartTrends
+			frame := state.update(tt.sample, time.Unix(1000, 0))
+			for _, item := range frame {
+				if item.metric == tt.metric {
+					if item.value != tt.want {
+						t.Fatalf("display value = %v, want actual value %v", item.value, tt.want)
+					}
+					return
+				}
+			}
+			t.Fatal("active metric missing from the shared display frame")
+		})
 	}
 }
 

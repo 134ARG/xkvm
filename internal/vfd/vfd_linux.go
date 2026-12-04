@@ -49,6 +49,8 @@ func setTheme(theme string) {
 	switch theme {
 	case "smart_trends":
 		value = C.XKVM_VFD_THEME_SMART_TRENDS
+	case "smart_numeric":
+		value = C.XKVM_VFD_THEME_SMART_NUMERIC
 	case "dense":
 		value = C.XKVM_VFD_THEME_DENSE
 	case "triple_bar":
@@ -63,6 +65,7 @@ func updateSmartTrends(trends [4]smartTrend) {
 	var frame [4]C.xkvm_vfd_smart_trend_t
 	for i, trend := range trends {
 		frame[i].metric = C.int(trend.metric)
+		frame[i].value = C.double(trend.value)
 		for x, level := range trend.levels {
 			frame[i].levels[x] = C.uint8_t(level)
 		}

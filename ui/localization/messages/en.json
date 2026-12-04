@@ -872,6 +872,7 @@
     "vfd_theme_dense": "Dense map (legacy)",
     "vfd_theme_numeric": "Eight-row numeric",
     "vfd_theme_saved": "Theme saved. A running VFD applies it immediately.",
+    "vfd_theme_smart_numeric": "Smart four-group numbers (vertical)",
     "vfd_theme_smart_trends": "Smart four-group trends (vertical)",
     "vfd_theme_triple_bar": "Triple bar (legacy)",
     "video_brightness_description": "Brightness level ({value}x)",

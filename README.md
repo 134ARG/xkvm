@@ -77,7 +77,7 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 | `gpio_pwr_chip/line/active_high`<br>`gpio_rst_chip/line/active_high`<br>`gpio_pwr_led_chip/line/active_high`<br>`gpio_hdd_led_chip/line/active_high` | GPIO ATX/LED 映射 | `chip` 字符串、`line` 整数（`-1` 禁用）、<br>`active_high` 布尔值 |
 | `sensor_env_chip`<br>`sensor_soc_chip` | hwmon 芯片选择 | hwmon 芯片名 |
 | `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature 选择 | hwmon feature 名 |
-| `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | 主机指标接收器与 VFD 显示支持 | 布尔值、TCP 端口、设备路径；<br>主题为 `numeric`、`smart_trends`、`dense`、`triple_bar`、`cpu` |
+| `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | 主机指标接收器与 VFD 显示支持 | 布尔值、TCP 端口、设备路径；<br>主题为 `numeric`、`smart_trends`、`smart_numeric`、`dense`、`triple_bar`、`cpu` |
 | `vu` | PWM VU 表 | `{enabled,djMode,cpu:{chip,channel,mode},ram:{chip,channel,mode}}`；<br>`mode` 为 `scale_100` 或 `full_range`，`channel: -1` 禁用该路输出 |
 | `serial_port_path` | 串口控制台设备 | 串口设备路径；`""` 禁用串口控制台 |
 | `wake_on_lan_devices` | 已废弃的 Wake-on-LAN 列表 | 已废弃的 `{name,macAddress}` 数组 |
@@ -89,6 +89,8 @@ DJ 模式下，两只表针以半周期相位差反向摆动，完整周期为 2
 VFD 主题可在硬件设置中即时切换，默认仍为八行数字 `numeric`。智能趋势 `smart_trends` 面向竖放：四组标签与图形自动选择 CPU、RAM、GPU、CPU/GPU 温度和 TX/RX；CP/RM/GP 表示占用率，TC/TG 表示温度。温度图形统一使用 0–100°C 刻度，量化为 0–5 点高度。每组保留七列一秒峰值，左旧右新；未上屏及切换其他主题期间也继续记录历史。
 
 智能选择每秒评估一次并平滑评分，候选高出 15 分且稳定一秒后才替换，每项至少显示五秒；其余组保持位置，空闲时恢复 CPU/GPU/TX/RX。网络按固定 1 Gbps（125 MB/s）评分，图形使用对数电平。内存低于 30% 不计分，达到后按占用率归一化评分，95% 对应满分。CPU/GPU 温度关注区间为 50–95°C / 60–105°C，仅用于显示选择，不触发告警。VFD 启停、设备路径和监听端口更改仍需重启服务。
+
+智能数字 `smart_numeric` 与智能趋势共用四项选择和标签，将每组图形替换为当前实际数值；切换两种主题不重置选择或历史。占用率与温度显示四舍五入后的整数，网络以十进制 MB/s 显示，小于 0.95 MB/s 时使用 `.0`～`.9`。每格沿用两位 3×5 字体，四舍五入后达到三位数时显示 `HI`。
 
 ## 演示
 

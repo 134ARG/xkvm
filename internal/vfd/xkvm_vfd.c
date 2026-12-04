@@ -42,6 +42,7 @@ static void* render_loop(void* arg) {
     while (atomic_load_explicit(&render_running, memory_order_acquire)) {
         switch (atomic_load_explicit(&active_theme, memory_order_relaxed)) {
             case XKVM_VFD_THEME_SMART_TRENDS: smart_trends_monitor(); break;
+            case XKVM_VFD_THEME_SMART_NUMERIC: smart_numeric_monitor(); break;
             case XKVM_VFD_THEME_DENSE: dense_map_monitor(); break;
             case XKVM_VFD_THEME_TRIPLE_BAR: triple_bar_monitor(); break;
             case XKVM_VFD_THEME_CPU: cpu_monitor(); break;

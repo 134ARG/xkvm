@@ -31,6 +31,7 @@ export function VFDSetting({ settings }: { settings: HostDisplaySettings }) {
           options={[
             { label: m.vfd_theme_numeric(), value: "numeric" },
             { label: m.vfd_theme_smart_trends(), value: "smart_trends" },
+            { label: m.vfd_theme_smart_numeric(), value: "smart_numeric" },
             { label: m.vfd_theme_dense(), value: "dense" },
             { label: m.vfd_theme_triple_bar(), value: "triple_bar" },
             { label: m.vfd_theme_cpu(), value: "cpu" },

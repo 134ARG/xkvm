@@ -77,7 +77,7 @@ Missing keys use built-in defaults. Deprecated rows are kept for old config comp
 | `gpio_pwr_chip/line/active_high`<br>`gpio_rst_chip/line/active_high`<br>`gpio_pwr_led_chip/line/active_high`<br>`gpio_hdd_led_chip/line/active_high` | GPIO ATX/LED mappings | `chip` string, `line` integer (`-1` disables),<br>`active_high` boolean |
 | `sensor_env_chip`<br>`sensor_soc_chip` | hwmon chip selectors | hwmon chip names |
 | `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature selectors | hwmon feature names |
-| `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | Host metrics receiver and VFD display support | booleans, TCP port, device path;<br>theme: `numeric`, `smart_trends`, `dense`, `triple_bar`, `cpu` |
+| `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | Host metrics receiver and VFD display support | booleans, TCP port, device path;<br>theme: `numeric`, `smart_trends`, `smart_numeric`, `dense`, `triple_bar`, `cpu` |
 | `vu` | PWM VU meters | `{enabled,djMode,cpu:{chip,channel,mode},ram:{chip,channel,mode}}`;<br>`mode`: `scale_100` or `full_range`; `channel: -1` disables that output |
 | `serial_port_path` | Serial console device | serial device path; `""` disables serial console |
 | `wake_on_lan_devices` | Deprecated Wake-on-LAN list | deprecated array of `{name,macAddress}` |
@@ -89,6 +89,8 @@ DJ mode swings both needles 180 degrees out of phase over a two-second cycle, us
 The VFD theme selector applies immediately to a running renderer; the default remains `numeric`. `smart_trends` is designed for vertical mounting: four label/graph pairs automatically select CPU, RAM, GPU, CPU/GPU temperatures, and TX/RX. CP/RM/GP indicate utilization, TC/TG temperatures. Both temperature graphs use a 0–100°C scale, quantized to 0–5 pixels high. Each graph keeps seven one-second peak buckets, oldest on the left. Histories continue recording while hidden or another theme is selected.
 
 Smart selection uses one-second score smoothing and evaluation, a 15-point switching margin, one-second candidate confirmation, and at least five seconds on screen. Only the replaced pair moves; idle selection returns to CPU/GPU/TX/RX. Network selection uses a fixed 1 Gbps (125 MB/s) link, with logarithmic graph levels. RAM scores zero below 30% usage; at or above 30%, its score is normalized from usage with 95% scoring 100. CPU/GPU temperature attention rises across 50–95°C / 60–105°C. These are display-selection ranges, not alarms. VFD enablement, device path, and listener port changes still require a service restart.
+
+`smart_numeric` shares the smart trend selection and labels, replacing each graph with its current actual value. Switching between the two themes preserves selection and history. Utilization and temperatures are rounded to integers; network rates use decimal MB/s, with `.0`–`.9` below 0.95 MB/s. Each cell uses the existing two-digit 3×5 font; values that round to three digits display `HI`.
 
 ## Demo
 
