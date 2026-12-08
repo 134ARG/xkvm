@@ -16,6 +16,7 @@ interface VUChannelConfig {
   chip: string;
   channel: number;
   mode: "scale_100" | "full_range";
+  source: "cpu" | "ram" | "gpu" | "cpu_temp" | "gpu_temp" | "net_tx" | "net_rx";
 }
 
 interface VUConfig {
@@ -25,7 +26,7 @@ interface VUConfig {
   ram: VUChannelConfig;
 }
 
-const emptyChannel: VUChannelConfig = { chip: "", channel: -1, mode: "scale_100" };
+const emptyChannel: VUChannelConfig = { chip: "", channel: -1, mode: "scale_100", source: "cpu" };
 
 export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: boolean) => void }) {
   const { send } = useJsonRpc();
@@ -34,7 +35,7 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
     enabled: false,
     djMode: false,
     cpu: { ...emptyChannel },
-    ram: { ...emptyChannel },
+    ram: { ...emptyChannel, source: "ram" },
   });
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -83,6 +84,16 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
     { label: m.vu_mode_full_range(), value: "full_range" },
   ];
 
+  const sourceOptions = [
+    { label: m.vu_source_cpu(), value: "cpu" },
+    { label: m.vu_source_ram(), value: "ram" },
+    { label: m.vu_source_gpu(), value: "gpu" },
+    { label: m.vu_source_cpu_temp(), value: "cpu_temp" },
+    { label: m.vu_source_gpu_temp(), value: "gpu_temp" },
+    { label: m.vu_source_tx(), value: "net_tx" },
+    { label: m.vu_source_rx(), value: "net_rx" },
+  ];
+
   return (
     <div className="space-y-4">
       <div className="h-px w-full bg-slate-800/10 dark:bg-slate-300/20" />
@@ -103,8 +114,8 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
           onChange={e => saveConfig({ ...vuConfig, djMode: e.target.checked })}
         />
       </div>
-      {(["cpu", "ram"] as const).map(metric => {
-        const channel = vuConfig[metric];
+      {(["cpu", "ram"] as const).map((meter, index) => {
+        const channel = vuConfig[meter];
         const chip = chips.find(c => c.path === channel.chip);
         const chipOptions = [
           { label: m.hardware_gpio_none(), value: "" },
@@ -128,15 +139,22 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
           channelOptions.push({ label: String(channel.channel), value: String(channel.channel) });
         }
         const updateChannel = (updated: Partial<VUChannelConfig>) => {
-          saveConfig({ ...vuConfig, [metric]: { ...channel, ...updated } });
+          saveConfig({ ...vuConfig, [meter]: { ...channel, ...updated } });
         };
 
         return (
-          <div key={metric} className="space-y-2">
-            <h3 className="text-sm font-semibold">
-              {metric === "cpu" ? m.vu_cpu() : m.vu_memory()}
-            </h3>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div key={meter} className="space-y-2">
+            <h3 className="text-sm font-semibold">{m.vu_meter({ number: String(index + 1) })}</h3>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <SelectMenuBasic
+                label={m.vu_source()}
+                options={sourceOptions}
+                value={channel.source}
+                disabled={!loaded || saving || vuConfig.djMode}
+                onChange={e =>
+                  updateChannel({ source: e.target.value as VUChannelConfig["source"] })
+                }
+              />
               <SelectMenuBasic
                 label={m.vu_pwm_chip()}
                 options={chipOptions}
