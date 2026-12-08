@@ -280,6 +280,7 @@
     "extensions_dc_power_control": "直流电源控制",
     "extensions_dc_power_control_description": "控制您的直流电源扩展模块。",
     "extensions_popover_extensions": "扩展功能",
+    "external_link_open_error": "打开链接失败：{error}",
     "fail_safe_activated_title": "已进入故障安全模式",
     "fail_safe_default_message": "某个关键进程遇到问题。您的设备仍可访问，但部分功能可能暂时不可用。",
     "fail_safe_diagnostics_get_error": "获取诊断信息失败：{error}",

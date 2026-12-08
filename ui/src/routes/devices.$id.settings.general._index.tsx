@@ -4,8 +4,7 @@ import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
-import { Button } from "@components/Button";
-import ExtLink from "@components/ExtLink";
+import { Button, LinkButton } from "@components/Button";
 import Pill, { PillTheme } from "@components/Pill";
 import LoadingSpinner from "@components/LoadingSpinner";
 import { useRTCStore } from "@/hooks/stores";
@@ -280,9 +279,12 @@ function UpdateSection() {
           info.canAutoUpdate ? (
             <Button size="SM" theme="primary" text={m.general_update_now()} onClick={onUpdateNow} />
           ) : (
-            <ExtLink href={info.releaseUrl}>
-              <Button size="SM" theme="light" text={m.general_download_update()} />
-            </ExtLink>
+            <LinkButton
+              to={info.releaseUrl}
+              size="SM"
+              theme="light"
+              text={m.general_download_update()}
+            />
           )
         ) : null}
       </VersionRow>
@@ -302,9 +304,12 @@ function UpdateSection() {
           }
         >
           {connectorUpdateAvailable && info ? (
-            <ExtLink href={info.releaseUrl}>
-              <Button size="SM" theme="light" text={m.general_download_update()} />
-            </ExtLink>
+            <LinkButton
+              to={info.releaseUrl}
+              size="SM"
+              theme="light"
+              text={m.general_download_update()}
+            />
           ) : null}
         </VersionRow>
       )}

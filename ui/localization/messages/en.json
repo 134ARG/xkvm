@@ -242,6 +242,7 @@
     "extensions_dc_power_control": "DC Power Control",
     "extensions_dc_power_control_description": "Control your DC Power extension",
     "extensions_popover_extensions": "Extensions",
+    "external_link_open_error": "Failed to open the link: {error}",
     "fail_safe_activated_title": "Fail safe mode activated",
     "fail_safe_default_message": "A critical process has encountered an issue. Your device is still accessible, but some functionality may be temporarily unavailable.",
     "fail_safe_diagnostics_get_error": "Failed to get diagnostics: {error}",
