@@ -2,6 +2,27 @@
 
 This document summarizes the major changes made to XKVM during its evolution from the original JetKVM embedded system to a full Linux-based KVM-over-IP solution.
 
+## Version 0.2.3 (2026-12-08)
+
+### VU Meters
+- Added independent data sources for each meter: CPU, memory and GPU usage, CPU/GPU temperatures, and network TX/RX
+- Added opposing-needle DJ mode with smooth transitions back to live readings
+- Preserved existing PWM routes and display modes, with linear temperature mapping and a logarithmic 1 Gbps network scale
+- Improved handling of disconnected telemetry and reset network counters
+
+### VFD
+- Added live theme switching and vertical smart trend and numeric themes that automatically select four active metrics
+- Added stable metric selection and seven seconds of peak history, including history for metrics not currently displayed
+- Added shared digit rolling and synchronized label/value scans when the smart numeric theme changes metrics
+- Improved renderer supervision and SPI recovery after transient failures
+
+### Settings and Connector
+- Separated host metrics and VFD settings, with independent VU data source controls
+- Fixed Connector update download links by opening release pages in the system browser, with feedback on launch failures
+
+### Dependencies
+- Updated UI dependencies to resolve reported security vulnerabilities
+
 ## Version 0.2.2 (2026-12-03)
 
 ### VU Meters
