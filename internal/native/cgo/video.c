@@ -58,6 +58,7 @@
 #include <sys/un.h>
 #include <sys/socket.h>
 #include "video.h"
+#include "venc_rate.h"
 #include "ctrl.h"
 #include "log.h"
 
@@ -259,52 +260,11 @@ double calculate_bitrate(float bitrate_factor, int width, int height)
     return bitrate;
 }
 
-static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 max_bitrate, RK_U32 width, RK_U32 height, RK_U32 vir_width, RK_U32 vir_height)
+static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 fps, RK_U32 width,
+                               RK_U32 height, RK_U32 vir_width, RK_U32 vir_height)
 {
-    memset(stAttr, 0, sizeof(VENC_CHN_ATTR_S));
-
-    // Set RC mode based on encoder type and rate control mode
-    if (use_cbr) {
-        // CBR mode
-        if (rk_encoder == 1) {
-            stAttr->stRcAttr.enRcMode = VENC_RC_MODE_H265CBR;
-            stAttr->stRcAttr.stH265Cbr.u32BitRate = max_bitrate;
-            stAttr->stRcAttr.stH265Cbr.u32Gop = gop_frames;
-            stAttr->stRcAttr.stH265Cbr.fr32DstFrameRateNum = 60;
-            stAttr->stRcAttr.stH265Cbr.fr32DstFrameRateDen = 1;
-            stAttr->stRcAttr.stH265Cbr.u32StatTime = 1;
-        } else {
-            stAttr->stRcAttr.enRcMode = VENC_RC_MODE_H264CBR;
-            stAttr->stRcAttr.stH264Cbr.u32BitRate = max_bitrate;
-            stAttr->stRcAttr.stH264Cbr.u32Gop = gop_frames;
-            stAttr->stRcAttr.stH264Cbr.fr32DstFrameRateNum = 60;
-            stAttr->stRcAttr.stH264Cbr.fr32DstFrameRateDen = 1;
-            stAttr->stRcAttr.stH264Cbr.u32StatTime = 1;
-        }
-    } else {
-        // VBR mode (default)
-        if (rk_encoder == 1) {
-            stAttr->stRcAttr.enRcMode = VENC_RC_MODE_H265VBR;
-
-            stAttr->stRcAttr.stH265Vbr.u32BitRate = bitrate;
-            stAttr->stRcAttr.stH265Vbr.u32MaxBitRate = max_bitrate;
-            stAttr->stRcAttr.stH265Vbr.u32MinBitRate = bitrate / 2;  // Set minimum bitrate
-            stAttr->stRcAttr.stH265Vbr.u32Gop = gop_frames;
-            stAttr->stRcAttr.stH265Vbr.fr32DstFrameRateNum = 60;  // Target 60 fps
-            stAttr->stRcAttr.stH265Vbr.fr32DstFrameRateDen = 1;
-            stAttr->stRcAttr.stH265Vbr.u32StatTime = 1;  // original: 3; reduced for faster VBR bitrate adaptation
-        } else {
-            stAttr->stRcAttr.enRcMode = VENC_RC_MODE_H264VBR;
-
-            stAttr->stRcAttr.stH264Vbr.u32BitRate = bitrate;
-            stAttr->stRcAttr.stH264Vbr.u32MaxBitRate = max_bitrate;
-            stAttr->stRcAttr.stH264Vbr.u32MinBitRate = bitrate / 2;  // Set minimum bitrate
-            stAttr->stRcAttr.stH264Vbr.u32Gop = gop_frames;
-            stAttr->stRcAttr.stH264Vbr.fr32DstFrameRateNum = 60;  // Target 60 fps
-            stAttr->stRcAttr.stH264Vbr.fr32DstFrameRateDen = 1;
-            stAttr->stRcAttr.stH264Vbr.u32StatTime = 1;  // original: 3; reduced for faster VBR bitrate adaptation
-        }
-    }
+    memset(stAttr, 0, sizeof(*stAttr));
+    venc_rate_control(&stAttr->stRcAttr, rk_encoder == 1, use_cbr, fps, gop_frames, (RK_U32)bitrate_kbps);
 
     // Set video type based on encoder
     if (rk_encoder == 1) {
@@ -384,11 +344,87 @@ void xkvm_video_request_idr(void)
     atomic_store(&idr_requested, true);
 }
 
-static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, int32_t height, int32_t vir_width, int32_t vir_height)
+// Rockit also forwards channel frame-rate parameters to MPP. Read/modify the
+// existing parameters so crop, wakeup and queue settings remain unchanged.
+static void set_venc_channel_rate(RK_U32 fps)
+{
+    VENC_CHN_PARAM_S param = {0};
+    RK_S32 ret = RK_MPI_VENC_GetChnParam(VENC_CHANNEL, &param);
+    if (ret != RK_SUCCESS) {
+        log_warn("VENC GetChnParam failed: %#x; using RC attributes", ret);
+        return;
+    }
+    param.stFrameRate = venc_channel_rate(fps);
+    ret = RK_MPI_VENC_SetChnParam(VENC_CHANNEL, &param);
+    if (ret != RK_SUCCESS)
+        log_warn("VENC SetChnParam failed: %#x; using RC attributes", ret);
+}
+
+// Cache a startup snapshot for getVideoLogStatus. Never issue SDK calls on
+// the per-frame path or from a diagnostics request racing channel teardown.
+static pthread_mutex_t status_mutex = PTHREAD_MUTEX_INITIALIZER;
+static char encoder_status[512];
+
+char *xkvm_video_encoder_status(void)
+{
+    pthread_mutex_lock(&status_mutex);
+    char *copy = strdup(encoder_status);
+    pthread_mutex_unlock(&status_mutex);
+    return copy;
+}
+
+static void read_venc_status(RK_U32 requested_fps)
+{
+    VENC_CHN_ATTR_S attr = {0};
+    VENC_CHN_PARAM_S param = {0};
+    VENC_RC_PARAM_S qp = {0};
+    RK_S32 a = RK_MPI_VENC_GetChnAttr(VENC_CHANNEL, &attr);
+    RK_S32 p = RK_MPI_VENC_GetChnParam(VENC_CHANNEL, &param);
+    RK_S32 q = RK_MPI_VENC_GetRcParam(VENC_CHANNEL, &qp);
+    const VENC_FRAME_RATE_S *f = &param.stFrameRate;
+    char rate[144] = "unavailable", channel[96] = "unavailable", quality[112] = "unavailable";
+    if (a == RK_SUCCESS) {
+        const VENC_RC_ATTR_S *rc = &attr.stRcAttr;
+        bool hevc = attr.stVencAttr.enType == RK_VIDEO_ID_HEVC;
+        if (rc->enRcMode == VENC_RC_MODE_H264VBR || rc->enRcMode == VENC_RC_MODE_H265VBR) {
+            const VENC_H264_VBR_S *r = hevc ? &rc->stH265Vbr : &rc->stH264Vbr;
+            snprintf(rate, sizeof(rate), "VBR %u/%u->%u/%u fps, target=%u max=%u kbps GOP=%u",
+                     r->u32SrcFrameRateNum, r->u32SrcFrameRateDen, r->fr32DstFrameRateNum,
+                     r->fr32DstFrameRateDen, r->u32BitRate, r->u32MaxBitRate, r->u32Gop);
+        } else if (rc->enRcMode == VENC_RC_MODE_H264CBR || rc->enRcMode == VENC_RC_MODE_H265CBR) {
+            const VENC_H264_CBR_S *r = hevc ? &rc->stH265Cbr : &rc->stH264Cbr;
+            snprintf(rate, sizeof(rate), "CBR %u/%u->%u/%u fps, target=%u kbps GOP=%u",
+                     r->u32SrcFrameRateNum, r->u32SrcFrameRateDen, r->fr32DstFrameRateNum,
+                     r->fr32DstFrameRateDen, r->u32BitRate, r->u32Gop);
+        }
+    }
+    if (p == RK_SUCCESS)
+        snprintf(channel, sizeof(channel), "enabled=%d %d/%d->%d/%d fps", f->bEnable,
+                 f->s32SrcFrmRateNum, f->s32SrcFrmRateDen, f->s32DstFrmRateNum, f->s32DstFrmRateDen);
+    if (q == RK_SUCCESS) {
+        if (rk_encoder == 1) {
+            const VENC_PARAM_H265_S *r = &qp.stParamH265;
+            snprintf(quality, sizeof(quality), "QP=%u..%u IQP=%u..%u max_reencode=%d",
+                     r->u32MinQp, r->u32MaxQp, r->u32MinIQp, r->u32MaxIQp, r->s32MaxReEncodeTimes);
+        } else {
+            const VENC_PARAM_H264_S *r = &qp.stParamH264;
+            snprintf(quality, sizeof(quality), "QP=%u..%u IQP=%u..%u max_reencode=%d",
+                     r->u32MinQp, r->u32MaxQp, r->u32MinIQp, r->u32MaxIQp, r->s32MaxReEncodeTimes);
+        }
+    }
+    pthread_mutex_lock(&status_mutex);
+    snprintf(encoder_status, sizeof(encoder_status),
+             "VENC H.26%d requested=%u fps; RC: %s; channel: %s; %s",
+             rk_encoder == 1 ? 5 : 4, requested_fps, rate, channel, quality);
+    log_info("%s", encoder_status);
+    pthread_mutex_unlock(&status_mutex);
+}
+
+static int32_t venc_start(RK_U32 fps, RK_U32 width, RK_U32 height, RK_U32 vir_width, RK_U32 vir_height)
 {
     int32_t ret;
     VENC_CHN_ATTR_S stAttr;
-    populate_venc_attr(&stAttr, bitrate, max_bitrate, width, height, vir_width, vir_height);
+    populate_venc_attr(&stAttr, fps, width, height, vir_width, vir_height);
 
     ret = RK_MPI_VENC_CreateChn(VENC_CHANNEL, &stAttr);
     if (ret < 0)
@@ -397,6 +433,7 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
         return ret;
     }
 
+    set_venc_channel_rate(fps);
     set_vui_bt709_limited();
 
     VENC_RECV_PIC_PARAM_S stRecvParam;
@@ -409,6 +446,7 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
         return ret;
     }
 
+    read_venc_status(fps);
     ++venc_generation;
     venc_codec = rk_encoder;
     venc_running = true;
@@ -425,6 +463,9 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
 static int32_t venc_stop()
 {
     venc_running = false;
+    pthread_mutex_lock(&status_mutex);
+    encoder_status[0] = '\0';
+    pthread_mutex_unlock(&status_mutex);
 
     int32_t ret;
     ret = RK_MPI_VENC_StopRecvFrame(VENC_CHANNEL);
@@ -520,35 +561,6 @@ int video_init(float factor)
     return RK_SUCCESS;
 }
 
-// static int32_t venc_set_param(int32_t bitrate, int32_t max_bitrate, int32_t width, int32_t height)
-// {
-
-//     VENC_CHN_ATTR_S stAttr;
-//     populate_venc_attr(&stAttr, bitrate, max_bitrate, width, height);
-//     VENC_CHN_PARAM_S stParam;
-//     memset(&stParam, 0, sizeof(VENC_CHN_PARAM_S));
-
-//     RK_MPI_VENC_StopRecvFrame(VENC_CHANNEL);
-
-//     int32_t ret = RK_MPI_VENC_SetChnParam(VENC_CHANNEL, &stAttr);
-//     if (ret < 0)
-//     {
-//         RK_LOGE("error RK_MPI_VENC_SetChnParam, %d", ret);
-//         return ret;
-//     }
-//     VENC_RECV_PIC_PARAM_S stRecvParam;
-//     memset(&stRecvParam, 0, sizeof(VENC_RECV_PIC_PARAM_S));
-//     stRecvParam.s32RecvPicNum = -1;
-//     ret = RK_MPI_VENC_StartRecvFrame(VENC_CHANNEL, &stRecvParam);
-//     if (ret < 0)
-//     {
-//         RK_LOGE("error RK_MPI_VENC_StartRecvFrame, %d", ret);
-//         return ret;
-//     }
-
-//     return RK_SUCCESS;
-// }
-
 /**
  * @brief Continuously reads encoded video streams and sends them over unix socket.
  *
@@ -605,7 +617,7 @@ static void *venc_read_stream(void *arg)
     return NULL;
 }
 
-static atomic_uint detected_width, detected_height;
+static atomic_uint detected_width, detected_height, detected_fps;
 static atomic_bool detected_signal;
 static atomic_bool streaming_flag;
 static atomic_bool streaming_stopped = true;
@@ -686,6 +698,7 @@ void *run_video_stream(void *arg)
 
         uint32_t width = detected_width;
         uint32_t height = detected_height;
+        uint32_t fps = detected_fps;
         struct v4l2_format fmt;
         memset(&fmt, 0, sizeof(struct v4l2_format));
         fmt.type = type;
@@ -831,12 +844,7 @@ void *run_video_stream(void *arg)
 
         struct v4l2_plane tmp_plane;
 
-        // The existing VBR slider represents a cap, CBR uses it as the target.
-        int32_t limit = (int32_t)bitrate_kbps;
-        int32_t target = use_cbr ? limit : limit / 2;
-        log_info("Starting %s encoder: target=%d kbps, max=%d kbps, GOP=%u, %ux%u",
-                 use_cbr ? "CBR" : "VBR", target, limit, gop_frames, width, height);
-        RK_S32 ret = venc_start(target, limit, width, height, capture_vir_width, capture_vir_height);
+        RK_S32 ret = venc_start(fps, width, height, capture_vir_width, capture_vir_height);
         if (ret != RK_SUCCESS)
         {
             log_error("Set VENC parameters failed with %#x", ret);
@@ -1130,17 +1138,15 @@ void *run_detect_format(void *arg)
         {
             log_info("Active width: %d", dv_timings.bt.width);
             log_info("Active height: %d", dv_timings.bt.height);
-            double frames_per_second = (double)dv_timings.bt.pixelclock /
-                                       ((dv_timings.bt.height + dv_timings.bt.vfrontporch + dv_timings.bt.vsync +
-                                         dv_timings.bt.vbackporch) *
-                                        (dv_timings.bt.width + dv_timings.bt.hfrontporch + dv_timings.bt.hsync +
-                                         dv_timings.bt.hbackporch));
-            log_info("Frames per second: %.2f fps", frames_per_second);
+            double frames_per_second = hdmi_frame_rate(&dv_timings.bt);
+            uint32_t fps = venc_nominal_fps(frames_per_second);
+            log_info("HDMI %.3f fps, VENC nominal %u fps", frames_per_second, fps);
 
-            bool should_restart = dv_timings.bt.width != detected_width || dv_timings.bt.height != detected_height || !detected_signal;
-
+            bool should_restart = !detected_signal || dv_timings.bt.width != detected_width ||
+                                  dv_timings.bt.height != detected_height || fps != detected_fps;
             detected_width = dv_timings.bt.width;
             detected_height = dv_timings.bt.height;
+            detected_fps = fps;
             detected_signal = true;
             video_report_format(true, NULL, detected_width, detected_height, frames_per_second);
 

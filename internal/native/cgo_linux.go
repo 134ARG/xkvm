@@ -182,6 +182,11 @@ func videoLogStatus() string {
 	logStatus := C.xkvm_video_log_status()
 	defer C.free(unsafe.Pointer(logStatus))
 
+	encoder := C.xkvm_video_encoder_status()
+	defer C.free(unsafe.Pointer(encoder))
+	if status := C.GoString(encoder); status != "" {
+		return status + "\n" + C.GoString(logStatus)
+	}
 	return C.GoString(logStatus)
 }
 

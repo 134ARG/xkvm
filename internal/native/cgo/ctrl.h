@@ -74,6 +74,7 @@ int32_t xkvm_video_get_encoder();
 int xkvm_video_set_edid(const char *edid_hex);
 char *xkvm_video_get_edid_hex();
 char *xkvm_video_log_status();
+char *xkvm_video_encoder_status(void);
 xkvm_video_state_t *xkvm_video_get_status();
 
 void video_report_format(bool ready, const char *error, u_int16_t width, u_int16_t height, double frame_per_second);
