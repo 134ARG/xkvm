@@ -107,6 +107,46 @@ This is not evidence of an extra queued frame. The generic module parameters
 frames: v2.1 lacks the separate early-completion handling in `capture_v30.c`
 and the mainpath wrap operation in `capture_v32.c`.
 
+## RKISP 2.1 RAWAF status probe (Radxa ZERO 3)
+
+This is a V4L2 **frame-end metadata** test, not an early-buffer mode. Use
+exported headers from the board's BSP (including `linux/rk-isp21-config.h`).
+With an existing ARM64 build tree, set `RKISP_UAPI` to the kernel's
+`usr/include` directory and build only the probe:
+
+```bash
+cmake -S internal/native/cgo -B internal/native/cgo/build -DRKISP_UAPI="$RKISP_UAPI"
+cmake --build internal/native/cgo/build --target isp_probe
+```
+
+Copy `isp_probe` to the board. Leave HDMI at 1080p60 with the mainpath
+configured for UYVY. Disconnect viewers and wait for the Output line in
+`/proc/rkisp-vir0` to disappear. Run `sudo timeout -k 2s 20s ./isp_probe`.
+The test owns video0 (mainpath), video8 (stats) and video9 (params) for
+about six seconds. It maps only metadata, never images. It requires zero
+`wait_line` and `wrap_line`, does not change them, and does not start VENC.
+
+Each phase skips 12 frames then measures 60. The probe checks the driver's
+RAWAF switch, matches the parameter ID and frame number, and counts frame
+sequence discontinuities. On 6.1.84-12-rk2410-nocsf, ISP 0x50 v02.06.01:
+
+| RAWAF | Requested threshold (AF window) | Applied | RAWAF stats | ISP IRQ delta | SOF → stats (ms) |
+|---|---|---:|---:|---:|---:|
+| Off | — | 60 | 0 | 120 | 16.024 |
+| On | None | 60 | 0 | 120 | 16.114 |
+| On | 8/15 | 60 | 0 | 119 | 16.040 |
+| On | 12/15 | 60 | 0 | 120 | 16.037 |
+| Off | — | 60 | 0 | 119 | 16.027 |
+
+`rawaf_stats=0` means no valid AF measurement, so `line0` and
+`int_state_or` are **unavailable**, not evidence that no hardware event
+fired. IRQ deltas include frame start/end and are sampled asynchronously.
+In this BSP, `isp_stats_v21.c` samples the raw 3A status on frame end.
+`isp_params_v21.c` programs the measurement window and threshold, but the
+separate RAWAF interrupt unmask in `rkisp.c` is tied to early buffer
+completion. The probe deliberately leaves that path alone. These results
+cannot establish a safe DMA handoff point or rule out hardware support.
+
 ## Debugging
 
 To enable debug mode, create a file called `.native-debug-mode` in the `/etc/xkvm` directory.

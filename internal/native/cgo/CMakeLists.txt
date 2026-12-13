@@ -103,6 +103,13 @@ if(BUILD_BINARY AND (CMAKE_CROSSCOMPILING OR CMAKE_SYSTEM_PROCESSOR MATCHES "aar
     target_link_libraries(capture_bench PRIVATE jknative)
     target_link_options(capture_bench PRIVATE "-Wl,--wrap=ioctl,--wrap=RK_MPI_VENC_SendFrame")
 
+    # Use exported UAPI headers from the target BSP, not Rockit's SDK.
+    set(RKISP_UAPI "" CACHE PATH "Rockchip kernel usr/include for the optional ISP probe")
+    if(RKISP_UAPI)
+        add_executable(isp_probe EXCLUDE_FROM_ALL ../tests/isp_probe.c)
+        target_include_directories(isp_probe SYSTEM PRIVATE ${RKISP_UAPI})
+    endif()
+
     install(TARGETS jknative-bin DESTINATION bin)
     message(STATUS "Binary target enabled")
 else()
