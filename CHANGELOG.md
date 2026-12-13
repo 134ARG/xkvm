@@ -2,6 +2,22 @@
 
 This document summarizes the major changes made to XKVM during its evolution from the original JetKVM embedded system to a full Linux-based KVM-over-IP solution.
 
+## Version 0.2.4 (2026-12-14)
+
+### Video
+- Switched RTP timing to capture timestamps and made 0 ms the default playout delay request when negotiated
+- Added live controls for codec, bitrate, rate control, GOP, encoder performance, re-encode limits, RTP pacing and playout delay
+- Added a performance mode that requests the highest available RK3566 encoder frequency during active video sessions and restores the previous minimum when idle
+- Matched encoder timing to the HDMI input, disabled re-encoding by default and fixed keyframe requests on RK3566
+
+### WebUI and Tauri
+- Added per-stage video timing, frame size, bitrate and rendering statistics, including CAS sharpening measurements
+- Changed CAS to render on new video frames and added reconnection when switching playout modes to avoid WebKit stalls
+- Fixed a first-connection race by queuing early ICE candidates until the remote answer is applied
+
+### Developer Tools
+- Added standalone RK3566 capture and encoding benchmarks, including experimental 60/40 split encoding. The application still sends a single video stream.
+
 ## Version 0.2.3 (2026-12-08)
 
 ### VU Meters
