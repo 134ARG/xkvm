@@ -61,7 +61,11 @@ Missing keys use built-in defaults. Deprecated rows are kept for old config comp
 | `tls_mode` | HTTPS certificate mode | `""`, `"self-signed"`, `"user-defined"` |
 | `default_log_level` | Default logger level | `DISABLE`, `NOLEVEL`, `PANIC`, `FATAL`,<br>`ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE` |
 | `auto_update_enabled`<br>`include_pre_release` | Deprecated OTA update behavior | deprecated/disabled; booleans kept for old configs |
-| `video_quality_factor` | Video bitrate | kbps; UI normally uses `2000`-`20000` |
+| `video_quality_factor` | Video bitrate | 1000–20000 kbps, default 5000. VBR cap (target is half) or CBR target |
+| `video_rate_control` | Rate control | `vbr` (default) or `cbr` |
+| `video_gop` | Periodic keyframe interval | 30 (default), 60, 120 or 300 frames. PLI/FIR can trigger an earlier IDR |
+| `video_pacing_ms` | Intra-frame RTP scheduling window | 0 (default, immediate), 2, 4 or 8 ms |
+| `video_playout_max_ms` | RTP playout delay hint | `null` (default, no hint), 0, 10, 20 or 50 ms; requires SDP negotiation |
 | `video_codec` | Video encoder | `-1` = Auto (client SDP order), `0` = H.264, `1` = H.265 |
 | `video_sleep_after_sec` | HDMI sleep timeout | `0` = default 60s, positive seconds, negative disables |
 | `native_max_restart_attempts` | Native helper restart limit | unsigned integer |
@@ -100,10 +104,14 @@ The original numeric theme and smart numeric share vertical digit rolls. Only ch
 
 Screenshots below are from the Tauri native desktop UI (macOS):
 
-Video settings: 2M-20M bitrate control and Auto, H.264 or H.265. If the client does not offer the selected codec, XKVM uses the other available codec.
+Video settings: 1M-20M bitrate control and Auto, H.264 or H.265. If the client does not offer the selected codec, XKVM uses the other available codec.
+
+Apply rate control, bitrate, GOP and transport changes together in Video settings. Only the first three restart the encoder. Pacing spreads frames larger than four packets into batches. The RTP Playout Delay hint is only sent if negotiated on video, and receivers can ignore it. Switching an active hint back to Auto reconnects to clear cached limits. It is independent of the client-side low-latency buffer switch.
 
 Connection Stats in both the WebUI and Tauri shows device means and P95 over up to 120 recent frames (capture timestamp to encoder submission, encoding, IPC and RTP send) and receiver interval averages for buffering and decoding. Missing values appear as —. Assembly, buffering, decoding and first-packet-to-decode measurements overlap and must not be summed.
 
+- Device statistics include encoded payload bitrate, IDR and P frame sizes and sample counts, packets per frame, and encoder input/output and RTP completion intervals. RTP send time includes packetization, pacing and writing, not network propagation.
+- The decaying peak tracks `max(previous peak × 0.9999, current frame bytes)` on the sender. It is not the receiver’s jitter buffer delay. Changing encoder settings resets the 120-frame window, while reconnecting also resets the peak. For a repeatable comparison, reconnect before each run, replay the same animation and idle period, and vary one setting at a time.
 - The low-latency switch is client-local and off by default. It requests a 0 ms target, not a guaranteed delay. Turn it off to restore the WebView default. Compare actual buffering, freezes and dropped frames within one session.
 - Video element statistics sample submitted frames and callback metadata once per second. Expected display time excludes the CAS canvas and physical display. With sharpening enabled, CAS draw rate, CPU submission time and optional asynchronous GPU samples are shown separately. Sampling stops when the panel closes.
 - The Linux desktop client needs a WebRTC-capable WebKitGTK build. If `RTCPeerConnection` is missing, open the WebUI in a WebRTC-capable browser instead.

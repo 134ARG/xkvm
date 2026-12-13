@@ -60,7 +60,7 @@ func TestCaptureTimeline(t *testing.T) {
 				f.Generation++
 			}
 			start := len(packets)
-			if err := sender.Write(f); err != nil {
+			if _, err := sender.Write(f, 0); err != nil {
 				t.Fatal(err)
 			}
 			if len(packets)-start < 2 {
@@ -80,7 +80,7 @@ func TestCaptureTimeline(t *testing.T) {
 			}
 		}
 		f.Codec = 1 - codec
-		if !errors.Is(sender.Write(f), ErrCodecMismatch) {
+		if _, err := sender.Write(f, 0); !errors.Is(err, ErrCodecMismatch) {
 			t.Fatal("forwarded old codec")
 		}
 	}
@@ -120,13 +120,13 @@ func TestStats(t *testing.T) {
 		t.Fatal("stale stats")
 	}
 	for i := 0; i <= 120; i++ {
-		s.Observe(Frame{SubmittedUS: 10, EncodedUS: 10 + uint64(i)*1000}, 130010, 130510)
+		s.Observe(Frame{SubmittedUS: 10, EncodedUS: 10 + uint64(i)*1000}, 130010, 130510, 1)
 	}
 	v := s.Snapshot()
 	if v.Frames != 120 || v.Queue != nil || v.Encode.Mean != 60.5 || v.Encode.P95 != 114 || v.Send.Mean != 0.5 || v.IPC.Mean != 69.5 {
 		t.Fatalf("wrong window %+v %+v", v, v.Encode)
 	}
-	s.Observe(Frame{CaptureUS: 1, SubmittedUS: 1001, Generation: 2}, 0, 0)
+	s.Observe(Frame{CaptureUS: 1, SubmittedUS: 1001, Generation: 2}, 0, 0, 1)
 	if v := s.Snapshot(); v.Frames != 1 || v.Queue.Mean != 1 || v.Encode != nil {
 		t.Fatalf("new stream %+v", v)
 	}

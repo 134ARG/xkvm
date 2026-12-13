@@ -31,8 +31,8 @@ func (s *grpcServer) VideoSleepModeSupported(ctx context.Context, req *pb.Empty)
 	return &pb.VideoSleepModeSupportedResponse{Supported: s.native.VideoSleepModeSupported()}, nil
 }
 
-func (s *grpcServer) VideoSetQualityFactor(ctx context.Context, req *pb.VideoSetQualityFactorRequest) (*pb.Empty, error) {
-	if err := s.native.VideoSetQualityFactor(req.Factor); err != nil {
+func (s *grpcServer) VideoSetRateControl(ctx context.Context, req *pb.VideoSetRateControlRequest) (*pb.Empty, error) {
+	if err := s.native.VideoSetRateControl(req.Factor, req.Cbr, req.Gop); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	return &pb.Empty{}, nil

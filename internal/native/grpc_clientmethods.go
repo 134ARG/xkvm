@@ -30,8 +30,8 @@ func (c *GRPCClient) VideoSleepModeSupported() bool {
 	return resp.Supported
 }
 
-func (c *GRPCClient) VideoSetQualityFactor(factor float64) error {
-	_, err := c.client.VideoSetQualityFactor(context.Background(), &pb.VideoSetQualityFactorRequest{Factor: factor})
+func (c *GRPCClient) VideoSetRateControl(factor float64, cbr bool, gop int32) error {
+	_, err := c.client.VideoSetRateControl(context.Background(), &pb.VideoSetRateControlRequest{Factor: factor, Cbr: cbr, Gop: gop})
 	return err
 }
 

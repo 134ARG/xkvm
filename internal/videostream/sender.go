@@ -17,9 +17,24 @@ type Sender struct {
 	mu         sync.Mutex
 	codec      int32
 	packetizer rtp.Packetizer
+	payload    *videoPayload
 	writer     RTPWriter
 	clock      timeline
 	lastIDR    time.Time
+	pacingMS   int
+	playoutID  uint8
+	playout    []byte
+}
+
+// Preserve the baseline packet size when no playout hint is sent. Changing
+// the payload budget must not recreate the packetizer (sequence, clock, SPS).
+type videoPayload struct {
+	rtp.Payloader
+	extensionBytes uint16
+}
+
+func (v *videoPayload) Payload(mtu uint16, data []byte) [][]byte {
+	return v.Payloader.Payload(mtu-v.extensionBytes, data)
 }
 
 func NewSender(codec int32, writer RTPWriter) *Sender {
@@ -27,11 +42,13 @@ func NewSender(codec int32, writer RTPWriter) *Sender {
 	if codec == H265 {
 		payload = &codecs.H265Payloader{}
 	}
-	// Match Pion's sample track MTU. TrackLocalStaticRTP fills in negotiated SSRC/PT.
+	p := &videoPayload{Payloader: payload}
+	// TrackLocalStaticRTP fills in negotiated SSRC/PT.
 	return &Sender{
 		codec:      codec,
+		payload:    p,
 		writer:     writer,
-		packetizer: rtp.NewPacketizerWithOptions(1200, payload, rtp.NewRandomSequencer(), 90000),
+		packetizer: rtp.NewPacketizerWithOptions(1200, p, rtp.NewRandomSequencer(), 90000),
 	}
 }
 
@@ -69,22 +86,47 @@ func (c *timeline) stamp(f Frame) uint32 {
 
 var ErrCodecMismatch = errors.New("frame does not match negotiated codec")
 
-func (s *Sender) Write(f Frame) error {
+func (s *Sender) Write(f Frame, readUS uint64) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if f.Codec != s.codec {
-		return ErrCodecMismatch
+		return 0, ErrCodecMismatch
 	}
-	// Packetize with zero advance to retain Pion's random initial timestamp.
-	// Apply the current frame's capture offset to every fragment, not the next frame.
-	offset := s.clock.stamp(f)
-	for _, pkt := range s.packetizer.Packetize(f.Data, 0) {
-		pkt.Timestamp += offset
-		if err := s.writer.WriteRTP(pkt); err != nil {
-			return err
+	// Charge IPC and packetization to the pacing budget rather than
+	// sleeping for another full window when the sender is already behind.
+	var start time.Time
+	if s.pacingMS > 0 {
+		age := max(int64(0), elapsed(f.EncodedUS, readUS))
+		if age < int64(s.pacingMS)*1000 {
+			start = time.Now().Add(-time.Duration(age) * time.Microsecond)
 		}
 	}
-	return nil
+	// Apply the current frame's capture offset to every fragment.
+	offset := s.clock.stamp(f)
+	packets := s.packetizer.Packetize(f.Data, 0)
+	var lastOffset time.Duration
+	for i, pkt := range packets {
+		pkt.Timestamp += offset
+		if s.playout != nil {
+			if s.playoutID > 14 {
+				pkt.Extension = true
+				pkt.ExtensionProfile = rtp.ExtensionProfileTwoByte
+			}
+			if err := pkt.SetExtension(s.playoutID, s.playout); err != nil {
+				return i, err
+			}
+		}
+		if !start.IsZero() {
+			if due := pacingOffset(i, len(packets), s.pacingMS); due > lastOffset {
+				time.Sleep(time.Until(start.Add(due)))
+				lastOffset = due
+			}
+		}
+		if err := s.writer.WriteRTP(pkt); err != nil {
+			return i, err
+		}
+	}
+	return len(packets), nil
 }
 
 // ShouldRequestIDR coalesces compound and repeated feedback. Called only

@@ -526,9 +526,9 @@ func (p *NativeProxy) VideoSleepModeSupported() bool {
 	return result
 }
 
-func (p *NativeProxy) VideoSetQualityFactor(factor float64) error {
+func (p *NativeProxy) VideoSetRateControl(factor float64, cbr bool, gop int32) error {
 	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
-		return client.VideoSetQualityFactor(factor)
+		return client.VideoSetRateControl(factor, cbr, gop)
 	})
 }
 

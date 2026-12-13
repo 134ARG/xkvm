@@ -233,15 +233,8 @@ uint8_t xkvm_video_get_streaming_status() {
     return video_get_streaming_status();
 }
 
-int xkvm_video_set_quality_factor(float quality_factor) {
-    // Validate bitrate range (1000-20000 kbps)
-    if (quality_factor < 1000 || quality_factor > 20000) {
-        fprintf(stderr, "[NATIVE] xkvm_video_set_quality_factor: Invalid bitrate %.0f, must be between 1000-20000 kbps\n", quality_factor);
-        return -1;
-    }
-    fprintf(stderr, "[NATIVE] xkvm_video_set_quality_factor: Calling video_set_quality_factor with %.0f kbps\n", quality_factor);
-    video_set_quality_factor(quality_factor);
-    return 0;
+int xkvm_video_set_rate_control(float factor, bool cbr, int32_t gop) {
+    return video_set_rate_control(factor, cbr, gop);
 }
 
 float xkvm_video_get_quality_factor() {

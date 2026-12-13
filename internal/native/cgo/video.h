@@ -1,6 +1,9 @@
 #ifndef VIDEO_DAEMON_VIDEO_H
 #define VIDEO_DAEMON_VIDEO_H
 
+#include <stdbool.h>
+#include <stdint.h>
+
 /**
  * @brief Initialize the video subsystem
  *
@@ -39,11 +42,13 @@ void video_stop_streaming();
 uint8_t video_get_streaming_status();
 
 /**
- * @brief Set the quality factor of the video
+ * @brief Update rate control and GOP in a single restart
  *
- * @param factor The quality factor to set
+ * @param factor Bitrate cap (VBR) or target (CBR), in kbps.
+ * @param cbr Use constant bitrate.
+ * @param gop Keyframe interval in frames.
  */
-void video_set_quality_factor(float factor);
+int video_set_rate_control(float factor, bool cbr, int32_t gop);
 
 /**
  * @brief Get the quality factor of the video

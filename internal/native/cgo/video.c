@@ -84,7 +84,8 @@ bool sleep_mode_available = false;
 static atomic_bool should_exit;
 float bitrate_kbps = 5000.0f; // Store bitrate in kbps (1000-20000)
 int32_t rk_encoder = 0; // 0=H.264, 1=H.265
-int32_t rate_control_mode = 0; // 0=VBR, 1=CBR
+static bool use_cbr = false;
+static RK_U32 gop_frames = 30;
 
 static void *venc_read_stream(void *arg);
 
@@ -263,19 +264,19 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
     memset(stAttr, 0, sizeof(VENC_CHN_ATTR_S));
 
     // Set RC mode based on encoder type and rate control mode
-    if (rate_control_mode == 1) {
+    if (use_cbr) {
         // CBR mode
         if (rk_encoder == 1) {
             stAttr->stRcAttr.enRcMode = VENC_RC_MODE_H265CBR;
             stAttr->stRcAttr.stH265Cbr.u32BitRate = max_bitrate;
-            stAttr->stRcAttr.stH265Cbr.u32Gop = 30;
+            stAttr->stRcAttr.stH265Cbr.u32Gop = gop_frames;
             stAttr->stRcAttr.stH265Cbr.fr32DstFrameRateNum = 60;
             stAttr->stRcAttr.stH265Cbr.fr32DstFrameRateDen = 1;
             stAttr->stRcAttr.stH265Cbr.u32StatTime = 1;
         } else {
             stAttr->stRcAttr.enRcMode = VENC_RC_MODE_H264CBR;
             stAttr->stRcAttr.stH264Cbr.u32BitRate = max_bitrate;
-            stAttr->stRcAttr.stH264Cbr.u32Gop = 30;
+            stAttr->stRcAttr.stH264Cbr.u32Gop = gop_frames;
             stAttr->stRcAttr.stH264Cbr.fr32DstFrameRateNum = 60;
             stAttr->stRcAttr.stH264Cbr.fr32DstFrameRateDen = 1;
             stAttr->stRcAttr.stH264Cbr.u32StatTime = 1;
@@ -288,7 +289,7 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
             stAttr->stRcAttr.stH265Vbr.u32BitRate = bitrate;
             stAttr->stRcAttr.stH265Vbr.u32MaxBitRate = max_bitrate;
             stAttr->stRcAttr.stH265Vbr.u32MinBitRate = bitrate / 2;  // Set minimum bitrate
-            stAttr->stRcAttr.stH265Vbr.u32Gop = 30;  // original: 60; reduced for low-latency IDR recovery
+            stAttr->stRcAttr.stH265Vbr.u32Gop = gop_frames;
             stAttr->stRcAttr.stH265Vbr.fr32DstFrameRateNum = 60;  // Target 60 fps
             stAttr->stRcAttr.stH265Vbr.fr32DstFrameRateDen = 1;
             stAttr->stRcAttr.stH265Vbr.u32StatTime = 1;  // original: 3; reduced for faster VBR bitrate adaptation
@@ -298,7 +299,7 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
             stAttr->stRcAttr.stH264Vbr.u32BitRate = bitrate;
             stAttr->stRcAttr.stH264Vbr.u32MaxBitRate = max_bitrate;
             stAttr->stRcAttr.stH264Vbr.u32MinBitRate = bitrate / 2;  // Set minimum bitrate
-            stAttr->stRcAttr.stH264Vbr.u32Gop = 30;  // original: 60; reduced for low-latency IDR recovery
+            stAttr->stRcAttr.stH264Vbr.u32Gop = gop_frames;
             stAttr->stRcAttr.stH264Vbr.fr32DstFrameRateNum = 60;  // Target 60 fps
             stAttr->stRcAttr.stH264Vbr.fr32DstFrameRateDen = 1;
             stAttr->stRcAttr.stH264Vbr.u32StatTime = 1;  // original: 3; reduced for faster VBR bitrate adaptation
@@ -830,13 +831,12 @@ void *run_video_stream(void *arg)
 
         struct v4l2_plane tmp_plane;
 
-        // Set VENC parameters - use bitrate directly
-        int32_t bitrate = (int32_t)bitrate_kbps;
-        fprintf(stderr, "[NATIVE] Starting video encoder with bitrate: %d kbps, max: %d kbps, resolution: %dx%d\n", 
-                bitrate / 2, bitrate, width, height);
-        log_info("Starting video encoder with bitrate: %d kbps, max: %d kbps, resolution: %dx%d", 
-                 bitrate / 2, bitrate, width, height);
-        RK_S32 ret = venc_start(bitrate / 2, bitrate, width, height, capture_vir_width, capture_vir_height);
+        // The existing VBR slider represents a cap, CBR uses it as the target.
+        int32_t limit = (int32_t)bitrate_kbps;
+        int32_t target = use_cbr ? limit : limit / 2;
+        log_info("Starting %s encoder: target=%d kbps, max=%d kbps, GOP=%u, %ux%u",
+                 use_cbr ? "CBR" : "VBR", target, limit, gop_frames, width, height);
+        RK_S32 ret = venc_start(target, limit, width, height, capture_vir_width, capture_vir_height);
         if (ret != RK_SUCCESS)
         {
             log_error("Set VENC parameters failed with %#x", ret);
@@ -1169,26 +1169,23 @@ exit:
 }
 
 
-void video_set_quality_factor(float factor)
+int video_set_rate_control(float factor, bool cbr, int32_t gop)
 {
-    fprintf(stderr, "[NATIVE] video_set_quality_factor called with value: %.0f\n", factor);
-    log_info("video_set_quality_factor called with value: %.0f", factor);
-    
-    // Validate bitrate range (factor is now bitrate in kbps)
-    if (factor < 1000 || factor > 20000) {
-        fprintf(stderr, "[NATIVE] Invalid bitrate: %.0f, must be between 1000-20000 kbps\n", factor);
-        log_error("Invalid bitrate: %.0f, must be between 1000-20000 kbps", factor);
-        return;
+    if (!(factor >= 1000 && factor <= 20000) ||
+        (gop != 30 && gop != 60 && gop != 120 && gop != 300)) {
+        return -1;
     }
-    
     pthread_mutex_lock(&lifecycle_mutex);
-    if (bitrate_kbps != factor) {
+    if (bitrate_kbps != factor || use_cbr != cbr || gop_frames != (RK_U32)gop) {
         bool restart = streaming_thread != NULL;
         if (restart) stop_streaming_locked();
         bitrate_kbps = factor;
+        use_cbr = cbr;
+        gop_frames = (RK_U32)gop;
         if (restart) start_streaming_locked();
     }
     pthread_mutex_unlock(&lifecycle_mutex);
+    return 0;
 }
 
 float video_get_quality_factor() {

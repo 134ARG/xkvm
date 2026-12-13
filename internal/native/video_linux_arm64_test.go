@@ -18,12 +18,22 @@ func TestIdleEncoderChanges(t *testing.T) {
 			t.Fatalf("codec %d: got %d (%v)", codec, got, err)
 		}
 	}
-	if err := n.VideoSetQualityFactor(5000); err != nil {
-		t.Fatal(err)
+	for _, gop := range []int32{30, 60, 120, 300} {
+		for _, cbr := range []bool{true, false} {
+			if err := n.VideoSetRateControl(5000, cbr, gop); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if n.VideoSetRateControl(7000, true, 0) == nil {
+		t.Fatal("accepted invalid GOP")
+	}
+	if got, err := n.VideoGetQualityFactor(); err != nil || got != 5000 {
+		t.Fatalf("invalid change modified bitrate: %v (%v)", got, err)
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("idle settings blocked for %v", elapsed)
 	} else {
-		t.Logf("four codec settings + bitrate: %v", elapsed)
+		t.Logf("idle codec, mode, GOP and bitrate settings: %v", elapsed)
 	}
 }

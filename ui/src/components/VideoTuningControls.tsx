@@ -1,0 +1,137 @@
+import { useState } from "react";
+
+import { useJsonRpc } from "@hooks/useJsonRpc";
+import { Button } from "@components/Button";
+import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { SettingsItem } from "@components/SettingsItem";
+import { m } from "@localizations/messages.js";
+import notifications from "@/notifications";
+import { defaults, playoutStatus, playoutValue, type VideoControls } from "@/video/tuning";
+
+export default function VideoTuningControls({ tuning, playout }: VideoControls) {
+  const { send } = useJsonRpc();
+  const [saved, setSaved] = useState(tuning);
+  const [draft, setDraft] = useState(tuning);
+  const [saving, setSaving] = useState(false);
+  const cap = draft.video_quality_factor;
+  const isVbr = draft.video_rate_control === "vbr";
+  const dirty = Object.keys(saved).some(
+    key => saved[key as keyof typeof saved] !== draft[key as keyof typeof draft],
+  );
+  const resetHint =
+    !!playout.id && saved.video_playout_max_ms !== null && draft.video_playout_max_ms === null;
+
+  function apply() {
+    setSaving(true);
+    void send("setVideoTuning", { settings: draft }, resp => {
+      setSaving(false);
+      if ("error" in resp) {
+        notifications.error(m.video_apply_error({ error: resp.error.data || resp.error.message }));
+        return;
+      }
+      setSaved(draft);
+      // A receiver may retain the last max delay after the extension stops.
+      // Renegotiate only when explicitly returning an active hint to Auto.
+      if (resetHint) window.location.reload();
+      else notifications.success(m.video_applied());
+    });
+  }
+
+  return (
+    <fieldset disabled={saving} className="space-y-4">
+      <SettingsItem title={m.video_rc()} description={m.video_rc_help()}>
+        <SelectMenuBasic
+          size="SM"
+          label=""
+          value={draft.video_rate_control}
+          onChange={e =>
+            setDraft({ ...draft, video_rate_control: e.target.value === "vbr" ? "vbr" : "cbr" })
+          }
+          options={[
+            { value: "vbr", label: "VBR" },
+            { value: "cbr", label: "CBR" },
+          ]}
+        />
+      </SettingsItem>
+      <SettingsItem
+        title={isVbr ? m.video_cap() : m.video_target()}
+        description={
+          isVbr
+            ? m.video_vbr_target({ kbps: Math.floor(cap / 2) })
+            : m.video_stream_quality_description()
+        }
+      >
+        <div className="flex items-center gap-3">
+          <input
+            type="range"
+            min="1000"
+            max="20000"
+            step="100"
+            value={cap}
+            onChange={e => setDraft({ ...draft, video_quality_factor: Number(e.target.value) })}
+            className="h-2 w-40 cursor-pointer appearance-none rounded-lg bg-gray-200 accent-blue-600 dark:bg-gray-700"
+          />
+          <span className="min-w-[90px] text-sm tabular-nums">{cap} kbps</span>
+        </div>
+      </SettingsItem>
+      <SettingsItem title="GOP" description={m.video_gop_help()}>
+        <SelectMenuBasic
+          size="SM"
+          label=""
+          value={String(draft.video_gop)}
+          onChange={e => setDraft({ ...draft, video_gop: Number(e.target.value) })}
+          options={[30, 60, 120, 300].map(n => ({ value: String(n), label: String(n) }))}
+        />
+      </SettingsItem>
+      <SettingsItem title="RTP Pacing" description={m.video_pacing_help()}>
+        <SelectMenuBasic
+          size="SM"
+          label=""
+          value={String(draft.video_pacing_ms)}
+          onChange={e => setDraft({ ...draft, video_pacing_ms: Number(e.target.value) })}
+          options={[0, 2, 4, 8].map(n => ({ value: String(n), label: n + " ms" }))}
+        />
+      </SettingsItem>
+      <SettingsItem
+        title="RTP Playout Delay"
+        description={playoutStatus(playout) + " · " + m.video_playout_help()}
+      >
+        <SelectMenuBasic
+          size="SM"
+          label=""
+          value={String(draft.video_playout_max_ms ?? "auto")}
+          disabled={!playout.id && saved.video_playout_max_ms === null}
+          onChange={e =>
+            setDraft({
+              ...draft,
+              video_playout_max_ms: e.target.value === "auto" ? null : Number(e.target.value),
+            })
+          }
+          options={[null, 0, 10, 20, 50].map(n => ({
+            value: String(n ?? "auto"),
+            label: playoutValue(n),
+            disabled: n !== null && !playout.id,
+          }))}
+        />
+      </SettingsItem>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button
+          type="button"
+          theme="light"
+          size="SM"
+          text={m.video_reset_to_default()}
+          onClick={() => setDraft(defaults)}
+        />
+        <Button
+          type="button"
+          theme="primary"
+          size="SM"
+          loading={saving}
+          disabled={saving || !dirty}
+          text={resetHint ? m.video_apply_reconnect() : m.video_apply()}
+          onClick={apply}
+        />
+      </div>
+    </fieldset>
+  );
+}

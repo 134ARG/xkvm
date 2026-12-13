@@ -110,12 +110,12 @@ func (n *Native) VideoSleepModeSupported() bool {
 	return n.sleepModeSupported
 }
 
-// VideoSetQualityFactor sets the quality factor for the video stream.
-func (n *Native) VideoSetQualityFactor(factor float64) error {
+// VideoSetRateControl updates all VENC rate parameters with at most one restart.
+func (n *Native) VideoSetRateControl(factor float64, cbr bool, gop int32) error {
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
 
-	return videoSetStreamQualityFactor(factor)
+	return videoSetRateControl(factor, cbr, gop)
 }
 
 // VideoGetQualityFactor gets the quality factor for the video stream.

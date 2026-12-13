@@ -37,17 +37,65 @@ type videoStateResponse struct {
 	native.VideoState
 	Pipeline    *videostream.Snapshot `json:"pipeline,omitempty"`
 	ActiveCodec *int32                `json:"activeCodec,omitempty"`
+	Tuning      videostream.Tuning    `json:"tuning"`
+	Playout     videostream.Playout   `json:"playout"`
 }
 
 func rpcGetVideoState() (videoStateResponse, error) {
 	session := getCurrentSession()
 	notifyFailsafeMode(session)
-	state := videoStateResponse{VideoState: currentVideoState()}
+	state := videoStateResponse{VideoState: currentVideoState(), Tuning: configuredVideoTuning()}
 	if session != nil {
 		state.Pipeline = session.videoStats.Snapshot()
 		state.ActiveCodec = &session.videoCodec
+		state.Playout = session.playout
 	}
 	return state, nil
+}
+
+func applyRateControl(v videostream.Tuning) error {
+	return nativeInstance.VideoSetRateControl(v.VideoQualityFactor, v.RateControl == "cbr", v.GOP)
+}
+
+// Serialize updates with session replacement. Don't restart the encoder
+// when only packet scheduling or the RTP header hint has changed.
+func rpcSetVideoTuning(v videostream.Tuning) error {
+	if err := v.Validate(); err != nil {
+		return err
+	}
+	videoSessionMu.Lock()
+	defer videoSessionMu.Unlock()
+	previous := configuredVideoTuning()
+	session := getCurrentSession()
+	if v.PlayoutMaxMS != nil && (session == nil || session.playout.ID == 0) &&
+		(previous.PlayoutMaxMS == nil || *v.PlayoutMaxMS != *previous.PlayoutMaxMS) {
+		return fmt.Errorf("RTP playout-delay was not negotiated")
+	}
+	rateChanged := previous.VideoQualityFactor != v.VideoQualityFactor || previous.RateControl != v.RateControl || previous.GOP != v.GOP
+	if rateChanged {
+		if err := applyRateControl(v); err != nil {
+			return err
+		}
+	}
+	configLock.Lock()
+	config.Tuning = v
+	err := saveConfigLocked(configPath)
+	if err != nil {
+		config.Tuning = previous
+	}
+	configLock.Unlock()
+	if err != nil {
+		if rateChanged {
+			if rollback := applyRateControl(previous); rollback != nil {
+				return fmt.Errorf("save: %w; restore rate control: %v", err, rollback)
+			}
+		}
+		return fmt.Errorf("save video settings: %w", err)
+	}
+	if session != nil {
+		return session.videoSender.Configure(v, session.playout)
+	}
+	return nil
 }
 
 type rpcVideoSleepModeResponse struct {

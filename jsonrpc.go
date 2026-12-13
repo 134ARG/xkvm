@@ -177,26 +177,6 @@ func rpcGetDeviceID() (string, error) {
 	return GetDeviceID(), nil
 }
 
-func rpcGetStreamQualityFactor() (float64, error) {
-	return config.VideoQualityFactor, nil
-}
-
-func rpcSetStreamQualityFactor(factor float64) error {
-	logger.Info().Float64("bitrate_kbps", factor).Msg("Setting stream bitrate")
-	err := nativeInstance.VideoSetQualityFactor(factor)
-	if err != nil {
-		logger.Error().Err(err).Float64("bitrate_kbps", factor).Msg("Failed to set stream bitrate")
-		return err
-	}
-
-	config.VideoQualityFactor = factor
-	if err := SaveConfig(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-	logger.Info().Float64("bitrate_kbps", factor).Msg("Stream bitrate updated and saved")
-	return nil
-}
-
 func rpcGetVideoCodec() (int32, error) {
 	return configuredVideoCodec(), nil
 }
@@ -1106,10 +1086,9 @@ var rpcHandlers = map[string]RPCHandler{
 	"getTimezones":         {Func: rpcGetTimezones},
 	// deprecated: Wake on LAN feature
 	// "sendWOLMagicPacket":     {Func: rpcSendWOLMagicPacket, Params: []string{"macAddress"}},
-	"getStreamQualityFactor": {Func: rpcGetStreamQualityFactor},
-	"setStreamQualityFactor": {Func: rpcSetStreamQualityFactor, Params: []string{"factor"}},
-	"getVideoCodec":          {Func: rpcGetVideoCodec},
-	"setVideoCodec":          {Func: rpcSetVideoCodec, Params: []string{"codec"}},
+	"setVideoTuning": {Func: rpcSetVideoTuning, Params: []string{"settings"}},
+	"getVideoCodec":  {Func: rpcGetVideoCodec},
+	"setVideoCodec":  {Func: rpcSetVideoCodec, Params: []string{"codec"}},
 	// OTA RPC handlers disabled
 	// "getAutoUpdateState":     {Func: rpcGetAutoUpdateState},
 	// "setAutoUpdateState":     {Func: rpcSetAutoUpdateState, Params: []string{"enabled"}},

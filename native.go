@@ -43,6 +43,10 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 			videoSessionMu.Lock()
 			defer videoSessionMu.Unlock()
 			if cs := getCurrentSession(); cs != nil {
+				if err := applyRateControl(configuredVideoTuning()); err != nil {
+					nativeLogger.Warn().Err(err).Msg("restoring rate control")
+					return
+				}
 				if err := nativeInstance.VideoSetEncoder(cs.videoCodec); err != nil {
 					nativeLogger.Warn().Err(err).Msg("restoring encoder")
 					return
@@ -84,14 +88,17 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 				return
 			}
 			readUS := monotonicUS()
-			if err := cs.videoSender.Write(frame); err != nil {
+			packets, err := cs.videoSender.Write(frame, readUS)
+			if err != nil {
 				// Buffered frames from the outgoing session may arrive during a switch.
 				if !errors.Is(err, videostream.ErrCodecMismatch) {
 					nativeLogger.Warn().Err(err).Msg("error writing video frame")
 				}
 				return
 			}
-			cs.videoStats.Observe(frame, readUS, monotonicUS())
+			if packets > 0 {
+				cs.videoStats.Observe(frame, readUS, monotonicUS(), packets)
+			}
 		},
 		GetSessionInfo: func() diagnostics.SessionInfo {
 			cs := getCurrentSession()

@@ -5,21 +5,15 @@ import { useRTCStore, useSettingsStore, useVideoStore } from "@hooks/stores";
 import { watchFrames, type FrameStats, type Timing } from "@/video/timing";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
+import SenderStats, { type SenderState } from "./SenderStats";
 import { type ReceiverStats } from "./videoStats";
 
 const ms = (value?: number) => (value == null ? "—" : value.toFixed(1) + " ms");
 
-interface Pipeline {
-  frames: number;
-  queue?: Timing;
-  encode?: Timing;
-  ipc?: Timing;
-  send?: Timing;
-}
 const timing = (t?: Timing) => (t ? ms(t.mean) + " / " + ms(t.p95) : "—");
 
 function useDeviceTiming() {
-  const [pipeline, setPipeline] = useState<Pipeline>();
+  const [state, setState] = useState<SenderState>();
   const { send } = useJsonRpc();
   useEffect(() => {
     let active = true;
@@ -28,7 +22,7 @@ function useDeviceTiming() {
       // Only poll while this sidebar is open. Never queue overlapping requests.
       void send("getVideoState", {}, resp => {
         if (!active || "error" in resp) return;
-        setPipeline((resp.result as { pipeline?: Pipeline }).pipeline);
+        setState(resp.result as SenderState);
         timer = window.setTimeout(poll, 1000);
       });
     };
@@ -38,7 +32,7 @@ function useDeviceTiming() {
       window.clearTimeout(timer);
     };
   }, [send]);
-  return pipeline;
+  return state;
 }
 
 function BufferControl() {
@@ -108,7 +102,7 @@ function PresentationStats() {
 }
 
 export default function VideoPipelineStats({ receiver }: { receiver?: ReceiverStats }) {
-  const pipeline = useDeviceTiming();
+  const sender = useDeviceTiming();
   const rows = [
     [
       m.video_codec_title(),
@@ -140,26 +134,13 @@ export default function VideoPipelineStats({ receiver }: { receiver?: ReceiverSt
     ],
   ] as const;
 
-  const deviceRows = [
-    [m.pipeline_capture(), timing(pipeline?.queue)],
-    [m.pipeline_encode(), timing(pipeline?.encode)],
-    ["Native IPC", timing(pipeline?.ipc)],
-    [m.pipeline_send(), timing(pipeline?.send)],
-  ] as const;
   return (
     <section className="space-y-2">
       <h3 className="text-sm font-semibold">{m.pipeline_title()}</h3>
       <BufferControl />
       <TimingRows rows={rows} />
       <PresentationStats />
-      {pipeline && (
-        <>
-          <h4 className="pt-2 text-xs font-semibold">
-            {m.pipeline_device({ frames: pipeline.frames })}
-          </h4>
-          <TimingRows rows={deviceRows} />
-        </>
-      )}
+      {sender?.tuning && <SenderStats {...sender} />}
       <p className="text-xs text-slate-500 dark:text-slate-400">{m.pipeline_note()}</p>
     </section>
   );

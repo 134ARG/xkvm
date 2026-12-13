@@ -25,6 +25,7 @@ type Session struct {
 	peerConnection           *webrtc.PeerConnection
 	videoSender              *videostream.Sender
 	videoStats               videostream.Stats
+	playout                  videostream.Playout
 	videoCodec               int32
 	ControlChannel           *webrtc.DataChannel
 	RPCChannel               *webrtc.DataChannel
@@ -172,6 +173,16 @@ func negotiateSession(config SessionConfig, offerStr string) (*Session, string, 
 	// together so simultaneous offers cannot leave a mismatched track.
 	videoSessionMu.Lock()
 	defer videoSessionMu.Unlock()
+	session.playout = videostream.NegotiatedPlayout(&offer, session.peerConnection.LocalDescription())
+	tuning := configuredVideoTuning()
+	if err := session.videoSender.Configure(tuning, session.playout); err != nil {
+		_ = session.peerConnection.Close()
+		return nil, "", err
+	}
+	if err := applyRateControl(tuning); err != nil {
+		_ = session.peerConnection.Close()
+		return nil, "", err
+	}
 	if err := nativeInstance.VideoSetEncoder(codec); err != nil {
 		_ = session.peerConnection.Close()
 		return nil, "", err
@@ -352,7 +363,11 @@ func newSession(config SessionConfig, videoCodec int32) (*Session, error) {
 		}
 	}
 
-	api := webrtc.NewAPI(webrtc.WithSettingEngine(webrtcSettingEngine))
+	mediaEngine, err := videostream.MediaEngine()
+	if err != nil {
+		return nil, err
+	}
+	api := webrtc.NewAPI(webrtc.WithSettingEngine(webrtcSettingEngine), webrtc.WithMediaEngine(mediaEngine))
 	peerConnection, err := api.NewPeerConnection(webrtc.Configuration{
 		ICEServers: []webrtc.ICEServer{iceServer},
 	})

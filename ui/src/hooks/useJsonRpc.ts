@@ -37,7 +37,7 @@ let requestCounter = 0;
 // Map of blocked RPC methods by failsafe reason
 const blockedMethodsByReason: Record<string, string[]> = {
   video: [
-    "setStreamQualityFactor",
+    "setVideoTuning",
     "getEDID",
     "setEDID",
     "getVideoLogStatus",

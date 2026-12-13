@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useSettingsStore } from "@hooks/stores";
+import VideoTuningControls from "@components/VideoTuningControls";
+import type { VideoControls } from "@/video/tuning";
 import { Button } from "@components/Button";
 import { TextAreaWithLabel } from "@components/TextArea";
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
@@ -63,8 +65,8 @@ const edids = [
 
 export default function SettingsVideoRoute() {
   const { send } = useJsonRpc();
-  const [activeCodec, setActiveCodec] = useState<number>();
-  const [streamQuality, setStreamQuality] = useState(5000);
+  const [controls, setControls] = useState<VideoControls>();
+  const activeCodec = controls?.activeCodec;
   const [videoCodec, setVideoCodec] = useState<number>(0);
   const [customEdidValue, setCustomEdidValue] = useState<string | null>(null);
   const [edid, setEdid] = useState<string | null>(null);
@@ -83,13 +85,8 @@ export default function SettingsVideoRoute() {
   } = useSettingsStore();
 
   useEffect(() => {
-    send("getStreamQualityFactor", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return;
-      setStreamQuality(Number(resp.result));
-    });
-
     send("getVideoState", {}, resp => {
-      if ("result" in resp) setActiveCodec((resp.result as { activeCodec?: number }).activeCodec);
+      if ("result" in resp) setControls(resp.result as VideoControls);
     });
     send("getVideoCodec", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
@@ -119,24 +116,6 @@ export default function SettingsVideoRoute() {
       }
     });
   }, [send]);
-
-  const handleStreamQualityChange = (bitrate: number) => {
-    send("setStreamQualityFactor", { factor: bitrate }, (resp: JsonRpcResponse) => {
-      if ("error" in resp) {
-        notifications.error(
-          m.video_failed_set_stream_quality({ error: resp.error.data || m.unknown_error() }),
-        );
-        return;
-      }
-
-      notifications.success(
-        m.video_stream_quality_set({
-          quality: `${bitrate} kbps`,
-        }),
-      );
-      setStreamQuality(bitrate);
-    });
-  };
 
   const handleVideoCodecChange = (codec: number) => {
     send("setVideoCodec", { codec }, (resp: JsonRpcResponse) => {
@@ -203,30 +182,6 @@ export default function SettingsVideoRoute() {
 
         <div className="space-y-4">
           <div className="space-y-4">
-            <SettingsItem
-              title={m.video_stream_quality_title()}
-              description={m.video_stream_quality_description()}
-            >
-              <div className="flex items-center gap-3">
-                <input
-                  type="range"
-                  min="1000"
-                  max="20000"
-                  step="100"
-                  value={streamQuality}
-                  onChange={e => setStreamQuality(Number(e.target.value))}
-                  onMouseUp={e =>
-                    handleStreamQualityChange(Number((e.target as HTMLInputElement).value))
-                  }
-                  onTouchEnd={e =>
-                    handleStreamQualityChange(Number((e.target as HTMLInputElement).value))
-                  }
-                  className="h-2 w-48 cursor-pointer appearance-none rounded-lg bg-gray-200 dark:bg-gray-700"
-                />
-                <span className="min-w-[90px] text-sm font-medium">{streamQuality} kbps</span>
-              </div>
-            </SettingsItem>
-
             <SettingsItem title={m.video_codec_title()} description={m.video_codec_description()}>
               <div className="space-y-1">
                 <SelectMenuBasic
@@ -248,6 +203,7 @@ export default function SettingsVideoRoute() {
               </div>
             </SettingsItem>
 
+            {controls?.tuning && <VideoTuningControls {...controls} />}
             {/* Video Enhancement Settings */}
             <SettingsItem
               title={m.video_enhancement_title()}

@@ -67,7 +67,7 @@ void xkvm_video_shutdown();
 void xkvm_video_start();
 void xkvm_video_stop();
 uint8_t xkvm_video_get_streaming_status();
-int xkvm_video_set_quality_factor(float quality_factor);
+int xkvm_video_set_rate_control(float factor, bool cbr, int32_t gop);
 float xkvm_video_get_quality_factor();
 void xkvm_video_set_encoder(int32_t encoder);
 int32_t xkvm_video_get_encoder();

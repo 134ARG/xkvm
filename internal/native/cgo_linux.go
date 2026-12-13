@@ -276,12 +276,12 @@ func videoGetStreamQualityFactor() (float64, error) {
 	return float64(factor), nil
 }
 
-func videoSetStreamQualityFactor(factor float64) error {
+func videoSetRateControl(factor float64, cbr bool, gop int32) error {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()
 
-	if C.xkvm_video_set_quality_factor(C.float(factor)) != 0 {
-		return fmt.Errorf("invalid stream bitrate: %v", factor)
+	if C.xkvm_video_set_rate_control(C.float(factor), C.bool(cbr), C.int32_t(gop)) != 0 {
+		return fmt.Errorf("invalid bitrate/GOP: %v/%d", factor, gop)
 	}
 	return nil
 }
