@@ -181,6 +181,53 @@ supports **frame progress** on this board, not a portable register contract
 or confirmation that DMA has committed a particular row. The observed
 4.141 ms median from the 810-line sample to dequeue is not measured savings.
 
+## RK5-B: synthetic producer versus hardware encoder
+
+This isolated benchmark intentionally races the RK3566 encoder against
+**synthetic** writes to initialized, uncached MMZ buffers. It never opens a
+camera, reads a real display, or changes the streaming service. Do not
+apply this access pattern to a queued V4L2 buffer: [VIDIOC_QBUF](https://docs.kernel.org/userspace-api/media/v4l/vidioc-qbuf.html)
+does not grant the application ownership while capture is in progress.
+
+Build `cmake --build internal/native/cgo/build --target overlap_bench`.
+Copy the binary and `internal/native/tests/bench_overlap.sh` to a fresh private
+directory on the board. With viewers disconnected, run there:
+
+```bash
+sudo bash bench_overlap.sh
+```
+
+The script temporarily requests a 400 MHz VENC floor, restores the old floor
+on exit, and refuses to overwrite result files. Allow about 35 seconds.
+Copy `still.csv`, `motion.csv`, `still.h265`, and `motion.h265` back to one
+directory. On the host with NumPy and an HEVC-capable FFmpeg:
+
+```bash
+python3 internal/native/tests/summarize_overlap.py /path/to/still /path/to/motion
+```
+
+Each scene has 60 warmup frames then 60 per threshold. The producer targets
+16 ms per 1080-line UYVY frame, in steps of up to four rows. A separate
+thread calls SendFrame; otherwise Rockit's pacing can stall the simulated
+producer and give misleading clean results. `send_y` and `ret_y` are median
+completed CPU rows at call entry and return, **not** the VENC read pointer.
+`late_p95` is the P95 of worst producer deadline misses per frame, in µs.
+`total_ms` is median simulated write start to encoded output, not display time.
+
+The decoder checks a frame nibble, complement, band index and reference bit
+in three strips per row. `old` counts frames with any marker from the same
+slot's previous use (n−3). `unk_only` counts other frames with invalid
+markers, not necessarily stale data. The per-frame `.rows.csv` files retain
+both kinds of mismatch. Passing these spots is not a full pixel comparison.
+
+On the ZERO 3 at 400 MHz, H.265 VBR 5000/GOP 30, no re-encode, the two
+scenes combined gave 120/120 frames with stale markers at 40%; 74 stale
+and 13 additional uncertain at 45%; no observed marker failures at 50%
+or higher. Median total was 18.18 ms at 50% vs 26.13 ms at 100%.
+This brackets the transition for these test patterns only. It does not
+establish how far actual ISP writes trail the observed line counter or
+provide a safe threshold for an unsynchronized handoff.
+
 ## Debugging
 
 To enable debug mode, create a file called `.native-debug-mode` in the `/etc/xkvm` directory.
