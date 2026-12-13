@@ -15,6 +15,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import useWebSocket from "react-use-websocket";
 
 import { cx } from "@/cva.config";
+import { addRemoteCandidate, applyRemoteDescription } from "@/utils/remoteIce";
 import { applyBufferTarget } from "@/video/buffer";
 import { CLOUD_API, getDeviceAPI } from "@/ui.config";
 import api from "@/api";
@@ -157,34 +158,17 @@ export default function KvmIdRoute() {
 
   const [loadingMessage, setLoadingMessage] = useState(m.connecting_to_device());
   const cleanupAndStopReconnecting = useCallback(
-    function cleanupAndStopReconnecting() {
+    function cleanupAndStopReconnecting(pc = useRTCStore.getState().peerConnection) {
+      if (pc !== useRTCStore.getState().peerConnection) return;
       console.log("Closing peer connection");
 
       setConnectionFailed(true);
-      if (peerConnection) {
-        setPeerConnectionState(peerConnection.connectionState);
-      }
-      connectionFailedRef.current = true;
-
-      peerConnection?.close();
+      if (pc) setPeerConnectionState(pc.connectionState);
+      pc?.close();
       signalingAttempts.current = 0;
     },
-    [peerConnection, setPeerConnectionState],
+    [setPeerConnectionState],
   );
-
-  // We need to track connectionFailed in a ref to avoid stale closure issues
-  // This is necessary because syncRemoteSessionDescription is a callback that captures
-  // the connectionFailed value at creation time, but we need the latest value
-  // when the function is actually called. Without this ref, the function would use
-  // a stale value of connectionFailed in some conditions.
-  //
-  // We still need the state variable for UI rendering, so we sync the ref with the state.
-  // This pattern is a workaround for what useEvent hook would solve more elegantly
-  // (which would give us a callback that always has access to latest state without re-creation).
-  const connectionFailedRef = useRef(false);
-  useEffect(() => {
-    connectionFailedRef.current = connectionFailed;
-  }, [connectionFailed]);
 
   const signalingAttempts = useRef(0);
   const setRemoteSessionDescription = useCallback(
@@ -195,21 +179,21 @@ export default function KvmIdRoute() {
       setLoadingMessage(m.setting_remote_description());
 
       try {
-        await pc.setRemoteDescription(new RTCSessionDescription(remoteDescription));
-        console.log(
-          "[setRemoteSessionDescription] Remote description set successfully to: " +
-            remoteDescription.sdp,
-        );
+        await applyRemoteDescription(pc, remoteDescription);
+        if (pc !== useRTCStore.getState().peerConnection || pc.signalingState === "closed") return;
         setLoadingMessage(m.establishing_secure_connection());
       } catch (error) {
         console.error("[setRemoteSessionDescription] Failed to set remote description:", error);
-        cleanupAndStopReconnecting();
+        cleanupAndStopReconnecting(pc);
         return;
       }
 
-      // Replace the interval-based check with a more reliable approach
       let attempts = 0;
       const checkInterval = setInterval(() => {
+        if (pc !== useRTCStore.getState().peerConnection || pc.signalingState === "closed") {
+          clearInterval(checkInterval);
+          return;
+        }
         attempts++;
 
         // When vivaldi has disabled "Broadcast IP for Best WebRTC Performance", this never connects
@@ -225,7 +209,7 @@ export default function KvmIdRoute() {
               iceConnectionState: pc.iceConnectionState,
             },
           );
-          cleanupAndStopReconnecting();
+          cleanupAndStopReconnecting(pc);
           clearInterval(checkInterval);
         } else {
           console.log("[setRemoteSessionDescription] Waiting for connection, state:", {
@@ -238,9 +222,6 @@ export default function KvmIdRoute() {
     [cleanupAndStopReconnecting],
   );
 
-  const ignoreOffer = useRef(false);
-  const isSettingRemoteAnswerPending = useRef(false);
-  const makingOffer = useRef(false);
   const reconnectAttemptsRef = useRef(2000);
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
 
@@ -319,44 +300,18 @@ export default function KvmIdRoute() {
             isLegacySignalingEnabled.current = false;
           }
 
-          setupPeerConnection();
+          void setupPeerConnection();
+          return;
         }
 
-        if (!peerConnection) return;
+        // A fast answer can arrive before React renders the new peer.
+        const pc = useRTCStore.getState().peerConnection;
+        if (!pc || pc.signalingState === "closed") return;
 
         if (parsedMessage.type === "answer") {
-          console.debug("[Websocket] Received answer");
-          const readyForOffer =
-            // If we're making an offer, we don't want to accept an answer
-            !makingOffer &&
-            // If the peer connection is stable or we're setting the remote answer pending, we're ready for an offer
-            (peerConnection?.signalingState === "stable" || isSettingRemoteAnswerPending.current);
-
-          // If we're not ready for an offer, we don't want to accept an offer
-          ignoreOffer.current = parsedMessage.type === "offer" && !readyForOffer;
-          if (ignoreOffer.current) return;
-
-          // Set so we don't accept an answer while we're setting the remote description
-          isSettingRemoteAnswerPending.current = parsedMessage.type === "answer";
-          console.debug(
-            "[Websocket] Setting remote answer pending",
-            isSettingRemoteAnswerPending.current,
-          );
-
-          const sd = atob(parsedMessage.data);
-          const remoteSessionDescription = JSON.parse(sd);
-
-          setRemoteSessionDescription(
-            peerConnection,
-            new RTCSessionDescription(remoteSessionDescription),
-          );
-
-          // Reset the remote answer pending flag
-          isSettingRemoteAnswerPending.current = false;
+          void setRemoteSessionDescription(pc, JSON.parse(atob(parsedMessage.data)));
         } else if (parsedMessage.type === "new-ice-candidate") {
-          console.debug("[Websocket] Received new-ice-candidate");
-          const candidate = parsedMessage.data;
-          peerConnection.addIceCandidate(candidate);
+          addRemoteCandidate(pc, parsedMessage.data);
         }
       },
     },
@@ -393,7 +348,7 @@ export default function KvmIdRoute() {
       if (res.status === 401) return navigate(isOnDevice || isNative ? "/login-local" : "/login");
       if (!res.ok) {
         console.error("Error getting SDP", { status: res.status, json });
-        cleanupAndStopReconnecting();
+        cleanupAndStopReconnecting(pc);
         return;
       }
 
@@ -402,7 +357,7 @@ export default function KvmIdRoute() {
 
       const decodedSd = atob(json.sd);
       const parsedSd = JSON.parse(decodedSd);
-      setRemoteSessionDescription(pc, new RTCSessionDescription(parsedSd));
+      await setRemoteSessionDescription(pc, parsedSd);
     },
     [cleanupAndStopReconnecting, navigate, params.id, setRemoteSessionDescription],
   );
@@ -434,6 +389,7 @@ export default function KvmIdRoute() {
 
     // Set up event listeners and data channels
     pc.onconnectionstatechange = () => {
+      if (pc !== useRTCStore.getState().peerConnection) return;
       console.debug("[setupPeerConnection] Connection state changed", pc.connectionState);
       setPeerConnectionState(pc.connectionState);
     };
@@ -441,10 +397,10 @@ export default function KvmIdRoute() {
     pc.onnegotiationneeded = async () => {
       try {
         console.debug("[setupPeerConnection] Creating offer");
-        makingOffer.current = true;
 
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
+        if (pc !== useRTCStore.getState().peerConnection) return;
         const sd = btoa(JSON.stringify(pc.localDescription));
         const isNewSignalingEnabled = isLegacySignalingEnabled.current === false;
         if (isNewSignalingEnabled) {
@@ -454,15 +410,12 @@ export default function KvmIdRoute() {
         }
       } catch (e) {
         console.error(`[setupPeerConnection] Error creating offer: ${e}`, new Date().toISOString());
-        cleanupAndStopReconnecting();
-      } finally {
-        makingOffer.current = false;
+        cleanupAndStopReconnecting(pc);
       }
     };
 
     pc.onicecandidate = ({ candidate }) => {
-      if (!candidate) return;
-      if (candidate.candidate === "") return;
+      if (pc !== useRTCStore.getState().peerConnection || !candidate?.candidate) return;
       sendWebRTCSignal("new-ice-candidate", candidate);
     };
 
@@ -553,9 +506,9 @@ export default function KvmIdRoute() {
   useEffect(() => {
     if (peerConnectionState === "failed") {
       console.warn("Connection failed, closing peer connection");
-      cleanupAndStopReconnecting();
+      cleanupAndStopReconnecting(peerConnection);
     }
-  }, [peerConnectionState, cleanupAndStopReconnecting]);
+  }, [peerConnection, peerConnectionState, cleanupAndStopReconnecting]);
 
   // Cleanup effect
   const { clearInboundRtpStats, clearCandidatePairStats } = useRTCStore();
