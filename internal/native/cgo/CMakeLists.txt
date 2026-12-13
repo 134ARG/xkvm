@@ -102,6 +102,7 @@ if(BUILD_BINARY AND (CMAKE_CROSSCOMPILING OR CMAKE_SYSTEM_PROCESSOR MATCHES "aar
     target_link_libraries(venc_bench PRIVATE pthread rockit rockchip_mpp m)
     target_link_libraries(capture_bench PRIVATE jknative)
     target_link_options(capture_bench PRIVATE "-Wl,--wrap=ioctl,--wrap=RK_MPI_VENC_SendFrame")
+    add_executable(csi_probe EXCLUDE_FROM_ALL ../tests/csi_probe.c)
 
     # Use exported UAPI headers from the target BSP, not Rockit's SDK.
     set(RKISP_UAPI "" CACHE PATH "Rockchip kernel usr/include for the optional ISP probe")

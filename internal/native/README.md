@@ -147,6 +147,40 @@ separate RAWAF interrupt unmask in `rkisp.c` is tied to early buffer
 completion. The probe deliberately leaves that path alone. These results
 cannot establish a safe DMA handoff point or rule out hardware support.
 
+## RK3566 CSI and mainpath progress (Radxa ZERO 3)
+
+Build `cmake --build internal/native/cgo/build --target csi_probe` in the
+configured ARM64 tree. Copy the executable to the board. Disconnect viewers,
+keep HDMI active and leave video0 configured for single-plane UYVY 1080p60.
+The probe owns an isolated stream for about four seconds. It requires access
+to video0 and read-only MMIO via `/dev/mem`. It checks the ISP version, device
+tree range, page size, format and power state, then reads fixed offsets on
+the first two RKISP pages only while streaming. No register writes, image
+mapping, early buffer delivery or VENC. If access is denied, stop the test.
+
+```bash
+sudo timeout -k 2s 12s ./csi_probe > compare.csv 2> compare.log
+# On the development host, after copying back compare.csv:
+python3 internal/native/tests/summarize_csi.py compare.csv
+```
+
+The CSV uses monotonic microseconds. 180 frame timestamps bound 179 sample
+intervals. Each row records a read bracket, not a hardware interrupt time.
+`switches` counts changes to the shadow mainpath buffer selection without
+logging addresses. Regressing elapsed time against lines 40–1040 excludes
+edge resets. A threshold time is the midpoint of the first sample at or
+above the threshold; lead to DQBUF is measured from that sample's end.
+
+On 6.1.84-12-rk2410-nocsf with the TC35874X, the CSI line and MI byte/pixel
+counters read zero. The common ISP stop path in `rkisp.c` uses offset 0x64c
+bits 13:0 as an output line (`ISP3X_ISP_DEBUG2` in `regs_v3x.h`), although
+`regs_v2x.h` labels the same offset `ISP_CT_OFFSET_G`. In 14,610 samples this
+field ramped to as high as 1079 at a median 14.815 µs/line. All 179 observed
+decreases coincided with slot changes within sampling resolution. This
+supports **frame progress** on this board, not a portable register contract
+or confirmation that DMA has committed a particular row. The observed
+4.141 ms median from the 810-line sample to dequeue is not measured savings.
+
 ## Debugging
 
 To enable debug mode, create a file called `.native-debug-mode` in the `/etc/xkvm` directory.
