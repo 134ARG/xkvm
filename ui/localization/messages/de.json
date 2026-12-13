@@ -196,6 +196,7 @@
     "pipeline_cas_cpu": "CAS CPU-Übergabe",
     "pipeline_estimate_note": "Zeiten überschneiden sich. Die Anzeigeprognose gilt nur für das Video, nicht für CAS oder den Bildschirm. rAF ist die Rückrufrate.",
     "pipeline_no_rtc": "Diese WebView bietet kein WebRTC. Bitte einen WebRTC-fähigen Browser verwenden.",
+    "pipeline_rtp_fps": "Empfang / Dekodierung / Ausgabe (fps)",
     "pipeline_decoder": "Decoder",
     "pipeline_buffer": "Jitterpuffer",
     "pipeline_target_min": "Ziel / Minimum",

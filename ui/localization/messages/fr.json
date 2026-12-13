@@ -196,6 +196,7 @@
     "pipeline_cas_cpu": "Soumission CPU CAS",
     "pipeline_estimate_note": "Les durées se chevauchent. L’estimation vidéo exclut le canevas CAS et l’écran physique. rAF est la fréquence des rappels.",
     "pipeline_no_rtc": "Cette WebView ne propose pas WebRTC. Utilisez un navigateur compatible.",
+    "pipeline_rtp_fps": "Réception / décodage / rendu (ips)",
     "pipeline_decoder": "Décodeur",
     "pipeline_buffer": "Tampon de gigue",
     "pipeline_target_min": "Cible / minimum",

@@ -69,3 +69,20 @@ test("RTP assembly and decoder processing have different denominators", () => {
     undefined,
   );
 });
+
+test("distinguish a stalled render path from missing receiver stats", () => {
+  const prev = { ...sample, timestamp: 1000, framesReceived: 58, framesRendered: 47 };
+  const current = { ...prev, timestamp: 1750, framesReceived: 103, framesDecoded: 95 };
+  const stats = receiverStats(prev, current);
+  assert.equal(stats.receivedFps, 60);
+  assert.equal(stats.decodedFps, 60);
+  assert.equal(stats.renderedFps, 0);
+  assert.equal(receiverStats(undefined, current).receivedFps, undefined);
+  assert.equal(
+    receiverStats(prev, { ...current, framesRendered: undefined }).renderedFps,
+    undefined,
+  );
+  assert.equal(receiverStats(prev, { ...current, framesDecoded: 1 }).decodedFps, undefined);
+  assert.equal(receiverStats(prev, { ...current, timestamp: 1000 }).decodedFps, undefined);
+  assert.equal(receiverStats(prev, { ...current, ssrc: 42 }).receivedFps, undefined);
+});

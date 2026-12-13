@@ -106,7 +106,7 @@ Screenshots below are from the Tauri native desktop UI (macOS):
 
 Video settings: 1M-20M bitrate control and Auto, H.264 or H.265. If the client does not offer the selected codec, XKVM uses the other available codec.
 
-Apply rate control, bitrate, GOP and transport changes together in Video settings. Only the first three restart the encoder. Pacing spreads frames larger than four packets into batches. The RTP Playout Delay hint is only sent if negotiated on video, and receivers can ignore it. Switching an active hint back to Auto reconnects to clear cached limits. It is independent of the client-side low-latency buffer switch.
+Apply rate control, bitrate, GOP and transport changes together in Video settings. Only the first three restart the encoder. Pacing spreads frames larger than four packets into batches. The RTP Playout Delay hint is only sent if negotiated on video, and receivers can ignore it. Switching between Auto and an explicit range reconnects to avoid WebKit presentation stalls when entering low-latency mode and to clear cached limits when leaving it. It is independent of the client-side low-latency buffer switch.
 
 Connection Stats in both the WebUI and Tauri shows device means and P95 over up to 120 recent frames (capture timestamp to encoder submission, encoding, IPC and RTP send) and receiver interval averages for buffering and decoding. Missing values appear as —. Assembly, buffering, decoding and first-packet-to-decode measurements overlap and must not be summed.
 

@@ -16,6 +16,13 @@ export function receiverStats(
     return b - a;
   };
 
+  const intervalMs = delta("timestamp");
+  function fps(key: "framesReceived" | "framesDecoded" | "framesRendered") {
+    const frames = delta(key);
+    if (!intervalMs || frames == null || !Number.isFinite(frames / intervalMs)) return;
+    return (frames * 1000) / intervalMs;
+  }
+
   function averageMs(time: keyof RTCInboundRtpStreamStats, count: keyof RTCInboundRtpStreamStats) {
     const frames = delta(count);
     const seconds = delta(time);
@@ -26,6 +33,9 @@ export function receiverStats(
   return {
     codec: codec?.replace(/^video\//i, ""),
     decoder: current.decoderImplementation,
+    receivedFps: fps("framesReceived"),
+    decodedFps: fps("framesDecoded"),
+    renderedFps: fps("framesRendered"),
     width: current.frameWidth,
     height: current.frameHeight,
     jitter: current.jitter == null ? undefined : current.jitter * 1000,

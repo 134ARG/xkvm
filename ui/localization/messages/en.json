@@ -203,6 +203,7 @@
     "pipeline_cas_cpu": "CAS CPU submission",
     "pipeline_estimate_note": "Times overlap. The video element’s estimated display time excludes the CAS canvas and physical screen. rAF is the callback rate.",
     "pipeline_no_rtc": "This WebView does not expose WebRTC. Use a WebRTC-capable browser or WebView.",
+    "pipeline_rtp_fps": "Received / decoded / rendered (fps)",
     "pipeline_decoder": "Decoder",
     "pipeline_buffer": "Jitter buffer",
     "pipeline_target_min": "Target / minimum",

@@ -196,6 +196,7 @@
     "pipeline_cas_cpu": "CAS CPU-indsendelse",
     "pipeline_estimate_note": "Tider overlapper. Estimatet gælder kun video, ikke CAS eller skærmen. rAF er kaldfrekvensen.",
     "pipeline_no_rtc": "Denne WebView mangler WebRTC. Brug en browser med WebRTC.",
+    "pipeline_rtp_fps": "Modtaget / afkodet / vist (fps)",
     "pipeline_decoder": "Dekoder",
     "pipeline_buffer": "Jitterbuffer",
     "pipeline_target_min": "Mål / minimum",

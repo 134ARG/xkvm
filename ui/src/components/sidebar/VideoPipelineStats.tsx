@@ -114,6 +114,12 @@ export default function VideoPipelineStats({ receiver }: { receiver?: ReceiverSt
         .join(" ") || "—",
     ],
     [m.pipeline_decoder(), receiver?.decoder || "—"],
+    [
+      m.pipeline_rtp_fps(),
+      [receiver?.receivedFps, receiver?.decodedFps, receiver?.renderedFps]
+        .map(fps => fps?.toFixed(1) ?? "—")
+        .join(" / "),
+    ],
     ["RTP Jitter", ms(receiver?.jitter)],
     [m.pipeline_assembly(), ms(receiver?.assembly)],
     [m.pipeline_buffer(), ms(receiver?.buffer)],

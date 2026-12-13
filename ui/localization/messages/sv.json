@@ -196,6 +196,7 @@
     "pipeline_cas_cpu": "CAS CPU-inlämning",
     "pipeline_estimate_note": "Tiderna överlappar. Uppskattningen gäller bara video, inte CAS eller skärmen. rAF är anropsfrekvensen.",
     "pipeline_no_rtc": "Denna WebView saknar WebRTC. Använd en webbläsare med WebRTC.",
+    "pipeline_rtp_fps": "Mottaget / avkodat / visat (fps)",
     "pipeline_decoder": "Avkodare",
     "pipeline_buffer": "Jitterbuffert",
     "pipeline_target_min": "Mål / minimum",

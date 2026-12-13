@@ -196,6 +196,7 @@
     "pipeline_cas_cpu": "Invio CPU CAS",
     "pipeline_estimate_note": "I tempi si sovrappongono. La stima video esclude il canvas CAS e lo schermo fisico. rAF è la frequenza dei callback.",
     "pipeline_no_rtc": "Questa WebView non offre WebRTC. Usa un browser compatibile.",
+    "pipeline_rtp_fps": "Ricevuti / decodificati / mostrati (fps)",
     "pipeline_decoder": "Decodificatore",
     "pipeline_buffer": "Buffer di jitter",
     "pipeline_target_min": "Obiettivo / minimo",

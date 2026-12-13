@@ -196,6 +196,7 @@
     "pipeline_cas_cpu": "Envío CPU CAS",
     "pipeline_estimate_note": "Los tiempos se solapan. La estimación del vídeo excluye el lienzo CAS y la pantalla física. rAF es la frecuencia de llamadas.",
     "pipeline_no_rtc": "Esta WebView no ofrece WebRTC. Usa un navegador con WebRTC.",
+    "pipeline_rtp_fps": "Recibidos / decodificados / mostrados (fps)",
     "pipeline_decoder": "Decodificador",
     "pipeline_buffer": "Búfer de fluctuación",
     "pipeline_target_min": "Objetivo / mínimo",

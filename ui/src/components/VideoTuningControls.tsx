@@ -18,8 +18,11 @@ export default function VideoTuningControls({ tuning, playout }: VideoControls) 
   const dirty = Object.keys(saved).some(
     key => saved[key as keyof typeof saved] !== draft[key as keyof typeof draft],
   );
-  const resetHint =
-    !!playout.id && saved.video_playout_max_ms !== null && draft.video_playout_max_ms === null;
+  // WebKit can use zero render timestamps for every 0–N ms option.
+  // Entering that mode on an existing timeline can stall presentation;
+  // leaving it can retain the last hint. Start a fresh receiver either way.
+  const reconnect =
+    !!playout.id && (saved.video_playout_max_ms === null) !== (draft.video_playout_max_ms === null);
 
   function apply() {
     setSaving(true);
@@ -30,9 +33,7 @@ export default function VideoTuningControls({ tuning, playout }: VideoControls) 
         return;
       }
       setSaved(draft);
-      // A receiver may retain the last max delay after the extension stops.
-      // Renegotiate only when explicitly returning an active hint to Auto.
-      if (resetHint) window.location.reload();
+      if (reconnect) window.location.reload();
       else notifications.success(m.video_applied());
     });
   }
@@ -128,7 +129,7 @@ export default function VideoTuningControls({ tuning, playout }: VideoControls) 
           size="SM"
           loading={saving}
           disabled={saving || !dirty}
-          text={resetHint ? m.video_apply_reconnect() : m.video_apply()}
+          text={reconnect ? m.video_apply_reconnect() : m.video_apply()}
           onClick={apply}
         />
       </div>
