@@ -10,7 +10,6 @@ import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
 import Fieldset from "@components/Fieldset";
 import notifications from "@/notifications";
-import { supportsH265WebRTC } from "@/utils";
 import { m } from "@localizations/messages.js";
 
 const defaultEdid =
@@ -64,7 +63,7 @@ const edids = [
 
 export default function SettingsVideoRoute() {
   const { send } = useJsonRpc();
-  const h265Supported = supportsH265WebRTC();
+  const [activeCodec, setActiveCodec] = useState<number>();
   const [streamQuality, setStreamQuality] = useState(5000);
   const [videoCodec, setVideoCodec] = useState<number>(0);
   const [customEdidValue, setCustomEdidValue] = useState<string | null>(null);
@@ -89,6 +88,9 @@ export default function SettingsVideoRoute() {
       setStreamQuality(Number(resp.result));
     });
 
+    send("getVideoState", {}, resp => {
+      if ("result" in resp) setActiveCodec((resp.result as { activeCodec?: number }).activeCodec);
+    });
     send("getVideoCodec", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
       setVideoCodec(Number(resp.result));
@@ -137,12 +139,6 @@ export default function SettingsVideoRoute() {
   };
 
   const handleVideoCodecChange = (codec: number) => {
-    if (codec === 1 && !h265Supported) {
-      notifications.error(m.video_failed_set_codec({ error: m.video_h265_safari_only_error() }));
-      setVideoCodec(0);
-      return;
-    }
-
     send("setVideoCodec", { codec }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         notifications.error(
@@ -151,12 +147,8 @@ export default function SettingsVideoRoute() {
         return;
       }
 
-      notifications.success(m.video_codec_set_success({ codec: codec === 1 ? "H.265" : "H.264" }));
-      setVideoCodec(codec);
-
-      setTimeout(() => {
-        window.location.reload();
-      }, 1000); // 1s delay
+      // Apply the saved preference by negotiating a new video track.
+      window.location.reload();
     });
   };
 
@@ -236,22 +228,24 @@ export default function SettingsVideoRoute() {
             </SettingsItem>
 
             <SettingsItem title={m.video_codec_title()} description={m.video_codec_description()}>
-              <SelectMenuBasic
-                size="SM"
-                label=""
-                value={videoCodec.toString()}
-                onChange={e => handleVideoCodecChange(Number(e.target.value))}
-                options={[
-                  { value: "0", label: m.video_codec_h264_avc() },
-                  {
-                    value: "1",
-                    label: h265Supported
-                      ? m.video_codec_h265_hevc()
-                      : m.video_codec_h265_hevc_safari_only(),
-                    disabled: !h265Supported,
-                  },
-                ]}
-              />
+              <div className="space-y-1">
+                <SelectMenuBasic
+                  size="SM"
+                  label=""
+                  value={videoCodec.toString()}
+                  onChange={e => handleVideoCodecChange(Number(e.target.value))}
+                  options={[
+                    { value: "-1", label: m.video_codec_auto() },
+                    { value: "0", label: m.video_codec_h264_avc() },
+                    { value: "1", label: m.video_codec_h265_hevc() },
+                  ]}
+                />
+                {activeCodec != null && (
+                  <span className="block text-xs text-slate-500">
+                    {m.video_codec_active({ codec: activeCodec === 1 ? "H.265" : "H.264" })}
+                  </span>
+                )}
+              </div>
             </SettingsItem>
 
             {/* Video Enhancement Settings */}

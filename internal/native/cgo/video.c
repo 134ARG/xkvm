@@ -81,7 +81,7 @@ int sub_dev_fd = -1;
 MB_POOL memPool = MB_INVALID_POOLID;
 
 bool sleep_mode_available = false;
-bool should_exit = false;
+static atomic_bool should_exit;
 float bitrate_kbps = 5000.0f; // Store bitrate in kbps (1000-20000)
 int32_t rk_encoder = 0; // 0=H.264, 1=H.265
 int32_t rate_control_mode = 0; // 0=VBR, 1=CBR
@@ -335,7 +335,54 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
 }
 
 pthread_t *venc_read_thread = NULL;
-volatile bool venc_running = false;
+static atomic_bool venc_running;
+static atomic_bool idr_requested;
+static uint32_t venc_generation;
+static int32_t venc_codec;
+
+// Keep capture metadata until Rockit returns the corresponding input PTS.
+// Slots never retain DMA buffers. A miss only disables the queue measurement.
+typedef struct {
+    uint64_t submitted_us;
+    uint64_t capture_us;
+} capture_stamp_t;
+enum { STAMP_COUNT = 32 };
+static capture_stamp_t stamps[STAMP_COUNT];
+static unsigned int stamp_index;
+static pthread_mutex_t stamp_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void remember_capture(const struct v4l2_buffer *buf, uint64_t submitted)
+{
+    uint64_t capture = 0;
+    if ((buf->flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) == V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC) {
+        capture = (uint64_t)buf->timestamp.tv_sec * 1000000 + buf->timestamp.tv_usec;
+        if (capture > submitted) capture = 0;
+    }
+    pthread_mutex_lock(&stamp_mutex);
+    stamps[stamp_index++ % STAMP_COUNT] = (capture_stamp_t){submitted, capture};
+    pthread_mutex_unlock(&stamp_mutex);
+}
+
+static uint64_t find_capture(uint64_t submitted)
+{
+    uint64_t capture = 0;
+    pthread_mutex_lock(&stamp_mutex);
+    for (size_t i = 0; i < STAMP_COUNT; ++i) {
+        if (stamps[i].submitted_us == submitted) {
+            capture = stamps[i].capture_us;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&stamp_mutex);
+    return capture;
+}
+
+// Execute on the capture thread, never race VENC channel teardown from gRPC.
+void xkvm_video_request_idr(void)
+{
+    atomic_store(&idr_requested, true);
+}
+
 static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, int32_t height, int32_t vir_width, int32_t vir_height)
 {
     int32_t ret;
@@ -361,6 +408,8 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
         return ret;
     }
 
+    ++venc_generation;
+    venc_codec = rk_encoder;
     venc_running = true;
     venc_read_thread = malloc(sizeof(pthread_t));
     if (pthread_create(venc_read_thread, NULL, venc_read_stream, NULL) != 0)
@@ -525,7 +574,14 @@ static void *venc_read_stream(void *arg)
                    loopCount, stFrame.u32Seq, stFrame.pstPack->u32Len,
                    stFrame.pstPack->u64PTS, nowUs - stFrame.pstPack->u64PTS);
             pData = RK_MPI_MB_Handle2VirAddr(stFrame.pstPack->pMbBlk);
-            video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len);
+            xkvm_frame_timing_t timing = {
+                .capture_us = find_capture(stFrame.pstPack->u64PTS),
+                .submitted_us = stFrame.pstPack->u64PTS,
+                .encoded_us = nowUs,
+                .generation = venc_generation,
+                .codec = venc_codec,
+            };
+            video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, &timing);
             s32Ret = RK_MPI_VENC_ReleaseStream(VENC_CHANNEL, &stFrame);
             if (s32Ret != RK_SUCCESS)
             {
@@ -548,50 +604,23 @@ static void *venc_read_stream(void *arg)
     return NULL;
 }
 
-uint32_t detected_width, detected_height;
-bool detected_signal = false, streaming_flag = false;
+static atomic_uint detected_width, detected_height;
+static atomic_bool detected_signal;
+static atomic_bool streaming_flag;
+static atomic_bool streaming_stopped = true;
+static pthread_mutex_t lifecycle_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t *streaming_thread;
 
-bool streaming_stopped = true;
-pthread_mutex_t streaming_stopped_mutex = PTHREAD_MUTEX_INITIALIZER;
-
-pthread_t *streaming_thread = NULL;
-pthread_mutex_t streaming_mutex = PTHREAD_MUTEX_INITIALIZER;
-
-bool get_streaming_flag()
+static void set_streaming_flag(bool flag)
 {
-    log_info("getting streaming flag");
-    pthread_mutex_lock(&streaming_mutex);
-    bool flag = streaming_flag;
-    pthread_mutex_unlock(&streaming_mutex);
-    return flag;
-}
-
-void set_streaming_flag(bool flag)
-{
-    log_info("setting streaming flag to %d", flag);
-
-    pthread_mutex_lock(&streaming_mutex);
     streaming_flag = flag;
-    pthread_mutex_unlock(&streaming_mutex);
-
     video_send_format_report();
 }
 
-void set_streaming_stopped(bool stopped)
+static void set_streaming_stopped(bool stopped)
 {
-    pthread_mutex_lock(&streaming_stopped_mutex);
     streaming_stopped = stopped;
-    pthread_mutex_unlock(&streaming_stopped_mutex);
-
     video_send_format_report();
-}
-
-bool get_streaming_stopped()
-{
-    pthread_mutex_lock(&streaming_stopped_mutex);
-    bool stopped = streaming_stopped;
-    pthread_mutex_unlock(&streaming_stopped_mutex);
-    return stopped;
 }
 
 static void report_capture_out_of_range(uint32_t width, uint32_t height)
@@ -871,7 +900,12 @@ void *run_video_stream(void *arg)
             stFrame.stVFrame.u32VirHeight = capture_vir_height;
             
             stFrame.stVFrame.u32TimeRef = num; // frame number
+            if (atomic_exchange(&idr_requested, false)) {
+                RK_S32 rc = RK_MPI_VENC_RequestIDR(VENC_CHANNEL, RK_TRUE);
+                if (rc != RK_SUCCESS) log_warn("RequestIDR failed: %x", rc);
+            }
             stFrame.stVFrame.u64PTS = get_us();
+            remember_capture(&buf, stFrame.stVFrame.u64PTS);
             stFrame.stVFrame.enPixelFormat = RK_PIXEL_FORMAT;
             stFrame.stVFrame.u32FrameFlag |= 0;
             stFrame.stVFrame.enCompressMode = COMPRESS_MODE_NONE;
@@ -959,21 +993,13 @@ void video_shutdown()
         RK_MPI_MB_DestroyPool(memPool);
     }
     log_info("Destroyed memory pool");
-
-    pthread_mutex_destroy(&streaming_mutex);
-    log_info("Destroyed streaming mutex");
 }
 
-void video_start_streaming()
+static void start_streaming_locked(void)
 {
     log_info("starting video streaming");
     if (streaming_thread != NULL)
     {
-        bool stopped = get_streaming_stopped();
-        if (stopped == true) {
-            log_error("video streaming already stopped but streaming_thread is not NULL");
-            assert(stopped == true);
-        }
         log_warn("video streaming already started");
         return;
     }
@@ -999,22 +1025,7 @@ void video_start_streaming()
     streaming_thread = new_thread;
 }
 
-bool wait_for_streaming_stopped()
-{
-    int attempts = 0;
-    while (attempts < 30) {
-        if (get_streaming_stopped() == true) {
-            log_info("video streaming stopped after %d attempts", attempts);
-            return true;
-        }
-        usleep(100000); // 100ms
-        attempts++;
-    }
-    log_error("video streaming did not stop after 3s");
-    return false;
-}
-
-void video_stop_streaming()
+static void stop_streaming_locked(void)
 {
     if (streaming_thread == NULL) {
         log_info("video streaming already stopped");
@@ -1025,7 +1036,6 @@ void video_stop_streaming()
     set_streaming_flag(false);
 
     log_info("waiting for video streaming thread to exit");
-    wait_for_streaming_stopped();
 
     pthread_join(*streaming_thread, NULL);
     free(streaming_thread);
@@ -1036,31 +1046,35 @@ void video_stop_streaming()
 
 uint8_t video_get_streaming_status() {
     // streaming flag can be false when stopping streaming
-    if (get_streaming_flag() == true) return 1;
-    if (get_streaming_stopped() == false) return 2;
+    if (streaming_flag) return 1;
+    if (!streaming_stopped) return 2;
     return 0;
 }
 
-void video_restart_streaming()
+// Serialize HDMI format changes with the Go control path. Joining the
+// previous capture thread is the barrier; no fixed delay is required.
+void video_start_streaming(void)
 {
-    uint8_t streaming_status = video_get_streaming_status();
-    // 0 = stopped, 1 = running, 2 = stopping
+    pthread_mutex_lock(&lifecycle_mutex);
+    start_streaming_locked();
+    pthread_mutex_unlock(&lifecycle_mutex);
+}
 
-    if (streaming_status == 0)
-    {
-        log_info("will not restart video streaming because it's stopped");
-        return;
+void video_stop_streaming(void)
+{
+    pthread_mutex_lock(&lifecycle_mutex);
+    stop_streaming_locked();
+    pthread_mutex_unlock(&lifecycle_mutex);
+}
+
+static void video_restart_streaming(void)
+{
+    pthread_mutex_lock(&lifecycle_mutex);
+    if (streaming_thread != NULL) {
+        stop_streaming_locked();
+        start_streaming_locked();
     }
-
-    if (streaming_status == 1 || streaming_status == 2) {
-        video_stop_streaming();
-    }
-
-    if (!wait_for_streaming_stopped()) {
-        return;
-    }
-
-    video_start_streaming();
+    pthread_mutex_unlock(&lifecycle_mutex);
 }
 
 void *run_detect_format(void *arg)
@@ -1165,12 +1179,14 @@ void video_set_quality_factor(float factor)
         return;
     }
     
-    bitrate_kbps = factor;
-    fprintf(stderr, "[NATIVE] Bitrate updated to: %.0f kbps, restarting stream\n", bitrate_kbps);
-    log_info("Bitrate updated to: %.0f kbps, restarting stream", bitrate_kbps);
-
-    // TODO: update venc bitrate without stopping streaming
-    video_restart_streaming();
+    pthread_mutex_lock(&lifecycle_mutex);
+    if (bitrate_kbps != factor) {
+        bool restart = streaming_thread != NULL;
+        if (restart) stop_streaming_locked();
+        bitrate_kbps = factor;
+        if (restart) start_streaming_locked();
+    }
+    pthread_mutex_unlock(&lifecycle_mutex);
 }
 
 float video_get_quality_factor() {
@@ -1188,11 +1204,14 @@ void video_set_encoder(int32_t encoder) {
         return;
     }
     
-    rk_encoder = encoder;
-    fprintf(stderr, "[NATIVE] Encoder updated to: %s, restarting stream\n", encoder == 1 ? "H.265" : "H.264");
-    log_info("Encoder updated to: %s, restarting stream", encoder == 1 ? "H.265" : "H.264");
-
-    video_restart_streaming();
+    pthread_mutex_lock(&lifecycle_mutex);
+    if (rk_encoder != encoder) {
+        bool restart = streaming_thread != NULL;
+        if (restart) stop_streaming_locked();
+        rk_encoder = encoder;
+        if (restart) start_streaming_locked();
+    }
+    pthread_mutex_unlock(&lifecycle_mutex);
 }
 
 int32_t video_get_encoder() {

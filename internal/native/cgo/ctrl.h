@@ -15,10 +15,19 @@ typedef struct
     double frame_per_second;
 } xkvm_video_state_t;
 
+typedef struct {
+    uint64_t capture_us;
+    uint64_t submitted_us;
+    uint64_t encoded_us;
+    uint32_t generation;
+    int32_t codec;
+} xkvm_frame_timing_t;
+
+void xkvm_video_request_idr(void);
 typedef void (xkvm_video_state_handler_t)(xkvm_video_state_t *state);
 typedef void (xkvm_log_handler_t)(int level, const char *filename, const char *funcname, int line, const char *message);
 typedef void (xkvm_rpc_handler_t)(const char *method, const char *params);
-typedef void (xkvm_video_handler_t)(const uint8_t *frame, ssize_t len);
+typedef void (xkvm_video_handler_t)(const uint8_t *frame, ssize_t len, const xkvm_frame_timing_t *timing);
 typedef void (xkvm_indev_handler_t)(int code);
 
 void xkvm_set_log_handler(xkvm_log_handler_t *handler);
@@ -69,7 +78,7 @@ xkvm_video_state_t *xkvm_video_get_status();
 
 void video_report_format(bool ready, const char *error, u_int16_t width, u_int16_t height, double frame_per_second);
 void video_send_format_report();
-int video_send_frame(const uint8_t *frame, ssize_t len);
+int video_send_frame(const uint8_t *frame, ssize_t len, const xkvm_frame_timing_t *timing);
 
 
 

@@ -1,20 +1,29 @@
 package kvm
 
 import (
+	"errors"
 	"os"
 	"sync"
-	"time"
 
 	"github.com/134ARG/xkvm/internal/diagnostics"
 	"github.com/134ARG/xkvm/internal/native"
+	"github.com/134ARG/xkvm/internal/videostream"
 	"github.com/Masterminds/semver/v3"
-	"github.com/pion/webrtc/v4/pkg/media"
+	"golang.org/x/sys/unix"
 )
 
 var (
 	nativeInstance native.NativeInterface
 	nativeCmdLock  = sync.Mutex{}
 )
+
+func monotonicUS() uint64 {
+	var ts unix.Timespec
+	if unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts) != nil {
+		return 0
+	}
+	return uint64(ts.Nano() / 1000)
+}
 
 func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 	if failsafeModeActive {
@@ -31,10 +40,20 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 		DefaultQualityFactor: config.VideoQualityFactor,
 		MaxRestartAttempts:   config.NativeMaxRestart,
 		OnNativeRestart: func() {
-			// configureDisplayOnNativeRestart()
+			videoSessionMu.Lock()
+			defer videoSessionMu.Unlock()
+			if cs := getCurrentSession(); cs != nil {
+				if err := nativeInstance.VideoSetEncoder(cs.videoCodec); err != nil {
+					nativeLogger.Warn().Err(err).Msg("restoring encoder")
+					return
+				}
+				if getActiveSessions() > 0 {
+					_ = nativeInstance.VideoStart()
+				}
+			}
 		},
 		OnVideoStateChange: func(state native.VideoState) {
-			lastVideoState = state
+			lastVideoState.Store(&state)
 			triggerVideoStateUpdate()
 		},
 		OnIndevEvent: func(event string) {
@@ -59,13 +78,20 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 				nativeLogger.Warn().Str("event", event).Msg("unknown rpc event received")
 			}
 		},
-		OnVideoFrameReceived: func(frame []byte, duration time.Duration) {
-			if cs := getCurrentSession(); cs != nil {
-				err := cs.VideoTrack.WriteSample(media.Sample{Data: frame, Duration: duration})
-				if err != nil {
-					nativeLogger.Warn().Err(err).Msg("error writing sample")
-				}
+		OnVideoFrameReceived: func(frame videostream.Frame) {
+			cs := getCurrentSession()
+			if cs == nil {
+				return
 			}
+			readUS := monotonicUS()
+			if err := cs.videoSender.Write(frame); err != nil {
+				// Buffered frames from the outgoing session may arrive during a switch.
+				if !errors.Is(err, videostream.ErrCodecMismatch) {
+					nativeLogger.Warn().Err(err).Msg("error writing video frame")
+				}
+				return
+			}
+			cs.videoStats.Observe(frame, readUS, monotonicUS())
 		},
 		GetSessionInfo: func() diagnostics.SessionInfo {
 			cs := getCurrentSession()
@@ -93,13 +119,6 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 	go func() {
 		if err := nativeInstance.VideoSetEDID(config.EdidString); err != nil {
 			nativeLogger.Warn().Err(err).Msg("error setting EDID")
-		}
-
-		if config.VideoCodec != 0 {
-			nativeLogger.Info().Int32("codec", config.VideoCodec).Msg("syncing video codec from config to native encoder")
-			if err := nativeInstance.VideoSetEncoder(config.VideoCodec); err != nil {
-				nativeLogger.Warn().Err(err).Int32("codec", config.VideoCodec).Msg("error setting video encoder at startup")
-			}
 		}
 	}()
 

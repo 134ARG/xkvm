@@ -10,6 +10,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/134ARG/xkvm/internal/videostream"
 	"github.com/rs/zerolog"
 )
 
@@ -34,7 +35,8 @@ static inline void xkvm_cgo_setup_video_state_handler() {
     xkvm_set_video_state_handler(&xkvm_go_video_state_handler);
 }
 
-extern void xkvm_go_video_handler(cuint8_t *frame, ssize_t len);
+typedef const xkvm_frame_timing_t cframe_timing_t;
+extern void xkvm_go_video_handler(cuint8_t *frame, ssize_t len, cframe_timing_t *timing);
 static inline void xkvm_cgo_setup_video_handler() {
     xkvm_set_video_handler(&xkvm_go_video_handler);
 }
@@ -82,8 +84,15 @@ func xkvm_go_log_handler(level C.int, filename *C.cchar_t, funcname *C.cchar_t, 
 }
 
 //export xkvm_go_video_handler
-func xkvm_go_video_handler(frame *C.cuint8_t, len C.ssize_t) {
-	videoFrameChan <- C.GoBytes(unsafe.Pointer(frame), C.int(len))
+func xkvm_go_video_handler(frame *C.cuint8_t, len C.ssize_t, t *C.cframe_timing_t) {
+	videoFrameChan <- videostream.Frame{
+		Data:        C.GoBytes(unsafe.Pointer(frame), C.int(len)),
+		CaptureUS:   uint64(t.capture_us),
+		SubmittedUS: uint64(t.submitted_us),
+		EncodedUS:   uint64(t.encoded_us),
+		Generation:  uint32(t.generation),
+		Codec:       int32(t.codec),
+	}
 }
 
 //export xkvm_go_indev_handler
@@ -271,7 +280,9 @@ func videoSetStreamQualityFactor(factor float64) error {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()
 
-	C.xkvm_video_set_quality_factor(C.float(factor))
+	if C.xkvm_video_set_quality_factor(C.float(factor)) != 0 {
+		return fmt.Errorf("invalid stream bitrate: %v", factor)
+	}
 	return nil
 }
 
@@ -289,7 +300,9 @@ func videoSetEDID(edid string) error {
 
 	edidCStr := C.CString(edid)
 	defer C.free(unsafe.Pointer(edidCStr))
-	C.xkvm_video_set_edid(edidCStr)
+	if C.xkvm_video_set_edid(edidCStr) != 0 {
+		return fmt.Errorf("failed to set HDMI EDID")
+	}
 	return nil
 }
 
@@ -299,6 +312,11 @@ func videoGetEncoder() (int32, error) {
 
 	encoder := C.xkvm_video_get_encoder()
 	return int32(encoder), nil
+}
+
+func videoRequestIDR() {
+	// Only sets an atomic flag; never wait for concurrent device setup.
+	C.xkvm_video_request_idr()
 }
 
 func videoSetEncoder(encoder int32) error {

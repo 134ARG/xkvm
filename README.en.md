@@ -62,7 +62,7 @@ Missing keys use built-in defaults. Deprecated rows are kept for old config comp
 | `default_log_level` | Default logger level | `DISABLE`, `NOLEVEL`, `PANIC`, `FATAL`,<br>`ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE` |
 | `auto_update_enabled`<br>`include_pre_release` | Deprecated OTA update behavior | deprecated/disabled; booleans kept for old configs |
 | `video_quality_factor` | Video bitrate | kbps; UI normally uses `2000`-`20000` |
-| `video_codec` | Video encoder | `0` = H.264, `1` = H.265 |
+| `video_codec` | Video encoder | `-1` = Auto (client SDP order), `0` = H.264, `1` = H.265 |
 | `video_sleep_after_sec` | HDMI sleep timeout | `0` = default 60s, positive seconds, negative disables |
 | `native_max_restart_attempts` | Native helper restart limit | unsigned integer |
 | `keyboard_layout` | Keyboard mapping | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
@@ -100,7 +100,9 @@ The original numeric theme and smart numeric share vertical digit rolls. Only ch
 
 Screenshots below are from the Tauri native desktop UI (macOS):
 
-Video settings: 2M-20M bitrate control and H.264/H.265 codec switching (H.265 is macOS Safari only).
+Video settings: 2M-20M bitrate control and Auto, H.264 or H.265. If the client does not offer the selected codec, XKVM uses the other available codec.
+
+Connection Stats in both the WebUI and Tauri shows device means and P95 over up to 120 recent frames (capture timestamp to encoder submission, encoding, IPC and RTP send) and receiver interval averages for buffering and decoding. Missing values appear as —. These figures exclude parts of the network and display path and cannot be summed into an end-to-end measurement.
 
 <img src="images/video-demo.png" />
 

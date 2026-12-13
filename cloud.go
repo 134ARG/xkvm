@@ -113,40 +113,18 @@ func handleSessionRequest(
 	}))
 	defer timer.ObserveDuration()
 
-	session, err := newSession(SessionConfig{
-		ws:                  c,
-		IsCloud:             isCloudConnection,
-		LocalIP:             req.IP,
-		ICEServers:          req.ICEServers,
-		Logger:              scopedLogger,
-		PreferredVideoCodec: req.PreferredVideoCodec,
-	})
+	session, sd, err := negotiateSession(SessionConfig{
+		ws:         c,
+		IsCloud:    isCloudConnection,
+		LocalIP:    req.IP,
+		ICEServers: req.ICEServers,
+		Logger:     scopedLogger,
+	}, req.Sd)
 	if err != nil {
-		_ = wsjson.Write(context.Background(), c, gin.H{"error": err})
+		_ = wsjson.Write(context.Background(), c, gin.H{"error": err.Error()})
 		return err
 	}
-
-	sd, err := session.ExchangeOffer(req.Sd)
-	if err != nil {
-		_ = wsjson.Write(context.Background(), c, gin.H{"error": err})
-		return err
-	}
-	if cs := getCurrentSession(); cs != nil {
-		writeJSONRPCEvent("otherSessionConnected", nil, cs)
-		peerConn := cs.peerConnection
-		go func() {
-			time.Sleep(1 * time.Second)
-			_ = peerConn.Close()
-		}()
-	}
-
-	cloudLogger.Info().Interface("session", session).Msg("new session accepted")
-	cloudLogger.Trace().Interface("session", session).Msg("new session accepted")
-
-	// Cancel any ongoing keyboard macro when session changes
-	cancelKeyboardMacro()
-
-	setCurrentSession(session)
+	scopedLogger.Info().Int32("codec", session.videoCodec).Msg("new session accepted")
 	_ = wsjson.Write(context.Background(), c, gin.H{"type": "answer", "data": sd})
 	return nil
 }

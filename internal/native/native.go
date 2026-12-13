@@ -3,9 +3,9 @@ package native
 import (
 	"os"
 	"sync"
-	"time"
 
 	"github.com/134ARG/xkvm/internal/diagnostics"
+	"github.com/134ARG/xkvm/internal/videostream"
 	"github.com/Masterminds/semver/v3"
 	"github.com/rs/zerolog"
 )
@@ -18,13 +18,12 @@ type Native struct {
 	appVersion           *semver.Version
 	defaultQualityFactor float64
 	onVideoStateChange   func(state VideoState)
-	onVideoFrameReceived func(frame []byte, duration time.Duration)
+	onVideoFrameReceived func(frame videostream.Frame)
 	onIndevEvent         func(event string)
 	onRpcEvent           func(event string)
 	sleepModeSupported   bool
 	videoLock            sync.Mutex
 	screenLock           sync.Mutex
-	extraLock            sync.Mutex
 }
 
 type NativeOptions struct {
@@ -33,7 +32,7 @@ type NativeOptions struct {
 	DefaultQualityFactor float64
 	MaxRestartAttempts   uint
 	OnVideoStateChange   func(state VideoState)
-	OnVideoFrameReceived func(frame []byte, duration time.Duration)
+	OnVideoFrameReceived func(frame videostream.Frame)
 	OnIndevEvent         func(event string)
 	OnRpcEvent           func(event string)
 	OnNativeRestart      func()
@@ -75,8 +74,8 @@ func NewNative(opts NativeOptions) *Native {
 
 	onVideoFrameReceived := opts.OnVideoFrameReceived
 	if onVideoFrameReceived == nil {
-		onVideoFrameReceived = func(frame []byte, duration time.Duration) {
-			nativeLogger.Trace().Interface("frame", frame).Dur("duration", duration).Msg("video frame received")
+		onVideoFrameReceived = func(frame videostream.Frame) {
+			nativeLogger.Trace().Int("bytes", len(frame.Data)).Msg("video frame received")
 		}
 	}
 

@@ -106,7 +106,7 @@ type Config struct {
 	DefaultLogLevel       string               `json:"default_log_level"`
 	VideoSleepAfterSec    int                  `json:"video_sleep_after_sec"`
 	VideoQualityFactor    float64              `json:"video_quality_factor"`
-	VideoCodec            int32                `json:"video_codec"` // 0=H.264, 1=H.265
+	VideoCodec            int32                `json:"video_codec"` // -1=Auto, 0=H.264, 1=H.265
 	NativeMaxRestart      uint                 `json:"native_max_restart_attempts"`
 	GPIOPwrChip           string               `json:"gpio_pwr_chip"`
 	GPIOPwrLine           int                  `json:"gpio_pwr_line"`
@@ -182,7 +182,7 @@ func getDefaultConfig() Config {
 		}(),
 		DefaultLogLevel:       "INFO",
 		VideoQualityFactor:    5000.0,
-		VideoCodec:            0, // Default to H.264
+		VideoCodec:            -1, // Auto: use a codec offered by the client
 		GPIOPwrChip:           "",
 		GPIOPwrLine:           -1,
 		GPIOPwrActiveHigh:     true,
@@ -302,10 +302,10 @@ func SaveConfig() error {
 	return saveConfig(configPath)
 }
 
-func getGlobalConfig() *Config {
+func configuredVideoCodec() int32 {
 	configLock.Lock()
 	defer configLock.Unlock()
-	return config
+	return config.VideoCodec
 }
 
 func SaveBackupConfig() error {

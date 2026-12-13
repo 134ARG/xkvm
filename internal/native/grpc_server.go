@@ -162,3 +162,7 @@ func StartGRPCServer(server *grpcServer, socketPath string, logger *zerolog.Logg
 	logger.Info().Str("socket", socketPath).Msg("gRPC server started")
 	return s, lis, nil
 }
+
+func (s *grpcServer) VideoRequestIDR(ctx context.Context, req *pb.Empty) (*pb.Empty, error) {
+	return &pb.Empty{}, s.native.VideoRequestIDR()
+}

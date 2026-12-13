@@ -1,27 +1,22 @@
 package native
 
 import (
-	"time"
+	"github.com/134ARG/xkvm/internal/videostream"
 
 	"github.com/rs/zerolog"
 )
 
 var (
-	videoFrameChan chan []byte           = make(chan []byte)
-	videoStateChan chan VideoState       = make(chan VideoState)
-	logChan        chan nativeLogMessage = make(chan nativeLogMessage)
-	indevEventChan chan int              = make(chan int)
-	rpcEventChan   chan string           = make(chan string)
+	videoFrameChan chan videostream.Frame = make(chan videostream.Frame)
+	videoStateChan chan VideoState        = make(chan VideoState)
+	logChan        chan nativeLogMessage  = make(chan nativeLogMessage)
+	indevEventChan chan int               = make(chan int)
+	rpcEventChan   chan string            = make(chan string)
 )
 
 func (n *Native) handleVideoFrameChan() {
-	lastFrame := time.Now()
-	for {
-		frame := <-videoFrameChan
-		now := time.Now()
-		sinceLastFrame := now.Sub(lastFrame)
-		lastFrame = now
-		n.onVideoFrameReceived(frame, sinceLastFrame)
+	for frame := range videoFrameChan {
+		n.onVideoFrameReceived(frame)
 	}
 }
 

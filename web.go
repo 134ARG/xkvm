@@ -35,11 +35,10 @@ import (
 var staticFiles embed.FS
 
 type WebRTCSessionRequest struct {
-	Sd                  string   `json:"sd"`
-	OidcGoogle          string   `json:"OidcGoogle,omitempty"`
-	IP                  string   `json:"ip,omitempty"`
-	ICEServers          []string `json:"iceServers,omitempty"`
-	PreferredVideoCodec *int32   `json:"preferredVideoCodec,omitempty"`
+	Sd         string   `json:"sd"`
+	OidcGoogle string   `json:"OidcGoogle,omitempty"`
+	IP         string   `json:"ip,omitempty"`
+	ICEServers []string `json:"iceServers,omitempty"`
 }
 
 type SetPasswordRequest struct {
@@ -227,9 +226,6 @@ var currentSessionPtr atomic.Pointer[Session]
 // with session replacement/teardown.
 func getCurrentSession() *Session { return currentSessionPtr.Load() }
 
-// setCurrentSession atomically sets the active session pointer.
-func setCurrentSession(s *Session) { currentSessionPtr.Store(s) }
-
 func handleWebRTCSession(c *gin.Context) {
 	var req WebRTCSessionRequest
 
@@ -238,32 +234,11 @@ func handleWebRTCSession(c *gin.Context) {
 		return
 	}
 
-	session, err := newSession(SessionConfig{
-		PreferredVideoCodec: req.PreferredVideoCodec,
-	})
+	_, sd, err := negotiateSession(SessionConfig{}, req.Sd)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
-	sd, err := session.ExchangeOffer(req.Sd)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err})
-		return
-	}
-	if cs := getCurrentSession(); cs != nil {
-		writeJSONRPCEvent("otherSessionConnected", nil, cs)
-		peerConn := cs.peerConnection
-		go func() {
-			time.Sleep(1 * time.Second)
-			_ = peerConn.Close()
-		}()
-	}
-
-	// Cancel any ongoing keyboard macro when session changes
-	cancelKeyboardMacro()
-
-	setCurrentSession(session)
 	c.JSON(http.StatusOK, gin.H{"sd": sd})
 }
 

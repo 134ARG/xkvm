@@ -128,6 +128,8 @@ func videoGetEncoder() (int32, error) {
 	return 0, nil
 }
 
+func videoRequestIDR() { panicPlatformNotSupported() }
+
 func videoSetEncoder(encoder int32) error {
 	panicPlatformNotSupported()
 	return nil

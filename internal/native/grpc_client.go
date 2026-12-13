@@ -270,3 +270,10 @@ func (c *GRPCClient) Close() error {
 
 	return c.conn.Close()
 }
+
+func (c *GRPCClient) VideoRequestIDR() error {
+	ctx, cancel := context.WithTimeout(c.ctx, 150*time.Millisecond)
+	defer cancel()
+	_, err := c.client.VideoRequestIDR(ctx, &pb.Empty{})
+	return err
+}

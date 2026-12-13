@@ -12,7 +12,6 @@ import { GridCard } from "@components/Card";
 import { Button } from "@components/Button";
 import { useCopyToClipboard } from "@components/useCopyToClipBoard";
 import notifications from "@/notifications";
-
 import VideoPipelineStats from "./VideoPipelineStats";
 import { receiverStats, type ReceiverStats } from "./videoStats";
 
@@ -140,7 +139,7 @@ export default function ConnectionStatsSidebar() {
         <div className="space-y-4">
           {sidebarView === "connection-stats" && (
             <div className="space-y-8">
-              {receiver && <VideoPipelineStats receiver={receiver} />}
+              <VideoPipelineStats receiver={receiver} />
               {/* Connection Group */}
               <div className="space-y-3">
                 <SettingsSectionHeader

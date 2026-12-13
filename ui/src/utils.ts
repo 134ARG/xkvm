@@ -233,14 +233,6 @@ export function isSafari() {
   );
 }
 
-export function supportsH265WebRTC() {
-  return isMac() && (isSafari() || import.meta.env.MODE === "tauri");
-}
-
-export function getPreferredVideoCodec() {
-  return supportsH265WebRTC() ? 1 : 0;
-}
-
 export function isWindows() {
   return !!/win/i.exec(navigator.platform);
 }

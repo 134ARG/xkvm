@@ -198,32 +198,19 @@ func rpcSetStreamQualityFactor(factor float64) error {
 }
 
 func rpcGetVideoCodec() (int32, error) {
-	return config.VideoCodec, nil
+	return configuredVideoCodec(), nil
 }
 
 func rpcSetVideoCodec(codec int32) error {
-	if codec != 0 && codec != 1 {
-		return fmt.Errorf("invalid codec value: %d (must be 0 for H.264 or 1 for H.265)", codec)
+	if codec < -1 || codec > 1 {
+		return fmt.Errorf("invalid codec value: %d", codec)
 	}
-
-	codecName := "H.264"
-	if codec == 1 {
-		codecName = "H.265"
-	}
-
-	logger.Info().Int32("codec", codec).Str("codec_name", codecName).Msg("Setting video codec")
-	err := nativeInstance.VideoSetEncoder(codec)
-	if err != nil {
-		logger.Error().Err(err).Int32("codec", codec).Msg("Failed to set video codec")
-		return err
-	}
-
+	// Never change the bitstream under a live track. The UI reconnects
+	// after saving, and negotiation applies the setting to the next session.
+	configLock.Lock()
 	config.VideoCodec = codec
-	if err := SaveConfig(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-	logger.Info().Int32("codec", codec).Str("codec_name", codecName).Msg("Video codec updated and saved")
-	return nil
+	configLock.Unlock()
+	return SaveConfig()
 }
 
 // func rpcGetAutoUpdateState() (bool, error) {

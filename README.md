@@ -62,7 +62,7 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 | `default_log_level` | 默认日志级别 | `DISABLE`, `NOLEVEL`, `PANIC`, `FATAL`,<br>`ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE` |
 | `auto_update_enabled`<br>`include_pre_release` | 已废弃的 OTA 更新行为 | 已废弃/已禁用；布尔值，仅兼容旧配置 |
 | `video_quality_factor` | 视频码率 | kbps；UI 通常使用 `2000`-`20000` |
-| `video_codec` | 视频编码器 | `0` = H.264，`1` = H.265 |
+| `video_codec` | 视频编码器 | `-1` = 自动（按客户端 SDP 顺序），`0` = H.264，`1` = H.265 |
 | `video_sleep_after_sec` | HDMI 睡眠超时 | `0` = 默认 60 秒，正数为秒数，负数禁用 |
 | `native_max_restart_attempts` | native helper 重启上限 | 无符号整数 |
 | `keyboard_layout` | 键盘映射 | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
@@ -100,7 +100,9 @@ VFD 主题可在硬件设置中即时切换，默认仍为八行数字 `numeric`
 
 以下截图来自 Tauri 原生桌面界面（macOS）:
 
-视频设置：支持 2M–20M 码率调节，H.264/H.265 编码切换（H.265 仅限 macOS Safari）。
+视频设置：支持 2M–20M 码率调节，自动或指定 H.264/H.265。若客户端未提供所选编码，设备会选用另一种可用编码。
+
+WebUI 和 Tauri 的「连接统计」显示视频分段耗时。设备端展示最近最多 120 帧的均值和 P95（采集时间戳到送编、送编到出码、进程间传输、RTP 发送）；接收端展示采样区间内的抖动缓冲和解码均值。缺失的指标显示为 —。这些数据不包含完整的网络、合成和显示时间，不能直接相加作为端到端延迟。
 
 <img src="images/video-demo.png" />
 

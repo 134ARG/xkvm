@@ -49,6 +49,8 @@ service NativeService {
 
   // Events stream
   rpc StreamEvents(Empty) returns (stream Event);
+
+  rpc VideoRequestIDR(Empty) returns (Empty);
 }
 
 // Messages

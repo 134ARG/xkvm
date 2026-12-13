@@ -53,6 +53,7 @@ const (
 	NativeService_SwitchToScreenIfDifferent_FullMethodName         = "/native.NativeService/SwitchToScreenIfDifferent"
 	NativeService_DoNotUseThisIsForCrashTestingOnly_FullMethodName = "/native.NativeService/DoNotUseThisIsForCrashTestingOnly"
 	NativeService_StreamEvents_FullMethodName                      = "/native.NativeService/StreamEvents"
+	NativeService_VideoRequestIDR_FullMethodName                   = "/native.NativeService/VideoRequestIDR"
 )
 
 // NativeServiceClient is the client API for NativeService service.
@@ -98,6 +99,7 @@ type NativeServiceClient interface {
 	DoNotUseThisIsForCrashTestingOnly(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*Empty, error)
 	// Events stream
 	StreamEvents(ctx context.Context, in *Empty, opts ...grpc.CallOption) (NativeService_StreamEventsClient, error)
+	VideoRequestIDR(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*Empty, error)
 }
 
 type nativeServiceClient struct {
@@ -437,6 +439,15 @@ func (x *nativeServiceStreamEventsClient) Recv() (*Event, error) {
 	return m, nil
 }
 
+func (c *nativeServiceClient) VideoRequestIDR(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*Empty, error) {
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, NativeService_VideoRequestIDR_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NativeServiceServer is the server API for NativeService service.
 // All implementations must embed UnimplementedNativeServiceServer
 // for forward compatibility
@@ -480,6 +491,7 @@ type NativeServiceServer interface {
 	DoNotUseThisIsForCrashTestingOnly(context.Context, *Empty) (*Empty, error)
 	// Events stream
 	StreamEvents(*Empty, NativeService_StreamEventsServer) error
+	VideoRequestIDR(context.Context, *Empty) (*Empty, error)
 	mustEmbedUnimplementedNativeServiceServer()
 }
 
@@ -588,6 +600,9 @@ func (UnimplementedNativeServiceServer) DoNotUseThisIsForCrashTestingOnly(contex
 }
 func (UnimplementedNativeServiceServer) StreamEvents(*Empty, NativeService_StreamEventsServer) error {
 	return status.Errorf(codes.Unimplemented, "method StreamEvents not implemented")
+}
+func (UnimplementedNativeServiceServer) VideoRequestIDR(context.Context, *Empty) (*Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method VideoRequestIDR not implemented")
 }
 func (UnimplementedNativeServiceServer) mustEmbedUnimplementedNativeServiceServer() {}
 
@@ -1217,6 +1232,24 @@ func (x *nativeServiceStreamEventsServer) Send(m *Event) error {
 	return x.ServerStream.SendMsg(m)
 }
 
+func _NativeService_VideoRequestIDR_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NativeServiceServer).VideoRequestIDR(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NativeService_VideoRequestIDR_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NativeServiceServer).VideoRequestIDR(ctx, req.(*Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NativeService_ServiceDesc is the grpc.ServiceDesc for NativeService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1355,6 +1388,10 @@ var NativeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DoNotUseThisIsForCrashTestingOnly",
 			Handler:    _NativeService_DoNotUseThisIsForCrashTestingOnly_Handler,
+		},
+		{
+			MethodName: "VideoRequestIDR",
+			Handler:    _NativeService_VideoRequestIDR_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

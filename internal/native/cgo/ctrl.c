@@ -70,10 +70,10 @@ void video_send_format_report() {
     }
 }
 
-int video_send_frame(const uint8_t *frame, ssize_t len)
+int video_send_frame(const uint8_t *frame, ssize_t len, const xkvm_frame_timing_t *timing)
 {
     if (video_handler != NULL) {
-        (*video_handler)(frame, len);
+        (*video_handler)(frame, len, timing);
     } else {
         log_error("video handler is not set");
     }

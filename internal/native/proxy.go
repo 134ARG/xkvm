@@ -3,7 +3,6 @@ package native
 import (
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -19,14 +18,12 @@ import (
 	"github.com/134ARG/xkvm/internal/diagnostics"
 	"github.com/134ARG/xkvm/internal/supervisor"
 	"github.com/134ARG/xkvm/internal/utils"
+	"github.com/134ARG/xkvm/internal/videostream"
 	"github.com/Masterminds/semver/v3"
 	"github.com/rs/zerolog"
 )
 
 const (
-	// maxFrameSize needs to accommodate I-frames which can be 3-4x larger than average
-	// At 1920x1080 with high bitrate, I-frames can exceed 2MB
-	maxFrameSize                   = 1920 * 1080 * 2 // 4MB buffer for I-frames
 	defaultMaxRestartAttempts uint = 5
 )
 
@@ -42,7 +39,7 @@ type nativeProxyOptions struct {
 	HandshakeMessage      string          `env:"XKVM_NATIVE_HANDSHAKE_MESSAGE"`
 	MaxRestartAttempts    uint
 
-	OnVideoFrameReceived func(frame []byte, duration time.Duration)
+	OnVideoFrameReceived func(frame videostream.Frame)
 	OnIndevEvent         func(event string)
 	OnRpcEvent           func(event string)
 	OnVideoStateChange   func(state VideoState)
@@ -264,38 +261,16 @@ func (p *NativeProxy) toProcessCommand() (*cmdWrapper, error) {
 func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 	defer conn.Close()
 
-	inboundPacket := make([]byte, maxFrameSize)
-	var frameSizeBuffer [4]byte
-	lastFrame := time.Now()
-
+	buf := make([]byte, videostream.MaxFrameSize)
 	for {
-		// Read 4-byte frame length prefix
-		_, err := io.ReadFull(conn, frameSizeBuffer[:])
+		frame, err := videostream.ReadFrame(conn, buf)
 		if err != nil {
 			if err != io.EOF {
-				p.logger.Warn().Err(err).Msg("failed to read frame size from socket")
+				p.logger.Warn().Err(err).Msg("failed to read video frame")
 			}
-			break
+			return
 		}
-
-		frameSize := binary.LittleEndian.Uint32(frameSizeBuffer[:])
-		if frameSize == 0 || frameSize > maxFrameSize {
-			p.logger.Error().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).
-				Msg("received invalid frame size")
-			break
-		}
-
-		// Read the actual frame data
-		_, err = io.ReadFull(conn, inboundPacket[:frameSize])
-		if err != nil {
-			p.logger.Warn().Err(err).Msg("failed to read video frame from socket")
-			break
-		}
-
-		now := time.Now()
-		sinceLastFrame := now.Sub(lastFrame)
-		lastFrame = now
-		p.options.OnVideoFrameReceived(inboundPacket[:frameSize], sinceLastFrame)
+		p.options.OnVideoFrameReceived(frame)
 	}
 }
 
@@ -726,4 +701,8 @@ func (p *NativeProxy) DoNotUseThisIsForCrashTestingOnly() {
 		client.DoNotUseThisIsForCrashTestingOnly()
 		return nil
 	})
+}
+
+func (p *NativeProxy) VideoRequestIDR() error {
+	return nativeProxyClientExecWithoutArgument(p, (*GRPCClient).VideoRequestIDR)
 }

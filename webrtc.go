@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 	"github.com/134ARG/xkvm/internal/hidrpc"
 	"github.com/134ARG/xkvm/internal/logging"
 	"github.com/134ARG/xkvm/internal/usbgadget"
+	"github.com/134ARG/xkvm/internal/videostream"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/gin-gonic/gin"
@@ -23,7 +23,9 @@ import (
 
 type Session struct {
 	peerConnection           *webrtc.PeerConnection
-	VideoTrack               *webrtc.TrackLocalStaticSample
+	videoSender              *videostream.Sender
+	videoStats               videostream.Stats
+	videoCodec               int32
 	ControlChannel           *webrtc.DataChannel
 	RPCChannel               *webrtc.DataChannel
 	HidChannel               *webrtc.DataChannel
@@ -60,8 +62,8 @@ var (
 	actionSessions      int = 0
 	activeSessionsMutex     = &sync.Mutex{}
 
-	activeSessionVideoCodec   int32 = -1
-	activeSessionVideoCodecMu sync.Mutex
+	// Only one hardware encoder and one published session.
+	videoSessionMu sync.Mutex
 )
 
 func incrActiveSessions() int {
@@ -137,26 +139,55 @@ type hidQueueMessage struct {
 }
 
 type SessionConfig struct {
-	ICEServers          []string
-	LocalIP             string
-	IsCloud             bool
-	ws                  *websocket.Conn
-	Logger              *zerolog.Logger
-	PreferredVideoCodec *int32
+	ICEServers []string
+	LocalIP    string
+	IsCloud    bool
+	ws         *websocket.Conn
+	Logger     *zerolog.Logger
 }
 
-func (s *Session) ExchangeOffer(offerStr string) (string, error) {
+func negotiateSession(config SessionConfig, offerStr string) (*Session, string, error) {
 	b, err := base64.StdEncoding.DecodeString(offerStr)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	offer := webrtc.SessionDescription{}
-	err = json.Unmarshal(b, &offer)
+	var offer webrtc.SessionDescription
+	if err := json.Unmarshal(b, &offer); err != nil {
+		return nil, "", err
+	}
+	codec, err := videostream.SelectCodec(&offer, configuredVideoCodec())
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
+	session, err := newSession(config, codec)
+	if err != nil {
+		return nil, "", err
+	}
+	answer, err := session.exchangeOffer(offer)
+	if err != nil {
+		_ = session.peerConnection.Close()
+		return nil, "", err
+	}
+	// Validate SDP before touching the live encoder. Switch and publish
+	// together so simultaneous offers cannot leave a mismatched track.
+	videoSessionMu.Lock()
+	defer videoSessionMu.Unlock()
+	if err := nativeInstance.VideoSetEncoder(codec); err != nil {
+		_ = session.peerConnection.Close()
+		return nil, "", err
+	}
+	old := currentSessionPtr.Swap(session)
+	if old != nil {
+		writeJSONRPCEvent("otherSessionConnected", nil, old)
+		time.AfterFunc(time.Second, func() { _ = old.peerConnection.Close() })
+	}
+	cancelKeyboardMacro()
+	return session, answer, nil
+}
+
+func (s *Session) exchangeOffer(offer webrtc.SessionDescription) (string, error) {
 	// Set the remote SessionDescription
-	if err = s.peerConnection.SetRemoteDescription(offer); err != nil {
+	if err := s.peerConnection.SetRemoteDescription(offer); err != nil {
 		return "", err
 	}
 
@@ -281,17 +312,7 @@ func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, chan
 	}
 }
 
-func newSession(config SessionConfig) (*Session, error) {
-	// Get codec from global config before it's shadowed
-	globalConfig := getGlobalConfig()
-	videoCodec := globalConfig.VideoCodec
-	if config.PreferredVideoCodec != nil {
-		if *config.PreferredVideoCodec != 0 && *config.PreferredVideoCodec != 1 {
-			return nil, fmt.Errorf("invalid preferred video codec: %d", *config.PreferredVideoCodec)
-		}
-		videoCodec = *config.PreferredVideoCodec
-	}
-
+func newSession(config SessionConfig, videoCodec int32) (*Session, error) {
 	webrtcSettingEngine := webrtc.SettingEngine{
 		LoggerFactory: logging.GetPionDefaultLoggerFactory(),
 	}
@@ -331,17 +352,6 @@ func newSession(config SessionConfig) (*Session, error) {
 		}
 	}
 
-	activeSessionVideoCodecMu.Lock()
-	if activeSessionVideoCodec != videoCodec {
-		if err := nativeInstance.VideoSetEncoder(videoCodec); err != nil {
-			activeSessionVideoCodecMu.Unlock()
-			scopedLogger.Warn().Err(err).Int32("codec", videoCodec).Msg("Failed to set video encoder for session")
-			return nil, err
-		}
-		activeSessionVideoCodec = videoCodec
-	}
-	activeSessionVideoCodecMu.Unlock()
-
 	api := webrtc.NewAPI(webrtc.WithSettingEngine(webrtcSettingEngine))
 	peerConnection, err := api.NewPeerConnection(webrtc.Configuration{
 		ICEServers: []webrtc.ICEServer{iceServer},
@@ -351,7 +361,7 @@ func newSession(config SessionConfig) (*Session, error) {
 		return nil, err
 	}
 
-	session := &Session{peerConnection: peerConnection}
+	session := &Session{peerConnection: peerConnection, videoCodec: videoCodec}
 	session.done = make(chan struct{})
 	session.rpcQueue = make(chan webrtc.DataChannelMessage, 256)
 	session.initQueues()
@@ -419,9 +429,9 @@ func newSession(config SessionConfig) (*Session, error) {
 		}
 	})
 
-	// Determine codec based on global config
+	// The hardware encoder and RTP payloader must match the selected codec.
 	var mimeType string
-	if videoCodec == 1 {
+	if videoCodec == videostream.H265 {
 		mimeType = webrtc.MimeTypeH265
 		scopedLogger.Info().Msg("Creating VideoTrack with H.265 codec")
 	} else {
@@ -429,26 +439,33 @@ func newSession(config SessionConfig) (*Session, error) {
 		scopedLogger.Info().Msg("Creating VideoTrack with H.264 codec")
 	}
 
-	session.VideoTrack, err = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: mimeType}, "video", "kvm")
+	track, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: mimeType}, "video", "kvm")
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to create VideoTrack")
 		return nil, err
 	}
 
-	rtpSender, err := peerConnection.AddTrack(session.VideoTrack)
+	session.videoSender = videostream.NewSender(videoCodec, track)
+	rtpSender, err := peerConnection.AddTrack(track)
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to add VideoTrack to PeerConnection")
 		return nil, err
 	}
 
-	// Read incoming RTCP packets
-	// Before these packets are returned they are processed by interceptors. For things
-	// like NACK this needs to be called.
+	// Pion handles NACKs in its interceptors. Forward keyframe requests
+	// from the active peer only, without stalling the RTCP reader on IPC.
 	go func() {
-		rtcpBuf := make([]byte, 1500)
 		for {
-			if _, _, rtcpErr := rtpSender.Read(rtcpBuf); rtcpErr != nil {
+			packets, _, err := rtpSender.ReadRTCP()
+			if err != nil {
 				return
+			}
+			if session == getCurrentSession() && session.videoSender.ShouldRequestIDR(packets, time.Now()) {
+				go func() {
+					if err := nativeInstance.VideoRequestIDR(); err != nil {
+						scopedLogger.Warn().Err(err).Msg("requesting video keyframe")
+					}
+				}()
 			}
 		}
 	}()

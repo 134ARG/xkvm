@@ -3,13 +3,15 @@ package kvm
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/134ARG/xkvm/internal/native"
+	"github.com/134ARG/xkvm/internal/videostream"
 )
 
 var (
-	lastVideoState       native.VideoState
+	lastVideoState       atomic.Pointer[native.VideoState]
 	videoSleepModeCtx    context.Context
 	videoSleepModeCancel context.CancelFunc
 )
@@ -18,17 +20,34 @@ const (
 	defaultVideoSleepModeDuration = 1 * time.Minute
 )
 
-func triggerVideoStateUpdate() {
-	go func() {
-		writeJSONRPCEvent("videoInputState", lastVideoState, getCurrentSession())
-	}()
-
-	nativeLogger.Info().Interface("state", lastVideoState).Msg("video state updated")
+func currentVideoState() native.VideoState {
+	if state := lastVideoState.Load(); state != nil {
+		return *state
+	}
+	return native.VideoState{}
 }
 
-func rpcGetVideoState() (native.VideoState, error) {
-	notifyFailsafeMode(getCurrentSession())
-	return lastVideoState, nil
+func triggerVideoStateUpdate() {
+	state := currentVideoState()
+	go writeJSONRPCEvent("videoInputState", state, getCurrentSession())
+	nativeLogger.Info().Interface("state", state).Msg("video state updated")
+}
+
+type videoStateResponse struct {
+	native.VideoState
+	Pipeline    *videostream.Snapshot `json:"pipeline,omitempty"`
+	ActiveCodec *int32                `json:"activeCodec,omitempty"`
+}
+
+func rpcGetVideoState() (videoStateResponse, error) {
+	session := getCurrentSession()
+	notifyFailsafeMode(session)
+	state := videoStateResponse{VideoState: currentVideoState()}
+	if session != nil {
+		state.Pipeline = session.videoStats.Snapshot()
+		state.ActiveCodec = &session.videoCodec
+	}
+	return state, nil
 }
 
 type rpcVideoSleepModeResponse struct {
