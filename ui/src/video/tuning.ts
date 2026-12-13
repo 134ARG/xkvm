@@ -24,7 +24,7 @@ export const defaults: VideoTuning = {
   video_rate_control: "vbr",
   video_gop: 30,
   video_pacing_ms: 0,
-  video_playout_max_ms: null,
+  video_playout_max_ms: 0,
 };
 
 export function playoutStatus(playout: Playout) {

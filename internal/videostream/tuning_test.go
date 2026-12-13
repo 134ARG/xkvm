@@ -16,7 +16,7 @@ func TestTuning(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"video_quality_factor":6000}`), &c); err != nil {
 		t.Fatal(err)
 	}
-	if c.Validate() != nil || c.GOP != 30 || c.RateControl != "vbr" || c.PacingMS != 0 || c.PlayoutMaxMS != nil || c.VideoQualityFactor != 6000 {
+	if c.Validate() != nil || c.GOP != 30 || c.RateControl != "vbr" || c.PacingMS != 0 || c.PlayoutMaxMS == nil || *c.PlayoutMaxMS != 0 || c.VideoQualityFactor != 6000 {
 		t.Fatal(c)
 	}
 	for _, bad := range []func(*Tuning){
@@ -156,6 +156,47 @@ func TestStreamProfile(t *testing.T) {
 		s.Observe(Frame{Data: predicted, Codec: codec, Generation: 2}, 0, 0, 1)
 		if v = s.Snapshot(); v.Frames != 1 || v.LastIDRBytes != 0 || v.PeakBytes <= 5 || v.SendInterval != nil {
 			t.Fatal("encoder reset incorrectly cleared peer history or retained old samples")
+		}
+	}
+}
+
+func TestDefaultPlayout(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		id    uint8
+		want  int
+	}{
+		{`{}`, 5, 0},
+		{`{}`, 0, -1},
+		{`{"video_playout_max_ms":null}`, 5, -1},
+		{`{"video_playout_max_ms":20}`, 5, 20},
+		{`{"video_playout_max_ms":0}`, 5, 0},
+	} {
+		v := DefaultTuning()
+		if err := json.Unmarshal([]byte(tc.input), &v); err != nil {
+			t.Fatal(err)
+		}
+		var wire wireRecorder
+		s := NewSender(H265, &wire)
+		if err := s.Configure(v, Playout{Offered: tc.id != 0, ID: tc.id}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Write(Frame{Codec: H265, Data: []byte{0, 0, 0, 1, 0x26, 1, 2, 3}}, 0); err != nil {
+			t.Fatal(err)
+		}
+		var pkt rtp.Packet
+		if err := pkt.Unmarshal(wire[0]); err != nil {
+			t.Fatal(err)
+		}
+		if tc.want < 0 {
+			if pkt.Extension {
+				t.Errorf("unexpected extension: %+v", tc)
+			}
+			continue
+		}
+		var hint rtp.PlayoutDelayExtension
+		if err := hint.Unmarshal(pkt.GetExtension(tc.id)); err != nil || hint.MinDelay != 0 || int(hint.MaxDelay)*10 != tc.want {
+			t.Errorf("%+v: %+v, %v", tc, hint, err)
 		}
 	}
 }

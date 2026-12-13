@@ -100,8 +100,8 @@ export default function VideoTuningControls({ tuning, playout }: VideoControls) 
         <SelectMenuBasic
           size="SM"
           label=""
-          value={String(draft.video_playout_max_ms ?? "auto")}
-          disabled={!playout.id && saved.video_playout_max_ms === null}
+          value={playout.id ? String(draft.video_playout_max_ms ?? "auto") : "auto"}
+          disabled={!playout.id}
           onChange={e =>
             setDraft({
               ...draft,
@@ -121,7 +121,15 @@ export default function VideoTuningControls({ tuning, playout }: VideoControls) 
           theme="light"
           size="SM"
           text={m.video_reset_to_default()}
-          onClick={() => setDraft(defaults)}
+          onClick={() =>
+            setDraft({
+              ...defaults,
+              // This device-wide preference may belong to a different, capable client.
+              video_playout_max_ms: playout.id
+                ? defaults.video_playout_max_ms
+                : saved.video_playout_max_ms,
+            })
+          }
         />
         <Button
           type="button"

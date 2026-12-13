@@ -65,7 +65,7 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 | `video_rate_control` | 码率控制 | `vbr`（默认）或 `cbr` |
 | `video_gop` | 周期关键帧间隔 | 30（默认）、60、120 或 300 帧；PLI/FIR 可提前触发 IDR |
 | `video_pacing_ms` | RTP 帧内调度窗口 | 0（默认，立即发送）、2、4 或 8 ms |
-| `video_playout_max_ms` | RTP 播放延迟上限提示 | `null`（默认，不发送）、0、10、20 或 50 ms；需协商成功 |
+| `video_playout_max_ms` | RTP 播放延迟上限提示 | 0 ms（默认）、10、20、50 ms 或 `null`（自动，不发送）；未协商时回退到自动，已有配置保持不变 |
 | `video_codec` | 视频编码器 | `-1` = 自动（按客户端 SDP 顺序），`0` = H.264，`1` = H.265 |
 | `video_sleep_after_sec` | HDMI 睡眠超时 | `0` = 默认 60 秒，正数为秒数，负数禁用 |
 | `native_max_restart_attempts` | native helper 重启上限 | 无符号整数 |

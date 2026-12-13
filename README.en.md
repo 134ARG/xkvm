@@ -65,7 +65,7 @@ Missing keys use built-in defaults. Deprecated rows are kept for old config comp
 | `video_rate_control` | Rate control | `vbr` (default) or `cbr` |
 | `video_gop` | Periodic keyframe interval | 30 (default), 60, 120 or 300 frames. PLI/FIR can trigger an earlier IDR |
 | `video_pacing_ms` | Intra-frame RTP scheduling window | 0 (default, immediate), 2, 4 or 8 ms |
-| `video_playout_max_ms` | RTP playout delay hint | `null` (default, no hint), 0, 10, 20 or 50 ms; requires SDP negotiation |
+| `video_playout_max_ms` | RTP playout delay hint | 0 ms (default), 10, 20, 50 ms or `null` (Auto, no hint). Unnegotiated sessions fall back to Auto. Saved preferences are preserved |
 | `video_codec` | Video encoder | `-1` = Auto (client SDP order), `0` = H.264, `1` = H.265 |
 | `video_sleep_after_sec` | HDMI sleep timeout | `0` = default 60s, positive seconds, negative disables |
 | `native_max_restart_attempts` | Native helper restart limit | unsigned integer |

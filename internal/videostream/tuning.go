@@ -22,7 +22,12 @@ type Tuning struct {
 }
 
 func DefaultTuning() Tuning {
-	return Tuning{VideoQualityFactor: 5000, RateControl: "vbr", GOP: 30}
+	return Tuning{
+		VideoQualityFactor: 5000,
+		RateControl:        "vbr",
+		GOP:                30,
+		PlayoutMaxMS:       new(int), // Request 0 ms only when negotiated; explicit JSON null stays Auto.
+	}
 }
 
 func (v Tuning) Validate() error {
