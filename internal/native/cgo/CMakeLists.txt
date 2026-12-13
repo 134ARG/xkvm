@@ -91,13 +91,17 @@ if(BUILD_BINARY AND (CMAKE_CROSSCOMPILING OR CMAKE_SYSTEM_PROCESSOR MATCHES "aar
         m
     )
 
-    # Opt-in hardware benchmark, never linked into or installed with XKVM.
-    add_executable(venc_bench EXCLUDE_FROM_ALL ../tests/venc_bench.c)
-    set_target_properties(venc_bench PROPERTIES SKIP_BUILD_RPATH TRUE)
-    target_link_options(venc_bench PRIVATE "-Wl,-rpath-link,${RK_LIB_PATH}" "-Wl,-rpath-link,${RK_MPP_LIB_PATH}")
-    target_include_directories(venc_bench PRIVATE ${RK_MPI_INCLUDE_PATH} ${RK_TGI_INCLUDE_PATH} ${RK_MPP_INCLUDE_PATH})
-    target_link_directories(venc_bench PRIVATE ${RK_LIB_PATH} ${RK_MPP_LIB_PATH})
+    # Opt-in hardware benchmarks, never installed with XKVM.
+    foreach(bench IN ITEMS venc_bench capture_bench)
+        add_executable(${bench} EXCLUDE_FROM_ALL ../tests/${bench}.c)
+        set_target_properties(${bench} PROPERTIES SKIP_BUILD_RPATH TRUE)
+        target_link_options(${bench} PRIVATE "-Wl,-rpath-link,${RK_LIB_PATH}" "-Wl,-rpath-link,${RK_MPP_LIB_PATH}")
+        target_include_directories(${bench} PRIVATE ${RK_MPI_INCLUDE_PATH} ${RK_TGI_INCLUDE_PATH} ${RK_MPP_INCLUDE_PATH})
+        target_link_directories(${bench} PRIVATE ${RK_LIB_PATH} ${RK_MPP_LIB_PATH})
+    endforeach()
     target_link_libraries(venc_bench PRIVATE pthread rockit rockchip_mpp m)
+    target_link_libraries(capture_bench PRIVATE jknative)
+    target_link_options(capture_bench PRIVATE "-Wl,--wrap=ioctl,--wrap=RK_MPI_VENC_SendFrame")
 
     install(TARGETS jknative-bin DESTINATION bin)
     message(STATUS "Binary target enabled")

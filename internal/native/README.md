@@ -62,6 +62,51 @@ The count over one 60 Hz frame period is **not** a count of dropped frames.
 These are short encoder-only measurements, not whole-system latency or a
 sustained thermal test.
 
+## RK3566 HDMI capture timing (Radxa ZERO 3)
+
+To distinguish frame acquisition from userspace queueing, build the optional
+`capture_bench` target in the same ARM64 build tree:
+
+```bash
+cmake --build internal/native/cgo/build --target capture_bench
+```
+
+Copy the binary to the board, disconnect all viewers and keep HDMI active.
+From its directory, run:
+
+```bash
+sudo timeout -k 2s 35s env LD_LIBRARY_PATH=/usr/lib/xkvm ./capture_bench
+```
+
+The probe uses the native capture loop, H.265, VBR 5000 kbps, GOP 30 and no
+re-encode. It doesn't request a VENC frequency, change saved settings, or
+save/transmit pictures. Only this binary wraps the V4L2 calls and
+`RK_MPI_VENC_SendFrame`; no instrumentation is linked into XKVM. Allow about
+11 seconds at 60 Hz (60 warmup + 600 measured frames). The standalone run
+excludes WebRTC, Go IPC and the session clock boost.
+
+Results are in **microseconds**. The sidebar's capture-to-submit metric ends
+at PTS assignment, so compare it with `timestamp -> DQBUF` plus `DQBUF -> PTS`.
+`DQBUF -> SendFrame` includes the latter. The call duration includes any retry,
+not the wait for encoded output. Slot timings compare the **same** V4L2 index
+across uses, not the latency of the displayed frame. `missing_seq` counts gaps
+in V4L2 sequence numbers, not network losses.
+
+On a ZERO 3 at 1080p60 (kernel 6.1.84-12-rk2410-nocsf, RKISP 0x50 v02.06.01,
+online mainpath UYVY), a reference run measured 16.189 ms from the driver
+timestamp to dequeue, 0.010 ms from dequeue to PTS, and 0.071 ms inside
+SendFrame. Three slots rotated every 50 ms with no sequence gaps.
+
+In the matching RKISP 2.1 BSP sources under `drivers/media/platform/rockchip/isp`,
+`rkisp.c` records `frm_timestamp` at frame start. For online input,
+`dmarx.c:rkisp_dmarx_get_frame` returns this timestamp and
+`capture_v21.c:mi_frame_end` copies it to the completed buffer. The
+`/proc/rkisp-vir0` output delay uses the same origin, truncated to integer ms.
+This is not evidence of an extra queued frame. The generic module parameters
+`wait_line` and `wrap_line` do not establish support for synchronized partial
+frames: v2.1 lacks the separate early-completion handling in `capture_v30.c`
+and the mainpath wrap operation in `capture_v32.c`.
+
 ## Debugging
 
 To enable debug mode, create a file called `.native-debug-mode` in the `/etc/xkvm` directory.
