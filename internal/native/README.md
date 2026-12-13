@@ -228,6 +228,87 @@ This brackets the transition for these test patterns only. It does not
 establish how far actual ISP writes trail the observed line counter or
 provide a safe threshold for an unsynchronized handoff.
 
+## RK5-C: can the real HDMI input hand off 648 rows early?
+
+This is a capture timing test, **not** a change to XKVM's encoder. Keep
+the ZERO 3 at 1080p60 with UYVY on video0. Build the standalone binary:
+
+```bash
+cmake --build internal/native/cgo/build --target crop_probe
+```
+
+Copy it to the board. Disconnect viewers, wait for the Output line to
+disappear from `/proc/rkisp-vir0`, and run:
+
+```bash
+sudo timeout -k 5s 25s ./crop_probe > pairs.csv 2> run.log
+tail -10 run.log
+```
+
+The mainpath remains full frame. The probe temporarily configures video1
+(selfpath) for full frame, top 648 lines, then bottom 432 lines with no
+rescaling. It checks the active format and crop, and restores the original
+selfpath format and selection on exit. Check for `SP restore=verified` in
+the log. It does not write MMIO, change clocks or modify the kernel.
+
+For each phase, skip 20 matched pairs and measure the next 120. Both
+sequence and monotonic frame timestamp must match. Only after both buffers
+are dequeued does the probe compare a moving 32-byte sample on each row,
+then requeue them. The CSV contains no pixels. A static screen can show
+timing but cannot reliably expose stale content; use motion to test that.
+After copying the CSV back, run:
+
+```bash
+python3 internal/native/tests/summarize_crop.py pairs.csv
+```
+
+Positive lead means the selfpath buffer was returned first. The expected
+window for an early top crop is about 6.4 ms, not a few microseconds of
+poll or ioctl ordering. Both controls should finish near frame end. Do
+not infer availability of any part of the still-queued mainpath buffer
+from a completed selfpath crop.
+
+On the ZERO 3 the top was available a median 6.522 ms before the same
+frame's full mainpath output. All 120 top pairs had at least 6 ms lead.
+Neither full nor bottom-only selfpath output had a comparable lead. The
+sampled bytes matched in all three phases.
+
+### Real HDMI → two independent H.265 encoders
+
+Build `cmake --build internal/native/cgo/build --target split_bench`.
+Copy the executable and `internal/native/tests/bench_split.sh` to a fresh
+private directory on the idle board. The same 1080p60 input is required.
+
+```bash
+sudo bash bench_split.sh 2>&1 | tee run.log
+# Copy full1.csv, split1.csv, split2.csv, full2.csv to the development host:
+python3 internal/native/tests/summarize_split.py /path/to/results
+```
+
+The script requests a 400 MHz VENC floor, runs full/split/split/full, then
+restores the previous floor. Check the MP/SP restore messages for each
+split and the final frequency in the log. Each worker waits for a normal
+DQBUF, submits that completed DMA buffer, checks the returned PTS, releases
+the encoded result and only then requeues the input. It does not export
+image data or encoded payloads. Full uses 5000 kbps VBR; split uses 3000
+for the top 648 rows on SP and 2000 for the bottom 432 on MP. Both use
+GOP 30 and no re-encode. These are **two bitstreams**, not two fragments
+of a single H.265 frame.
+
+Discard the first 45 frames per lane. Pair the next 240 by sequence **and**
+SOF; use the later output timestamp for each pair before taking percentiles.
+On the test board, each split run yielded 238 common frames; the two-frame
+startup offset excluded only the edges. All four runs sustained 60 fps.
+
+| SOF to encoded picture (ms) | Samples | Mean | Median | P95 |
+|---|---:|---:|---:|---:|
+| Full | 480 | 26.415 | 25.705 | 29.278 |
+| Both regions ready | 476 | 21.126 | 20.546 | 23.351 |
+
+These are short, separate runs on live input, not a matched content replay.
+The 5.159 ms median difference is a device-side result only. This benchmark
+does not measure visual quality, decode, synchronization or presentation.
+
 ## Debugging
 
 To enable debug mode, create a file called `.native-debug-mode` in the `/etc/xkvm` directory.

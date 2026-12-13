@@ -48,7 +48,7 @@ static uint64_t now_us(void)
 
 // Pre-render 16x16 cells with a five-by-seven font, binary luma and neutral
 // chroma. Both benchmarks exclude pattern generation from the timed loop.
-static void draw(uint8_t *dst, int pattern)
+static inline void draw(uint8_t *dst, int pattern)
 {
     static const uint8_t digits[][7] = {
         {14,17,19,21,25,17,14}, {4,12,4,4,4,4,14}, {14,17,1,2,4,8,31},
@@ -72,40 +72,45 @@ static void draw(uint8_t *dst, int pattern)
     }
 }
 
-static void configure(bool hevc, int retries)
+static void configure_channel(int ch, bool hevc, int retries, unsigned height, unsigned kbps)
 {
     VENC_CHN_ATTR_S attr = {0};
     attr.stVencAttr = (VENC_ATTR_S){
         .enType = hevc ? RK_VIDEO_ID_HEVC : RK_VIDEO_ID_AVC,
         .enPixelFormat = RK_FMT_YUV422_UYVY,
         .u32Profile = hevc ? H265E_PROFILE_MAIN : H264E_PROFILE_HIGH,
-        .u32PicWidth = WIDTH, .u32PicHeight = HEIGHT,
-        .u32VirWidth = WIDTH, .u32VirHeight = HEIGHT,
-        .u32StreamBufCnt = 3, .u32BufSize = WIDTH * HEIGHT * 2,
+        .u32PicWidth = WIDTH, .u32PicHeight = height,
+        .u32VirWidth = WIDTH, .u32VirHeight = height,
+        .u32StreamBufCnt = 3, .u32BufSize = WIDTH * height * 2,
     };
-    venc_rate_control(&attr.stRcAttr, hevc, false, FPS, GOP, 5000);
-    CHECK(RK_MPI_VENC_CreateChn(CHANNEL, &attr));
+    venc_rate_control(&attr.stRcAttr, hevc, false, FPS, GOP, kbps);
+    CHECK(RK_MPI_VENC_CreateChn(ch, &attr));
     VENC_CHN_PARAM_S channel = {0};
-    CHECK(RK_MPI_VENC_GetChnParam(CHANNEL, &channel));
+    CHECK(RK_MPI_VENC_GetChnParam(ch, &channel));
     channel.stFrameRate = venc_channel_rate(FPS);
-    CHECK(RK_MPI_VENC_SetChnParam(CHANNEL, &channel));
+    CHECK(RK_MPI_VENC_SetChnParam(ch, &channel));
 
     VENC_RC_PARAM_S rc = {0};
-    CHECK(RK_MPI_VENC_GetRcParam(CHANNEL, &rc));
+    CHECK(RK_MPI_VENC_GetRcParam(ch, &rc));
     if (hevc)
         rc.stParamH265.s32MaxReEncodeTimes = retries;
     else
         rc.stParamH264.s32MaxReEncodeTimes = retries;
-    CHECK(RK_MPI_VENC_SetRcParam(CHANNEL, &rc));
+    CHECK(RK_MPI_VENC_SetRcParam(ch, &rc));
     VENC_RECV_PIC_PARAM_S recv = { .s32RecvPicNum = -1 };
-    CHECK(RK_MPI_VENC_StartRecvFrame(CHANNEL, &recv));
+    CHECK(RK_MPI_VENC_StartRecvFrame(ch, &recv));
     VENC_RC_PARAM_S actual = {0};
-    CHECK(RK_MPI_VENC_GetRcParam(CHANNEL, &actual));
+    CHECK(RK_MPI_VENC_GetRcParam(ch, &actual));
     int limit = hevc ? actual.stParamH265.s32MaxReEncodeTimes : actual.stParamH264.s32MaxReEncodeTimes;
     if (limit != retries) {
         fprintf(stderr, "Requested max_reencode=%d, Rockit returned %d\n", retries, limit);
         exit(1);
     }
+}
+
+static inline void configure(bool hevc, int retries)
+{
+    configure_channel(CHANNEL, hevc, retries, HEIGHT, 5000);
 }
 
 #endif
