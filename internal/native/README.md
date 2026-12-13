@@ -22,6 +22,46 @@ clock: RTP still follows the actual capture timestamps. The QP range and
 re-encode limit are read-only diagnostics. Compare payload rates under the same
 content, GOP and codec, not just two short windows from different animations.
 
+## Temporary VENC 2×2 benchmark (Radxa ZERO 3)
+
+After configuring the normal ARM64 build, build the opt-in standalone target:
+
+```bash
+make build_native
+cmake --build internal/native/cgo/build --target venc_bench
+```
+
+Copy `internal/native/cgo/build/venc_bench` and `internal/native/tests/bench_venc.sh`
+into a private directory on the board. Disconnect video viewers and leave the
+encoder idle. With XKVM libraries installed under `/usr/lib/xkvm`, run there:
+
+```bash
+sudo bash bench_venc.sh h265 > frames.csv
+```
+
+Use `h264` for an independent AVC run. The script needs access to the hardware
+encoder and the VENC devfreq minimum. It leaves the governor and maximum
+alone, restores the original minimum on exit (including INT/TERM/HUP), and
+does not change the service or saved settings. If forcibly killed, check
+`/sys/class/devfreq/fdf40000.rkvenc/min_freq` against its pre-test value.
+
+A/C use the original minimum, B/D temporarily request 400 MHz. A/B allow one
+re-encode; C/D allow none. Each condition runs twice in reversed order. Rockit
+settings are read back; the limit is not a count of actual retries. The same
+synthetic UYVY 1080p60 sequence runs at VBR 5000, GOP 30. Each pass excludes
+60 warmup frames and measures 120 still and 240 moving frames. It does not
+capture HDMI or save pictures. Frequency and SoC temperature are sampled
+every 15 frames. Analyze the CSV on the development host:
+
+```bash
+python3 internal/native/tests/summarize_venc.py frames.csv > summary.csv
+```
+
+Durations include time from submission to encoded output, including queueing.
+The count over one 60 Hz frame period is **not** a count of dropped frames.
+These are short encoder-only measurements, not whole-system latency or a
+sustained thermal test.
+
 ## Debugging
 
 To enable debug mode, create a file called `.native-debug-mode` in the `/etc/xkvm` directory.
