@@ -88,6 +88,7 @@ message VideoSetRateControlRequest {
   double factor = 1;
   bool cbr = 2;
   int32 gop = 3;
+  int32 max_reencode = 4;
 }
 
 message VideoGetQualityFactorResponse {

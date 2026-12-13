@@ -14,6 +14,9 @@ import (
 // Tuning is one atomic set of video settings. The bitrate is the VBR cap
 // (nominal rate = cap/2) or the CBR target, in kbps.
 type Tuning struct {
+	VideoCodec         int32   `json:"video_codec"`
+	PerformanceMode    bool    `json:"video_performance_mode"`
+	MaxReencode        int32   `json:"video_max_reencode"`
 	VideoQualityFactor float64 `json:"video_quality_factor"`
 	RateControl        string  `json:"video_rate_control"`
 	GOP                int32   `json:"video_gop"`
@@ -23,6 +26,9 @@ type Tuning struct {
 
 func DefaultTuning() Tuning {
 	return Tuning{
+		VideoCodec:         Auto,
+		PerformanceMode:    true,
+		MaxReencode:        0,
 		VideoQualityFactor: 5000,
 		RateControl:        "vbr",
 		GOP:                30,
@@ -31,6 +37,12 @@ func DefaultTuning() Tuning {
 }
 
 func (v Tuning) Validate() error {
+	if v.VideoCodec < Auto || v.VideoCodec > H265 {
+		return fmt.Errorf("invalid video codec: %d", v.VideoCodec)
+	}
+	if v.MaxReencode < 0 || v.MaxReencode > 3 {
+		return fmt.Errorf("invalid max re-encode count: %d", v.MaxReencode)
+	}
 	if v.VideoQualityFactor < 1000 || v.VideoQualityFactor > 20000 || math.Trunc(v.VideoQualityFactor) != v.VideoQualityFactor {
 		return fmt.Errorf("invalid bitrate: %v kbps", v.VideoQualityFactor)
 	}

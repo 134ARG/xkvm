@@ -2,13 +2,26 @@ package kvm
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync/atomic"
 	"time"
 
 	"github.com/134ARG/xkvm/internal/native"
+	"github.com/134ARG/xkvm/internal/vencclock"
 	"github.com/134ARG/xkvm/internal/videostream"
 )
+
+// Owned by the parent app so a native crash cannot overwrite the original floor.
+var encoderClock = vencclock.New("/sys/class/devfreq/fdf40000.rkvenc", "/run/xkvm-venc-floor")
+
+// Call with videoSessionMu held. Missing devfreq must not block video.
+func syncEncoderClock() {
+	enabled := getActiveSessions() > 0 && currentVideoState().Ready && configuredVideoTuning().PerformanceMode
+	if err := encoderClock.Set(enabled); err != nil {
+		nativeLogger.Warn().Err(err).Msg("could not update VENC frequency floor")
+	}
+}
 
 var (
 	lastVideoState       atomic.Pointer[native.VideoState]
@@ -34,6 +47,7 @@ func triggerVideoStateUpdate() {
 }
 
 type videoStateResponse struct {
+	Clock vencclock.Status `json:"clock"`
 	native.VideoState
 	Pipeline    *videostream.Snapshot `json:"pipeline,omitempty"`
 	ActiveCodec *int32                `json:"activeCodec,omitempty"`
@@ -44,7 +58,7 @@ type videoStateResponse struct {
 func rpcGetVideoState() (videoStateResponse, error) {
 	session := getCurrentSession()
 	notifyFailsafeMode(session)
-	state := videoStateResponse{VideoState: currentVideoState(), Tuning: configuredVideoTuning()}
+	state := videoStateResponse{Clock: encoderClock.Status(), VideoState: currentVideoState(), Tuning: configuredVideoTuning()}
 	if session != nil {
 		state.Pipeline = session.videoStats.Snapshot()
 		state.ActiveCodec = &session.videoCodec
@@ -54,24 +68,39 @@ func rpcGetVideoState() (videoStateResponse, error) {
 }
 
 func applyRateControl(v videostream.Tuning) error {
-	return nativeInstance.VideoSetRateControl(v.VideoQualityFactor, v.RateControl == "cbr", v.GOP)
+	return nativeInstance.VideoSetRateControl(v.VideoQualityFactor, v.RateControl == "cbr", v.GOP, v.MaxReencode)
 }
 
 // Serialize updates with session replacement. Don't restart the encoder
 // when only packet scheduling or the RTP header hint has changed.
-func rpcSetVideoTuning(v videostream.Tuning) error {
-	if err := v.Validate(); err != nil {
-		return err
-	}
+func rpcSetVideoTuning(settings map[string]any) error {
 	videoSessionMu.Lock()
 	defer videoSessionMu.Unlock()
 	previous := configuredVideoTuning()
+	// Apply only the fields supplied. Don't let a client lacking a control
+	// clear that setting when it edits a different part of the video form.
+	v := previous
+	if ms := previous.PlayoutMaxMS; ms != nil {
+		delay := *ms
+		v.PlayoutMaxMS = &delay
+	}
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	if err = json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	if err = v.Validate(); err != nil {
+		return err
+	}
 	session := getCurrentSession()
 	if v.PlayoutMaxMS != nil && (session == nil || session.playout.ID == 0) &&
 		(previous.PlayoutMaxMS == nil || *v.PlayoutMaxMS != *previous.PlayoutMaxMS) {
 		return fmt.Errorf("RTP playout-delay was not negotiated")
 	}
-	rateChanged := previous.VideoQualityFactor != v.VideoQualityFactor || previous.RateControl != v.RateControl || previous.GOP != v.GOP
+	rateChanged := previous.VideoQualityFactor != v.VideoQualityFactor ||
+		previous.RateControl != v.RateControl || previous.GOP != v.GOP || previous.MaxReencode != v.MaxReencode
 	if rateChanged {
 		if err := applyRateControl(v); err != nil {
 			return err
@@ -79,7 +108,7 @@ func rpcSetVideoTuning(v videostream.Tuning) error {
 	}
 	configLock.Lock()
 	config.Tuning = v
-	err := saveConfigLocked(configPath)
+	err = saveConfigLocked(configPath)
 	if err != nil {
 		config.Tuning = previous
 	}
@@ -91,6 +120,9 @@ func rpcSetVideoTuning(v videostream.Tuning) error {
 			}
 		}
 		return fmt.Errorf("save video settings: %w", err)
+	}
+	if previous.PerformanceMode != v.PerformanceMode {
+		syncEncoderClock()
 	}
 	if session != nil {
 		return session.videoSender.Configure(v, session.playout)

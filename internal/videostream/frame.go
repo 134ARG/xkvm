@@ -16,10 +16,11 @@ type Frame struct {
 	EncodedUS   uint64
 	Generation  uint32
 	Codec       int32
+	MaxReencode int32 // actual SDK limit for this generation; -1 if unavailable
 }
 
 const MaxFrameSize = 1920 * 1080 * 2
-const headerSize = 36
+const headerSize = 40
 
 // The parent and its private native child run the same executable.
 func WriteFrame(w io.Writer, f Frame) error {
@@ -33,6 +34,7 @@ func WriteFrame(w io.Writer, f Frame) error {
 	binary.LittleEndian.PutUint64(h[20:], f.EncodedUS)
 	binary.LittleEndian.PutUint32(h[28:], f.Generation)
 	binary.LittleEndian.PutUint32(h[32:], uint32(f.Codec))
+	binary.LittleEndian.PutUint32(h[36:], uint32(f.MaxReencode))
 	if _, err := w.Write(h[:]); err != nil {
 		return err
 	}
@@ -57,6 +59,7 @@ func ReadFrame(r io.Reader, buf []byte) (Frame, error) {
 		EncodedUS:   binary.LittleEndian.Uint64(h[20:]),
 		Generation:  binary.LittleEndian.Uint32(h[28:]),
 		Codec:       int32(binary.LittleEndian.Uint32(h[32:])),
+		MaxReencode: int32(binary.LittleEndian.Uint32(h[36:])),
 	}
 	_, err := io.ReadFull(r, f.Data)
 	return f, err

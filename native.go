@@ -25,6 +25,24 @@ func monotonicUS() uint64 {
 	return uint64(ts.Nano() / 1000)
 }
 
+func restoreNativeVideo() {
+	videoSessionMu.Lock()
+	defer videoSessionMu.Unlock()
+	if cs := getCurrentSession(); cs != nil {
+		if err := applyRateControl(configuredVideoTuning()); err != nil {
+			nativeLogger.Warn().Err(err).Msg("restoring rate control")
+			return
+		}
+		if err := nativeInstance.VideoSetEncoder(cs.videoCodec); err != nil {
+			nativeLogger.Warn().Err(err).Msg("restoring encoder")
+			return
+		}
+		if getActiveSessions() > 0 {
+			startSessionVideo()
+		}
+	}
+}
+
 func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 	if failsafeModeActive {
 		nativeInstance = &native.EmptyNativeInterface{}
@@ -39,25 +57,14 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 		AppVersion:           appVersion,
 		DefaultQualityFactor: config.VideoQualityFactor,
 		MaxRestartAttempts:   config.NativeMaxRestart,
-		OnNativeRestart: func() {
-			videoSessionMu.Lock()
-			defer videoSessionMu.Unlock()
-			if cs := getCurrentSession(); cs != nil {
-				if err := applyRateControl(configuredVideoTuning()); err != nil {
-					nativeLogger.Warn().Err(err).Msg("restoring rate control")
-					return
-				}
-				if err := nativeInstance.VideoSetEncoder(cs.videoCodec); err != nil {
-					nativeLogger.Warn().Err(err).Msg("restoring encoder")
-					return
-				}
-				if getActiveSessions() > 0 {
-					_ = nativeInstance.VideoStart()
-				}
-			}
-		},
+		OnNativeRestart:      restoreNativeVideo,
 		OnVideoStateChange: func(state native.VideoState) {
-			lastVideoState.Store(&state)
+			previous := lastVideoState.Swap(&state)
+			if previous == nil || previous.Ready != state.Ready {
+				videoSessionMu.Lock()
+				syncEncoderClock()
+				videoSessionMu.Unlock()
+			}
 			triggerVideoStateUpdate()
 		},
 		OnIndevEvent: func(event string) {

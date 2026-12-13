@@ -103,7 +103,7 @@ func videoGetStreamQualityFactor() (float64, error) {
 	return 0, nil
 }
 
-func videoSetRateControl(factor float64, cbr bool, gop int32) error {
+func videoSetRateControl(factor float64, cbr bool, gop, maxReencode int32) error {
 	panicPlatformNotSupported()
 	return nil
 }

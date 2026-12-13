@@ -32,7 +32,7 @@ func (s *grpcServer) VideoSleepModeSupported(ctx context.Context, req *pb.Empty)
 }
 
 func (s *grpcServer) VideoSetRateControl(ctx context.Context, req *pb.VideoSetRateControlRequest) (*pb.Empty, error) {
-	if err := s.native.VideoSetRateControl(req.Factor, req.Cbr, req.Gop); err != nil {
+	if err := s.native.VideoSetRateControl(req.Factor, req.Cbr, req.Gop, req.MaxReencode); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	return &pb.Empty{}, nil

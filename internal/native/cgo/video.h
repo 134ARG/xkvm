@@ -47,8 +47,9 @@ uint8_t video_get_streaming_status();
  * @param factor Bitrate cap (VBR) or target (CBR), in kbps.
  * @param cbr Use constant bitrate.
  * @param gop Keyframe interval in frames.
+ * @param max_reencode Maximum additional encoding attempts (0-3).
  */
-int video_set_rate_control(float factor, bool cbr, int32_t gop);
+int video_set_rate_control(float factor, bool cbr, int32_t gop, int32_t max_reencode);
 
 /**
  * @brief Get the quality factor of the video

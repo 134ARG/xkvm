@@ -1,37 +1,9 @@
 import { m } from "@localizations/messages.js";
-import { playoutStatus, playoutValue, type VideoControls } from "@/video/tuning";
-import type { Timing } from "@/video/timing";
-
-interface Distribution extends Timing {
-  max: number;
-  count: number;
-}
-
-export interface Pipeline {
-  frames: number;
-  queue?: Distribution;
-  encode?: Distribution;
-  ipc?: Distribution;
-  send?: Distribution;
-  inputInterval?: Distribution;
-  outputInterval?: Distribution;
-  sendInterval?: Distribution;
-  packets: Distribution;
-  bytes: Distribution;
-  idr?: Distribution;
-  inter?: Distribution;
-  lastIdrBytes?: number;
-  peakBytes: number;
-  kbps?: number;
-}
-
-export interface SenderState extends VideoControls {
-  pipeline?: Pipeline;
-}
+import { playoutStatus, playoutValue, frequency, type SenderState } from "@/video/tuning";
 
 const kib = (bytes?: number) => (bytes == null ? "—" : (bytes / 1024).toFixed(1) + " KiB");
 
-export default function SenderStats({ pipeline: p, tuning, playout }: SenderState) {
+export default function SenderStats({ pipeline: p, tuning, playout, clock }: SenderState) {
   const rows = [
     [m.pipeline_capture(), p?.queue],
     [m.pipeline_encode(), p?.encode],
@@ -58,6 +30,15 @@ export default function SenderStats({ pipeline: p, tuning, playout }: SenderStat
           </span>
           <span>RTP Pacing · {tuning.video_pacing_ms} ms</span>
         </div>
+        <div className="flex flex-wrap justify-between gap-2 tabular-nums">
+          <span>RKVENC · {frequency(clock?.currentHz)}</span>
+          <span>
+            {m.video_reencode()} · {p?.maxReencode ?? "—"}
+          </span>
+        </div>
+        {clock?.failed && (
+          <p className="text-amber-600 dark:text-amber-400">{m.video_clock_error()}</p>
+        )}
         <div>
           Playout Delay · {playoutStatus(playout)}
           {playout.id && " · " + playoutValue(tuning.video_playout_max_ms)}

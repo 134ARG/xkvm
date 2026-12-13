@@ -15,7 +15,7 @@ import (
 )
 
 func TestFrameProtocol(t *testing.T) {
-	f := Frame{Data: []byte{1, 2, 3}, CaptureUS: 1 << 48, SubmittedUS: 1<<48 + 200, EncodedUS: 1<<48 + 8000, Generation: 12, Codec: H265}
+	f := Frame{Data: []byte{1, 2, 3}, CaptureUS: 1 << 48, SubmittedUS: 1<<48 + 200, EncodedUS: 1<<48 + 8000, Generation: 12, Codec: H265, MaxReencode: -1}
 	var wire bytes.Buffer
 	if err := WriteFrame(&wire, f); err != nil {
 		t.Fatal(err)
@@ -123,11 +123,11 @@ func TestStats(t *testing.T) {
 		s.Observe(Frame{SubmittedUS: 10, EncodedUS: 10 + uint64(i)*1000}, 130010, 130510, 1)
 	}
 	v := s.Snapshot()
-	if v.Frames != 120 || v.Queue != nil || v.Encode.Mean != 60.5 || v.Encode.P95 != 114 || v.Send.Mean != 0.5 || v.IPC.Mean != 69.5 {
+	if v.MaxReencode == nil || *v.MaxReencode != 0 || v.Frames != 120 || v.Queue != nil || v.Encode.Mean != 60.5 || v.Encode.P95 != 114 || v.Send.Mean != 0.5 || v.IPC.Mean != 69.5 {
 		t.Fatalf("wrong window %+v %+v", v, v.Encode)
 	}
-	s.Observe(Frame{CaptureUS: 1, SubmittedUS: 1001, Generation: 2}, 0, 0, 1)
-	if v := s.Snapshot(); v.Frames != 1 || v.Queue.Mean != 1 || v.Encode != nil {
+	s.Observe(Frame{CaptureUS: 1, SubmittedUS: 1001, Generation: 2, MaxReencode: -1}, 0, 0, 1)
+	if v := s.Snapshot(); v.MaxReencode != nil || v.Frames != 1 || v.Queue.Mean != 1 || v.Encode != nil {
 		t.Fatalf("new stream %+v", v)
 	}
 	s.updated = time.Now().Add(-2 * time.Second)

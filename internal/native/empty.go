@@ -13,7 +13,7 @@ func (e *EmptyNativeInterface) VideoSleepModeSupported() bool {
 	return false
 }
 
-func (e *EmptyNativeInterface) VideoSetRateControl(factor float64, cbr bool, gop int32) error {
+func (e *EmptyNativeInterface) VideoSetRateControl(factor float64, cbr bool, gop, maxReencode int32) error {
 	return nil
 }
 

@@ -20,12 +20,15 @@ func TestIdleEncoderChanges(t *testing.T) {
 	}
 	for _, gop := range []int32{30, 60, 120, 300} {
 		for _, cbr := range []bool{true, false} {
-			if err := n.VideoSetRateControl(5000, cbr, gop); err != nil {
+			if err := n.VideoSetRateControl(5000, cbr, gop, 0); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	if n.VideoSetRateControl(7000, true, 0) == nil {
+	if n.VideoSetRateControl(7000, true, 30, 4) == nil || n.VideoSetRateControl(7000, false, 30, -1) == nil {
+		t.Fatal("accepted invalid re-encode limit")
+	}
+	if n.VideoSetRateControl(7000, true, 0, 1) == nil {
 		t.Fatal("accepted invalid GOP")
 	}
 	if got, err := n.VideoGetQualityFactor(); err != nil || got != 5000 {

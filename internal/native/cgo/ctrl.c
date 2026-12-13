@@ -233,8 +233,8 @@ uint8_t xkvm_video_get_streaming_status() {
     return video_get_streaming_status();
 }
 
-int xkvm_video_set_rate_control(float factor, bool cbr, int32_t gop) {
-    return video_set_rate_control(factor, cbr, gop);
+int xkvm_video_set_rate_control(float factor, bool cbr, int32_t gop, int32_t max_reencode) {
+    return video_set_rate_control(factor, cbr, gop, max_reencode);
 }
 
 float xkvm_video_get_quality_factor() {

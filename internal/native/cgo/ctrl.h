@@ -21,6 +21,7 @@ typedef struct {
     uint64_t encoded_us;
     uint32_t generation;
     int32_t codec;
+    int32_t max_reencode;
 } xkvm_frame_timing_t;
 
 void xkvm_video_request_idr(void);
@@ -67,7 +68,7 @@ void xkvm_video_shutdown();
 void xkvm_video_start();
 void xkvm_video_stop();
 uint8_t xkvm_video_get_streaming_status();
-int xkvm_video_set_rate_control(float factor, bool cbr, int32_t gop);
+int xkvm_video_set_rate_control(float factor, bool cbr, int32_t gop, int32_t max_reencode);
 float xkvm_video_get_quality_factor();
 void xkvm_video_set_encoder(int32_t encoder);
 int32_t xkvm_video_get_encoder();

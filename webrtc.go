@@ -550,12 +550,34 @@ func onActiveSessionsChanged() {
 }
 
 func onFirstSessionConnected() {
+	videoSessionMu.Lock()
+	defer videoSessionMu.Unlock()
+	if getActiveSessions() == 0 {
+		return
+	}
 	notifyFailsafeMode(getCurrentSession())
-	_ = nativeInstance.VideoStart()
+	startSessionVideo()
 	stopVideoSleepModeTicker()
 }
 
+// Called with videoSessionMu held, including on native process restart.
+func startSessionVideo() {
+	syncEncoderClock()
+	if err := nativeInstance.VideoStart(); err != nil {
+		nativeLogger.Warn().Err(err).Msg("could not start video")
+		if err := encoderClock.Set(false); err != nil {
+			nativeLogger.Warn().Err(err).Msg("could not restore VENC frequency floor")
+		}
+	}
+}
+
 func onLastSessionDisconnected() {
+	videoSessionMu.Lock()
+	defer videoSessionMu.Unlock()
+	if getActiveSessions() != 0 {
+		return
+	}
+	syncEncoderClock()
 	_ = nativeInstance.VideoStop()
 	startVideoSleepModeTicker()
 }

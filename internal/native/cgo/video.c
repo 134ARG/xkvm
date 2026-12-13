@@ -87,6 +87,8 @@ float bitrate_kbps = 5000.0f; // Store bitrate in kbps (1000-20000)
 int32_t rk_encoder = 0; // 0=H.264, 1=H.265
 static bool use_cbr = false;
 static RK_U32 gop_frames = 30;
+static int32_t reencode_limit;
+static int32_t active_reencode_limit = -1;
 
 static void *venc_read_stream(void *arg);
 
@@ -360,6 +362,24 @@ static void set_venc_channel_rate(RK_U32 fps)
         log_warn("VENC SetChnParam failed: %#x; using RC attributes", ret);
 }
 
+// Only change the retry limit; keep Rockit's QP bounds and other RC defaults.
+static void set_venc_reencode_limit(void)
+{
+    VENC_RC_PARAM_S rc = {0};
+    RK_S32 ret = RK_MPI_VENC_GetRcParam(VENC_CHANNEL, &rc);
+    if (ret != RK_SUCCESS) {
+        log_warn("VENC GetRcParam failed: %#x; retaining SDK defaults", ret);
+        return;
+    }
+    if (rk_encoder == 1)
+        rc.stParamH265.s32MaxReEncodeTimes = reencode_limit;
+    else
+        rc.stParamH264.s32MaxReEncodeTimes = reencode_limit;
+    ret = RK_MPI_VENC_SetRcParam(VENC_CHANNEL, &rc);
+    if (ret != RK_SUCCESS)
+        log_warn("VENC SetRcParam failed: %#x; retaining SDK defaults", ret);
+}
+
 // Cache a startup snapshot for getVideoLogStatus. Never issue SDK calls on
 // the per-frame path or from a diagnostics request racing channel teardown.
 static pthread_mutex_t status_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -401,17 +421,22 @@ static void read_venc_status(RK_U32 requested_fps)
     if (p == RK_SUCCESS)
         snprintf(channel, sizeof(channel), "enabled=%d %d/%d->%d/%d fps", f->bEnable,
                  f->s32SrcFrmRateNum, f->s32SrcFrmRateDen, f->s32DstFrmRateNum, f->s32DstFrmRateDen);
+    active_reencode_limit = -1;
     if (q == RK_SUCCESS) {
         if (rk_encoder == 1) {
             const VENC_PARAM_H265_S *r = &qp.stParamH265;
+            active_reencode_limit = r->s32MaxReEncodeTimes;
             snprintf(quality, sizeof(quality), "QP=%u..%u IQP=%u..%u max_reencode=%d",
                      r->u32MinQp, r->u32MaxQp, r->u32MinIQp, r->u32MaxIQp, r->s32MaxReEncodeTimes);
         } else {
             const VENC_PARAM_H264_S *r = &qp.stParamH264;
+            active_reencode_limit = r->s32MaxReEncodeTimes;
             snprintf(quality, sizeof(quality), "QP=%u..%u IQP=%u..%u max_reencode=%d",
                      r->u32MinQp, r->u32MaxQp, r->u32MinIQp, r->u32MaxIQp, r->s32MaxReEncodeTimes);
         }
     }
+    if (active_reencode_limit != reencode_limit)
+        log_warn("VENC max_reencode requested=%d readback=%d", reencode_limit, active_reencode_limit);
     pthread_mutex_lock(&status_mutex);
     snprintf(encoder_status, sizeof(encoder_status),
              "VENC H.26%d requested=%u fps; RC: %s; channel: %s; %s",
@@ -434,6 +459,7 @@ static int32_t venc_start(RK_U32 fps, RK_U32 width, RK_U32 height, RK_U32 vir_wi
     }
 
     set_venc_channel_rate(fps);
+    set_venc_reencode_limit();
     set_vui_bt709_limited();
 
     VENC_RECV_PIC_PARAM_S stRecvParam;
@@ -593,6 +619,7 @@ static void *venc_read_stream(void *arg)
                 .encoded_us = nowUs,
                 .generation = venc_generation,
                 .codec = venc_codec,
+                .max_reencode = active_reencode_limit,
             };
             video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, &timing);
             s32Ret = RK_MPI_VENC_ReleaseStream(VENC_CHANNEL, &stFrame);
@@ -1175,19 +1202,21 @@ exit:
 }
 
 
-int video_set_rate_control(float factor, bool cbr, int32_t gop)
+int video_set_rate_control(float factor, bool cbr, int32_t gop, int32_t max_reencode)
 {
-    if (!(factor >= 1000 && factor <= 20000) ||
+    if (max_reencode < 0 || max_reencode > 3 || !(factor >= 1000 && factor <= 20000) ||
         (gop != 30 && gop != 60 && gop != 120 && gop != 300)) {
         return -1;
     }
     pthread_mutex_lock(&lifecycle_mutex);
-    if (bitrate_kbps != factor || use_cbr != cbr || gop_frames != (RK_U32)gop) {
+    if (bitrate_kbps != factor || use_cbr != cbr || gop_frames != (RK_U32)gop ||
+        reencode_limit != max_reencode) {
         bool restart = streaming_thread != NULL;
         if (restart) stop_streaming_locked();
         bitrate_kbps = factor;
         use_cbr = cbr;
         gop_frames = (RK_U32)gop;
+        reencode_limit = max_reencode;
         if (restart) start_streaming_locked();
     }
     pthread_mutex_unlock(&lifecycle_mutex);

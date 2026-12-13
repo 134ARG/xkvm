@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useSettingsStore } from "@hooks/stores";
 import VideoTuningControls from "@components/VideoTuningControls";
-import type { VideoControls } from "@/video/tuning";
+import { useDeviceVideoState } from "@hooks/useDeviceVideoState";
 import { Button } from "@components/Button";
 import { TextAreaWithLabel } from "@components/TextArea";
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
@@ -65,9 +65,7 @@ const edids = [
 
 export default function SettingsVideoRoute() {
   const { send } = useJsonRpc();
-  const [controls, setControls] = useState<VideoControls>();
-  const activeCodec = controls?.activeCodec;
-  const [videoCodec, setVideoCodec] = useState<number>(0);
+  const controls = useDeviceVideoState();
   const [customEdidValue, setCustomEdidValue] = useState<string | null>(null);
   const [edid, setEdid] = useState<string | null>(null);
   const [edidLoading, setEdidLoading] = useState(true);
@@ -85,14 +83,6 @@ export default function SettingsVideoRoute() {
   } = useSettingsStore();
 
   useEffect(() => {
-    send("getVideoState", {}, resp => {
-      if ("result" in resp) setControls(resp.result as VideoControls);
-    });
-    send("getVideoCodec", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return;
-      setVideoCodec(Number(resp.result));
-    });
-
     send("getEDID", {}, (resp: JsonRpcResponse) => {
       setEdidLoading(false);
       if ("error" in resp) {
@@ -116,20 +106,6 @@ export default function SettingsVideoRoute() {
       }
     });
   }, [send]);
-
-  const handleVideoCodecChange = (codec: number) => {
-    send("setVideoCodec", { codec }, (resp: JsonRpcResponse) => {
-      if ("error" in resp) {
-        notifications.error(
-          m.video_failed_set_codec({ error: resp.error.data || m.unknown_error() }),
-        );
-        return;
-      }
-
-      // Apply the saved preference by negotiating a new video track.
-      window.location.reload();
-    });
-  };
 
   const handleEDIDChange = (newEdid: string) => {
     setEdidLoading(true);
@@ -182,27 +158,6 @@ export default function SettingsVideoRoute() {
 
         <div className="space-y-4">
           <div className="space-y-4">
-            <SettingsItem title={m.video_codec_title()} description={m.video_codec_description()}>
-              <div className="space-y-1">
-                <SelectMenuBasic
-                  size="SM"
-                  label=""
-                  value={videoCodec.toString()}
-                  onChange={e => handleVideoCodecChange(Number(e.target.value))}
-                  options={[
-                    { value: "-1", label: m.video_codec_auto() },
-                    { value: "0", label: m.video_codec_h264_avc() },
-                    { value: "1", label: m.video_codec_h265_hevc() },
-                  ]}
-                />
-                {activeCodec != null && (
-                  <span className="block text-xs text-slate-500">
-                    {m.video_codec_active({ codec: activeCodec === 1 ? "H.265" : "H.264" })}
-                  </span>
-                )}
-              </div>
-            </SettingsItem>
-
             {controls?.tuning && <VideoTuningControls {...controls} />}
             {/* Video Enhancement Settings */}
             <SettingsItem

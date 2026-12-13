@@ -3,37 +3,14 @@ import { useEffect, useState } from "react";
 import Checkbox from "@components/Checkbox";
 import { useRTCStore, useSettingsStore, useVideoStore } from "@hooks/stores";
 import { watchFrames, type FrameStats, type Timing } from "@/video/timing";
-import { useJsonRpc } from "@hooks/useJsonRpc";
+import { useDeviceVideoState } from "@hooks/useDeviceVideoState";
 import { m } from "@localizations/messages.js";
-import SenderStats, { type SenderState } from "./SenderStats";
+import SenderStats from "./SenderStats";
 import { type ReceiverStats } from "./videoStats";
 
 const ms = (value?: number) => (value == null ? "—" : value.toFixed(1) + " ms");
 
 const timing = (t?: Timing) => (t ? ms(t.mean) + " / " + ms(t.p95) : "—");
-
-function useDeviceTiming() {
-  const [state, setState] = useState<SenderState>();
-  const { send } = useJsonRpc();
-  useEffect(() => {
-    let active = true;
-    let timer: number;
-    const poll = () => {
-      // Only poll while this sidebar is open. Never queue overlapping requests.
-      void send("getVideoState", {}, resp => {
-        if (!active || "error" in resp) return;
-        setState(resp.result as SenderState);
-        timer = window.setTimeout(poll, 1000);
-      });
-    };
-    poll();
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [send]);
-  return state;
-}
 
 function BufferControl() {
   const status = useRTCStore(s => s.bufferStatus);
@@ -102,7 +79,7 @@ function PresentationStats() {
 }
 
 export default function VideoPipelineStats({ receiver }: { receiver?: ReceiverStats }) {
-  const sender = useDeviceTiming();
+  const sender = useDeviceVideoState();
   const rows = [
     [
       m.video_codec_title(),

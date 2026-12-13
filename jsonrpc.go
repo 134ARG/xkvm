@@ -182,15 +182,7 @@ func rpcGetVideoCodec() (int32, error) {
 }
 
 func rpcSetVideoCodec(codec int32) error {
-	if codec < -1 || codec > 1 {
-		return fmt.Errorf("invalid codec value: %d", codec)
-	}
-	// Never change the bitstream under a live track. The UI reconnects
-	// after saving, and negotiation applies the setting to the next session.
-	configLock.Lock()
-	config.VideoCodec = codec
-	configLock.Unlock()
-	return SaveConfig()
+	return rpcSetVideoTuning(map[string]any{"video_codec": codec})
 }
 
 // func rpcGetAutoUpdateState() (bool, error) {

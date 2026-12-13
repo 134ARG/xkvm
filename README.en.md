@@ -64,6 +64,8 @@ Missing keys use built-in defaults. Deprecated rows are kept for old config comp
 | `video_quality_factor` | Video bitrate | 1000–20000 kbps, default 5000. VBR cap (target is half) or CBR target |
 | `video_rate_control` | Rate control | `vbr` (default) or `cbr` |
 | `video_gop` | Periodic keyframe interval | 30 (default), 60, 120 or 300 frames. PLI/FIR can trigger an earlier IDR |
+| `video_performance_mode` | Encoder performance mode | Default `true`. Requests the highest permitted RKVENC frequency during an active session with input signal |
+| `video_max_reencode` | Maximum re-encode attempts | 0 (default, disabled) to 3. Set 1 to restore the original retry limit |
 | `video_pacing_ms` | Intra-frame RTP scheduling window | 0 (default, immediate), 2, 4 or 8 ms |
 | `video_playout_max_ms` | RTP playout delay hint | 0 ms (default), 10, 20, 50 ms or `null` (Auto, no hint). Unnegotiated sessions fall back to Auto. Saved preferences are preserved |
 | `video_codec` | Video encoder | `-1` = Auto (client SDP order), `0` = H.264, `1` = H.265 |
@@ -106,7 +108,11 @@ Screenshots below are from the Tauri native desktop UI (macOS):
 
 Video settings: 1M-20M bitrate control and Auto, H.264 or H.265. If the client does not offer the selected codec, XKVM uses the other available codec.
 
-Apply rate control, bitrate, GOP and transport changes together in Video settings. Only the first three restart the encoder. Pacing spreads frames larger than four packets into batches. The RTP Playout Delay hint is only sent if negotiated on video, and receivers can ignore it. Switching between Auto and an explicit range reconnects to avoid WebKit presentation stalls when entering low-latency mode and to clear cached limits when leaving it. It is independent of the client-side low-latency buffer switch.
+Apply codec, rate control, bitrate, GOP, performance mode, re-encode limit and RTP settings together. Codec changes reconnect the viewer. Rate control, bitrate, GOP or retry limit changes restart the encoder; switching performance mode alone does not.
+
+On Radxa ZERO 3, performance mode raises only the minimum frequency of `fdf40000.rkvenc`. The governor and maximum are unchanged. Disabling the mode, losing the signal, closing the last session or stopping the service restores the original floor. Without a supported devfreq interface the video still works. Settings and Connection Stats show the measured frequency and the SDK retry limit, not the number of retries performed. Disabling retries can reduce latency spikes at the cost of larger individual frames.
+
+Pacing spreads frames larger than four packets into batches. The RTP Playout Delay hint is only sent if negotiated on video, and receivers can ignore it. Switching between Auto and an explicit range reconnects to avoid WebKit presentation stalls when entering low-latency mode and to clear cached limits when leaving it. It is independent of the client-side low-latency buffer switch.
 
 Connection Stats in both the WebUI and Tauri shows device means and P95 over up to 120 recent frames (capture timestamp to encoder submission, encoding, IPC and RTP send) and receiver interval averages for buffering and decoding. Missing values appear as —. Assembly, buffering, decoding and first-packet-to-decode measurements overlap and must not be summed.
 

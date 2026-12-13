@@ -92,6 +92,7 @@ func xkvm_go_video_handler(frame *C.cuint8_t, len C.ssize_t, t *C.cframe_timing_
 		EncodedUS:   uint64(t.encoded_us),
 		Generation:  uint32(t.generation),
 		Codec:       int32(t.codec),
+		MaxReencode: int32(t.max_reencode),
 	}
 }
 
@@ -281,12 +282,12 @@ func videoGetStreamQualityFactor() (float64, error) {
 	return float64(factor), nil
 }
 
-func videoSetRateControl(factor float64, cbr bool, gop int32) error {
+func videoSetRateControl(factor float64, cbr bool, gop, maxReencode int32) error {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()
 
-	if C.xkvm_video_set_rate_control(C.float(factor), C.bool(cbr), C.int32_t(gop)) != 0 {
-		return fmt.Errorf("invalid bitrate/GOP: %v/%d", factor, gop)
+	if C.xkvm_video_set_rate_control(C.float(factor), C.bool(cbr), C.int32_t(gop), C.int32_t(maxReencode)) != 0 {
+		return fmt.Errorf("invalid bitrate/GOP/re-encode limit: %v/%d/%d", factor, gop, maxReencode)
 	}
 	return nil
 }

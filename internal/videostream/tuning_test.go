@@ -16,10 +16,15 @@ func TestTuning(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"video_quality_factor":6000}`), &c); err != nil {
 		t.Fatal(err)
 	}
+	if !c.PerformanceMode || c.MaxReencode != 0 || c.VideoCodec != Auto {
+		t.Fatalf("bad hardware defaults: %+v", c)
+	}
 	if c.Validate() != nil || c.GOP != 30 || c.RateControl != "vbr" || c.PacingMS != 0 || c.PlayoutMaxMS == nil || *c.PlayoutMaxMS != 0 || c.VideoQualityFactor != 6000 {
 		t.Fatal(c)
 	}
 	for _, bad := range []func(*Tuning){
+		func(v *Tuning) { v.VideoCodec = 2 },
+		func(v *Tuning) { v.MaxReencode = -1 }, func(v *Tuning) { v.MaxReencode = 4 },
 		func(v *Tuning) { v.GOP = 0 }, func(v *Tuning) { v.GOP = 31 }, func(v *Tuning) { v.RateControl = "auto" },
 		func(v *Tuning) { v.VideoQualityFactor = math.NaN() }, func(v *Tuning) { v.VideoQualityFactor = 20001 },
 		func(v *Tuning) { v.PacingMS = 99 }, func(v *Tuning) { ms := 25; v.PlayoutMaxMS = &ms },

@@ -18,6 +18,7 @@ type Stats struct {
 	updated     time.Time
 	peak        float64
 	lastIDR     int
+	maxReencode int32
 }
 
 type sample struct {
@@ -96,6 +97,7 @@ func (s *Stats) Observe(f Frame, readUS, sentUS uint64, packets int) {
 	if v.kind == idr {
 		s.lastIDR = v.size
 	}
+	s.maxReencode = f.MaxReencode
 	s.samples[s.next] = v
 	s.next = (s.next + 1) % len(s.samples)
 	s.count = min(s.count+1, len(s.samples))
@@ -111,6 +113,7 @@ type Distribution struct {
 }
 
 type Snapshot struct {
+	MaxReencode    *int32        `json:"maxReencode,omitempty"`
 	Frames         int           `json:"frames"`
 	Queue          *Distribution `json:"queue,omitempty"`
 	Encode         *Distribution `json:"encode,omitempty"`
@@ -156,6 +159,9 @@ func (s *Stats) Snapshot() *Snapshot {
 	n := copy(window, s.samples[(s.next+len(s.samples)-s.count)%len(s.samples):])
 	copy(window[n:], s.samples[:s.count-n])
 	result := Snapshot{Frames: s.count, PeakBytes: s.peak, LastIDRBytes: s.lastIDR}
+	if limit := s.maxReencode; limit >= 0 {
+		result.MaxReencode = &limit
+	}
 	s.mu.Unlock()
 
 	var encodedBytes int64
