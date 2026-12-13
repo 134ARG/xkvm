@@ -33,7 +33,6 @@ func TestMarshalEnv(t *testing.T) {
 				"XKVM_NATIVE_DISABLE=false",
 				"XKVM_NATIVE_SYSTEM_VERSION=1.1.0",
 				"XKVM_NATIVE_APP_VERSION=1111.0.0",
-				"XKVM_NATIVE_DISPLAY_ROTATION=1",
 				"XKVM_NATIVE_DEFAULT_QUALITY_FACTOR=1",
 			},
 			wantErr: false,

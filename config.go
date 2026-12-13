@@ -282,7 +282,7 @@ func LoadConfig() {
 		loadedConfig.KeyboardLayout = "en-US"
 	}
 
-	if err := loadedConfig.Tuning.Validate(); err != nil {
+	if err := loadedConfig.Validate(); err != nil {
 		logger.Warn().Err(err).Msg("invalid video settings; using defaults")
 		loadedConfig.Tuning = videostream.DefaultTuning()
 	}

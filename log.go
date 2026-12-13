@@ -13,7 +13,6 @@ var (
 	logger          = logging.GetSubsystemLogger("xkvm")
 	failsafeLogger  = logging.GetSubsystemLogger("failsafe")
 	networkLogger   = logging.GetSubsystemLogger("network")
-	cloudLogger     = logging.GetSubsystemLogger("cloud")
 	websocketLogger = logging.GetSubsystemLogger("websocket")
 	webrtcLogger    = logging.GetSubsystemLogger("webrtc")
 	nativeLogger    = logging.GetSubsystemLogger("native")
