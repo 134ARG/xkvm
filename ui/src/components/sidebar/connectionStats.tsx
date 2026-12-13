@@ -1,6 +1,6 @@
 import { useInterval } from "usehooks-ts";
 import { LuCopy } from "react-icons/lu";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { m } from "@localizations/messages.js";
 import { useRTCStore, useUiStore } from "@hooks/stores";
@@ -12,6 +12,9 @@ import { GridCard } from "@components/Card";
 import { Button } from "@components/Button";
 import { useCopyToClipboard } from "@components/useCopyToClipBoard";
 import notifications from "@/notifications";
+
+import VideoPipelineStats from "./VideoPipelineStats";
+import { receiverStats, type ReceiverStats } from "./videoStats";
 
 export default function ConnectionStatsSidebar() {
   const { sidebarView, setSidebarView } = useUiStore();
@@ -29,6 +32,10 @@ export default function ConnectionStatsSidebar() {
 
   const [remoteIPAddress, setRemoteIPAddress] = useState<string | null>(null);
 
+  const [receiver, setReceiver] = useState<ReceiverStats>();
+  const previous = useRef<RTCInboundRtpStreamStats | undefined>(undefined);
+  const collecting = useRef(false);
+
   useInterval(function collectWebRTCStats() {
     (async () => {
       if (!mediaStream) return;
@@ -36,33 +43,55 @@ export default function ConnectionStatsSidebar() {
       const videoTrack = mediaStream.getVideoTracks()[0];
       if (!videoTrack) return;
 
-      const stats = await peerConnection?.getStats();
-      let successfulLocalCandidateId: string | null = null;
-      let successfulRemoteCandidateId: string | null = null;
+      if (!peerConnection || collecting.current) return;
+      collecting.current = true;
+      try {
+        const stats = await peerConnection.getStats();
+        if (peerConnection !== useRTCStore.getState().peerConnection) return;
 
-      stats?.forEach(report => {
-        if (report.type === "inbound-rtp" && report.kind === "video") {
-          appendInboundVideoRtpStats(report);
-        } else if (report.type === "candidate-pair" && report.nominated) {
-          if (report.state === "succeeded") {
-            successfulLocalCandidateId = report.localCandidateId;
-            successfulRemoteCandidateId = report.remoteCandidateId;
-          }
-          appendCandidatePairStats(report);
-        } else if (report.type === "local-candidate") {
-          // We only want to append the local candidate stats that were used in nominated candidate pair
-          if (successfulLocalCandidateId === report.id) {
-            appendLocalCandidateStats(report);
-          }
-        } else if (report.type === "remote-candidate") {
-          if (successfulRemoteCandidateId === report.id) {
-            appendRemoteCandidateStats(report);
-            setRemoteIPAddress(report.address);
-          }
-        } else if (report.type === "data-channel" && report.label === "disk") {
-          appendDiskDataChannelStats(report);
+        // Reports need not be in dependency order. Follow the selected pair
+        // rather than accidentally mixing several nominated pairs.
+        const reports = Array.from(stats.values());
+        const selectedId = reports.find(
+          r => r.type === "transport" && r.selectedCandidatePairId,
+        )?.selectedCandidatePairId;
+        const pair = selectedId
+          ? stats.get(selectedId)
+          : reports.find(
+              r => r.type === "candidate-pair" && r.nominated && r.state === "succeeded",
+            );
+        if (pair) {
+          appendCandidatePairStats(pair);
+          const local = stats.get(pair.localCandidateId);
+          const remote = stats.get(pair.remoteCandidateId);
+          if (local) appendLocalCandidateStats(local);
+          if (remote) appendRemoteCandidateStats(remote);
+          setRemoteIPAddress(remote?.address ?? null);
         }
-      });
+        const inbound = reports.find(
+          r =>
+            r.type === "inbound-rtp" &&
+            (r.kind ?? r.mediaType) === "video" &&
+            (!r.trackIdentifier || r.trackIdentifier === videoTrack.id),
+        );
+        if (inbound) {
+          appendInboundVideoRtpStats(inbound);
+          setReceiver(
+            receiverStats(previous.current, inbound, stats.get(inbound.codecId)?.mimeType),
+          );
+        } else {
+          setReceiver(undefined);
+        }
+        previous.current = inbound;
+        for (const report of reports) {
+          if (report.type === "data-channel" && report.label === "disk")
+            appendDiskDataChannelStats(report);
+        }
+      } catch (error) {
+        console.debug("WebRTC stats unavailable", error);
+      } finally {
+        collecting.current = false;
+      }
     })();
   }, 500);
 
@@ -111,6 +140,7 @@ export default function ConnectionStatsSidebar() {
         <div className="space-y-4">
           {sidebarView === "connection-stats" && (
             <div className="space-y-8">
+              {receiver && <VideoPipelineStats receiver={receiver} />}
               {/* Connection Group */}
               <div className="space-y-3">
                 <SettingsSectionHeader
