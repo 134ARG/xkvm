@@ -901,7 +901,9 @@ void *run_video_stream(void *arg)
             
             stFrame.stVFrame.u32TimeRef = num; // frame number
             if (atomic_exchange(&idr_requested, false)) {
-                RK_S32 rc = RK_MPI_VENC_RequestIDR(VENC_CHANNEL, RK_TRUE);
+                // The bundled RK3566 Rockit rejects bInstant=RK_TRUE
+                // (0xa0048008). Its venc_force_idr example uses RK_FALSE.
+                RK_S32 rc = RK_MPI_VENC_RequestIDR(VENC_CHANNEL, RK_FALSE);
                 if (rc != RK_SUCCESS) log_warn("RequestIDR failed: %x", rc);
             }
             stFrame.stVFrame.u64PTS = get_us();
