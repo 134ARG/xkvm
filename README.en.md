@@ -102,7 +102,11 @@ Screenshots below are from the Tauri native desktop UI (macOS):
 
 Video settings: 2M-20M bitrate control and Auto, H.264 or H.265. If the client does not offer the selected codec, XKVM uses the other available codec.
 
-Connection Stats in both the WebUI and Tauri shows device means and P95 over up to 120 recent frames (capture timestamp to encoder submission, encoding, IPC and RTP send) and receiver interval averages for buffering and decoding. Missing values appear as —. These figures exclude parts of the network and display path and cannot be summed into an end-to-end measurement.
+Connection Stats in both the WebUI and Tauri shows device means and P95 over up to 120 recent frames (capture timestamp to encoder submission, encoding, IPC and RTP send) and receiver interval averages for buffering and decoding. Missing values appear as —. Assembly, buffering, decoding and first-packet-to-decode measurements overlap and must not be summed.
+
+- The low-latency switch is client-local and off by default. It requests a 0 ms target, not a guaranteed delay. Turn it off to restore the WebView default. Compare actual buffering, freezes and dropped frames within one session.
+- Video element statistics sample submitted frames and callback metadata once per second. Expected display time excludes the CAS canvas and physical display. With sharpening enabled, CAS draw rate, CPU submission time and optional asynchronous GPU samples are shown separately. Sampling stops when the panel closes.
+- The Linux desktop client needs a WebRTC-capable WebKitGTK build. If `RTCPeerConnection` is missing, open the WebUI in a WebRTC-capable browser instead.
 
 <img src="images/video-demo.png" />
 

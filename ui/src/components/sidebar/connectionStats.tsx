@@ -1,6 +1,6 @@
 import { useInterval } from "usehooks-ts";
 import { LuCopy } from "react-icons/lu";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { m } from "@localizations/messages.js";
 import { useRTCStore, useUiStore } from "@hooks/stores";
@@ -35,6 +35,12 @@ export default function ConnectionStatsSidebar() {
   const previous = useRef<RTCInboundRtpStreamStats | undefined>(undefined);
   const collecting = useRef(false);
 
+  useEffect(() => {
+    previous.current = undefined;
+    setReceiver(undefined);
+    setRemoteIPAddress(null);
+  }, [peerConnection, mediaStream]);
+
   useInterval(function collectWebRTCStats() {
     (async () => {
       if (!mediaStream) return;
@@ -46,7 +52,8 @@ export default function ConnectionStatsSidebar() {
       collecting.current = true;
       try {
         const stats = await peerConnection.getStats();
-        if (peerConnection !== useRTCStore.getState().peerConnection) return;
+        const active = useRTCStore.getState();
+        if (peerConnection !== active.peerConnection || mediaStream !== active.mediaStream) return;
 
         // Reports need not be in dependency order. Follow the selected pair
         // rather than accidentally mixing several nominated pairs.

@@ -103,6 +103,13 @@ export function ConnectionFailedOverlay({
   show,
   setupPeerConnection,
 }: ConnectionErrorOverlayProps) {
+  if (typeof RTCPeerConnection === "undefined") {
+    return show ? (
+      <OverlayContent>
+        <p className="max-w-sm text-sm">{m.pipeline_no_rtc()}</p>
+      </OverlayContent>
+    ) : null;
+  }
   return (
     <AnimatePresence>
       {show && (

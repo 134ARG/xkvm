@@ -5,7 +5,10 @@ export function receiverStats(
   current: RTCInboundRtpStreamStats,
   codec?: string,
 ) {
-  const sameStream = previous?.id === current.id && previous?.ssrc === current.ssrc;
+  const sameStream =
+    previous?.id === current.id &&
+    previous?.ssrc === current.ssrc &&
+    previous?.codecId === current.codecId;
   const delta = (key: keyof RTCInboundRtpStreamStats) => {
     const a = previous?.[key];
     const b = current[key];
@@ -25,6 +28,9 @@ export function receiverStats(
     decoder: current.decoderImplementation,
     width: current.frameWidth,
     height: current.frameHeight,
+    jitter: current.jitter == null ? undefined : current.jitter * 1000,
+    assembly: averageMs("totalAssemblyTime", "framesAssembledFromMultiplePackets"),
+    processing: averageMs("totalProcessingDelay", "framesDecoded"),
     buffer: averageMs("jitterBufferDelay", "jitterBufferEmittedCount"),
     target: averageMs("jitterBufferTargetDelay", "jitterBufferEmittedCount"),
     minimum: averageMs("jitterBufferMinimumDelay", "jitterBufferEmittedCount"),

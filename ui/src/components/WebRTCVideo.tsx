@@ -588,7 +588,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
     (mediaStream: MediaStream) => {
       if (!videoElm.current) return;
       const videoElmRefValue = videoElm.current;
-      videoElmRefValue.srcObject = mediaStream;
+      if (videoElmRefValue.srcObject !== mediaStream) videoElmRefValue.srcObject = mediaStream;
       updateVideoSizeStore(videoElmRefValue);
     },
     [updateVideoSizeStore],

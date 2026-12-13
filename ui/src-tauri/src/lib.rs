@@ -17,6 +17,20 @@ pub fn run() {
       config::update_last_connected,
     ])
     .setup(|app| {
+      // GTK can leave WebRTC disabled even with media streams and WebGL enabled.
+      #[cfg(target_os = "linux")]
+      {
+        use tauri::Manager;
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(window) = app.get_webview_window("main") {
+          window.with_webview(|view| {
+            if let Some(settings) = view.inner().settings() {
+              settings.set_enable_webrtc(true);
+            }
+          })?;
+        }
+      }
+
       if cfg!(debug_assertions) {
         app.handle().plugin(
           tauri_plugin_log::Builder::default()

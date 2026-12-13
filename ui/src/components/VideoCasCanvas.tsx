@@ -1,5 +1,8 @@
 import { useEffect, useRef } from "react";
 
+import { scheduleCas, gpuTimer } from "@/video/cas";
+import { frameWindows } from "@/video/timing";
+
 const vertexShaderSource = `
 attribute vec2 aPosition;
 varying vec2 vUv;
@@ -203,7 +206,6 @@ export default function VideoCasCanvas({
     }
 
     gl.useProgram(program);
-    onReady?.();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(
       gl.ARRAY_BUFFER,
@@ -232,11 +234,24 @@ export default function VideoCasCanvas({
 
     gl.uniform1i(textureUniform, 0);
 
-    let animationFrame = 0;
+    canvas.hidden = true;
+    let ready = false;
+    let timer: ReturnType<typeof gpuTimer> | null;
     const render = () => {
-      animationFrame = requestAnimationFrame(render);
-
-      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+      if (
+        video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+        !video.videoWidth ||
+        !video.videoHeight
+      )
+        return;
+      const samples = frameWindows.get(video);
+      if (samples && timer === undefined) timer = gpuTimer(gl) ?? null;
+      if (!samples && timer) {
+        timer.dispose();
+        timer = undefined;
+      }
+      const gpuMs = timer?.begin();
+      const started = samples ? performance.now() : 0;
 
       const dpr = window.devicePixelRatio || 1;
       const canvasWidth = Math.max(1, Math.round(width * dpr));
@@ -257,12 +272,28 @@ export default function VideoCasCanvas({
       gl.uniform1f(brightnessUniform, current.brightness);
       gl.uniform1f(contrastUniform, current.contrast);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
+      timer?.end();
+      samples?.draw(performance.now() - started, gpuMs);
+      if (!ready) {
+        ready = true;
+        canvas.hidden = false;
+        onReady?.();
+      }
     };
 
-    render();
-
+    // Keep the direct video visible until the first successful draw.
+    const cancel = scheduleCas(video, render);
+    const lost = () => {
+      cancel();
+      canvas.hidden = true;
+      onUnavailable?.();
+    };
+    canvas.addEventListener("webglcontextlost", lost);
     return () => {
-      cancelAnimationFrame(animationFrame);
+      canvas.removeEventListener("webglcontextlost", lost);
+      cancel();
+      timer?.dispose();
+      if (ready) onUnavailable?.();
       gl.deleteTexture(texture);
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);

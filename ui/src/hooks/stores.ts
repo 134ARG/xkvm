@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import type { BufferStatus } from "@/video/buffer";
 import { MAX_STEPS_PER_MACRO, MAX_TOTAL_MACROS, MAX_KEYS_PER_STEP } from "@/constants/macros";
 
 // Define the JsonRpc types for better type checking
@@ -123,6 +124,7 @@ export interface RTCState {
   peerConnectionState: RTCPeerConnectionState | null;
   setPeerConnectionState: (state: RTCPeerConnectionState) => void;
 
+  bufferStatus: BufferStatus;
   transceiver: RTCRtpTransceiver | null;
   setTransceiver: (transceiver: RTCRtpTransceiver) => void;
 
@@ -182,6 +184,7 @@ export const useRTCStore = create<RTCState>(set => ({
   setRpcHidUnreliableNonOrderedChannel: channel =>
     set({ rpcHidUnreliableNonOrderedChannel: channel }),
 
+  bufferStatus: "unsupported",
   transceiver: null,
   setTransceiver: transceiver => set({ transceiver }),
 
@@ -345,6 +348,9 @@ export interface SettingsState {
   videoContrast: number;
   setVideoContrast: (value: number) => void;
 
+  videoLowLatency: boolean;
+  setVideoLowLatency: (enabled: boolean) => void;
+
   videoSharpness: number;
   setVideoSharpness: (value: number) => void;
 }
@@ -379,6 +385,9 @@ export const useSettingsStore = create(
 
       videoContrast: 1.0,
       setVideoContrast: (value: number) => set({ videoContrast: value }),
+
+      videoLowLatency: false,
+      setVideoLowLatency: videoLowLatency => set({ videoLowLatency }),
 
       videoSharpness: 0,
       setVideoSharpness: (value: number) => set({ videoSharpness: value }),

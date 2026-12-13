@@ -15,6 +15,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import useWebSocket from "react-use-websocket";
 
 import { cx } from "@/cva.config";
+import { applyBufferTarget } from "@/video/buffer";
 import { CLOUD_API, getDeviceAPI } from "@/ui.config";
 import api from "@/api";
 import { checkAuth, isInCloud, isOnDevice, isNative } from "@/main";
@@ -27,6 +28,7 @@ import {
   useNetworkStateStore,
   User,
   useRTCStore,
+  useSettingsStore,
   useUiStore,
   useVideoStore,
   VideoState,
@@ -131,12 +133,20 @@ export default function KvmIdRoute() {
     isTurnServerInUse,
     setTurnServerInUse,
     rpcDataChannel,
+    transceiver,
     setTransceiver,
     setRpcHidChannel,
     setRpcHidUnreliableNonOrderedChannel,
     setRpcHidUnreliableChannel,
     setRpcHidProtocolVersion,
   } = useRTCStore();
+
+  const lowLatency = useSettingsStore(state => state.videoLowLatency);
+  useEffect(() => {
+    if (!transceiver || peerConnectionState !== "connected") return;
+    const bufferStatus = applyBufferTarget(transceiver.receiver, lowLatency);
+    useRTCStore.setState({ bufferStatus });
+  }, [transceiver, peerConnectionState, lowLatency]);
 
   const location = useLocation();
   const isLegacySignalingEnabled = useRef(false);

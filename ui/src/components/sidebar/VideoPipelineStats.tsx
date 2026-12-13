@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 
+import Checkbox from "@components/Checkbox";
+import { useRTCStore, useSettingsStore, useVideoStore } from "@hooks/stores";
+import { watchFrames, type FrameStats, type Timing } from "@/video/timing";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 import { type ReceiverStats } from "./videoStats";
 
 const ms = (value?: number) => (value == null ? "—" : value.toFixed(1) + " ms");
 
-interface Timing {
-  mean: number;
-  p95: number;
-}
 interface Pipeline {
   frames: number;
   queue?: Timing;
@@ -42,6 +41,72 @@ function useDeviceTiming() {
   return pipeline;
 }
 
+function BufferControl() {
+  const status = useRTCStore(s => s.bufferStatus);
+  const setLowLatency = useSettingsStore(s => s.setVideoLowLatency);
+  const lowLatency = useSettingsStore(s => s.videoLowLatency);
+  const message = {
+    auto: m.video_codec_auto(),
+    requested: m.pipeline_requested(),
+    unsupported: m.environment_metrics_unsupported(),
+    rejected: m.pipeline_rejected(),
+  }[status];
+  return (
+    <label className="flex items-center justify-between gap-2 text-sm">
+      <span className="flex items-center gap-2">
+        <Checkbox
+          size="SM"
+          checked={lowLatency && status !== "unsupported"}
+          disabled={status === "unsupported"}
+          onChange={e => setLowLatency(e.currentTarget.checked)}
+        />
+        {m.pipeline_low()}
+      </span>
+      <span className="text-right text-xs text-slate-500 dark:text-slate-400">{message}</span>
+    </label>
+  );
+}
+
+function PresentationStats() {
+  const video = useVideoStore(s => s.videoElement);
+  const stream = useRTCStore(s => s.mediaStream);
+  const sharpness = useSettingsStore(s => s.videoSharpness);
+  const lowLatency = useSettingsStore(s => s.videoLowLatency);
+  const [frames, setFrames] = useState<FrameStats>();
+  useEffect(() => {
+    if (!video || !stream) return;
+    return watchFrames(video, setFrames);
+  }, [video, stream, sharpness, lowLatency]);
+  if (!video || !stream || !frames) return null;
+  const rows = [
+    [m.pipeline_present_fps(), (frames.fps?.toFixed(1) ?? "—") + " / " + frames.rafHz.toFixed(1)],
+    [m.pipeline_arrival(), timing(frames.arrival)],
+    [m.pipeline_recv_submit(), timing(frames.receiveToSubmit)],
+    [m.pipeline_submit_display(), timing(frames.submitToDisplay)],
+    [m.pipeline_recv_display(), timing(frames.receiveToDisplay)],
+    [m.pipeline_frame_decode(), timing(frames.processing)],
+  ] as const;
+  return (
+    <>
+      <h4 className="pt-2 text-xs font-semibold">{m.pipeline_present()}</h4>
+      <TimingRows rows={rows} />
+      {sharpness > 0 && (
+        <TimingRows
+          rows={[
+            [
+              "CAS · " + sharpness.toFixed(2),
+              frames.casFps != null ? frames.casFps.toFixed(1) + " fps" : "—",
+            ],
+            [m.pipeline_cas_cpu(), timing(frames.casCpu)],
+            ["CAS GPU", timing(frames.casGpu)],
+          ]}
+        />
+      )}
+      <p className="text-xs text-slate-500 dark:text-slate-400">{m.pipeline_estimate_note()}</p>
+    </>
+  );
+}
+
 export default function VideoPipelineStats({ receiver }: { receiver?: ReceiverStats }) {
   const pipeline = useDeviceTiming();
   const rows = [
@@ -49,21 +114,24 @@ export default function VideoPipelineStats({ receiver }: { receiver?: ReceiverSt
       m.video_codec_title(),
       [
         receiver?.codec,
-        receiver?.width && receiver?.height ? `${receiver?.width}×${receiver?.height}` : null,
+        receiver?.width && receiver.height ? `${receiver.width}×${receiver.height}` : null,
       ]
         .filter(Boolean)
         .join(" ") || "—",
     ],
     [m.pipeline_decoder(), receiver?.decoder || "—"],
+    ["RTP Jitter", ms(receiver?.jitter)],
+    [m.pipeline_assembly(), ms(receiver?.assembly)],
     [m.pipeline_buffer(), ms(receiver?.buffer)],
     [m.pipeline_target_min(), [ms(receiver?.target), ms(receiver?.minimum)].join(" / ")],
     [m.pipeline_decode(), ms(receiver?.decode)],
+    [m.pipeline_processing(), ms(receiver?.processing)],
     [m.pipeline_drops(), receiver?.drops ?? "—"],
     [
       m.pipeline_freezes(),
       [
         receiver?.freezes ?? "—",
-        receiver?.freezeSeconds == null ? "—" : receiver?.freezeSeconds.toFixed(2) + " s",
+        receiver?.freezeSeconds == null ? "—" : receiver.freezeSeconds.toFixed(2) + " s",
       ].join(" / "),
     ],
     [
@@ -81,7 +149,9 @@ export default function VideoPipelineStats({ receiver }: { receiver?: ReceiverSt
   return (
     <section className="space-y-2">
       <h3 className="text-sm font-semibold">{m.pipeline_title()}</h3>
+      <BufferControl />
       <TimingRows rows={rows} />
+      <PresentationStats />
       {pipeline && (
         <>
           <h4 className="pt-2 text-xs font-semibold">
