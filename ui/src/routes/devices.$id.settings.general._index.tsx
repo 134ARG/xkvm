@@ -8,10 +8,12 @@ import { Button, LinkButton } from "@components/Button";
 import Pill, { PillTheme } from "@components/Pill";
 import LoadingSpinner from "@components/LoadingSpinner";
 import { useRTCStore } from "@/hooks/stores";
-import { useJsonRpc } from "@/hooks/useJsonRpc";
+import { useJsonRpc, type JsonRpcRequest } from "@/hooks/useJsonRpc";
 import { isNative } from "@/main";
 import {
   BackendUpdateInfo,
+  BackendUpdateStatus,
+  getBackendUpdateStatus,
   cancelBackendUpdate,
   checkBackendUpdate,
   tryUpdateBackend,
@@ -36,10 +38,33 @@ function rpcErrorMessage(error: unknown): string {
   return e?.message || m.unknown_error();
 }
 
-// Inactivity watchdog: reset on every progress/installing event, so a slow but
-// moving download never trips it. Fires only when events stop arriving and the
-// connection hasn't cycled — i.e. something is genuinely stuck.
-const UPDATE_WATCHDOG_MS = 90000;
+function updateMessage(status: BackendUpdateStatus) {
+  switch (status.phase) {
+    case "checking":
+      return m.general_update_checking_title();
+    case "verifying":
+      return m.general_backend_verifying();
+    case "installing":
+      return m.general_backend_updating();
+    default:
+      return status.attempt > 1
+        ? m.general_backend_retry({ attempt: status.attempt })
+        : m.general_update_status_downloading({ update_type: m.general_backend_name() });
+  }
+}
+
+function updateFailure(phase: BackendUpdateStatus["phase"], error: string) {
+  switch (phase) {
+    case "checking":
+      return m.updates_failed_check({ error });
+    case "verifying":
+      return m.general_backend_verify_failed({ error });
+    case "installing":
+      return m.general_backend_install_failed({ error });
+    default:
+      return m.general_backend_download_failed({ error });
+  }
+}
 
 export default function SettingsGeneralRoute() {
   const [currentLocale, setCurrentLocale] = useState(getLocale());
@@ -112,67 +137,84 @@ export default function SettingsGeneralRoute() {
 function UpdateSection() {
   const [info, setInfo] = useState<BackendUpdateInfo | null>(null);
   const [checking, setChecking] = useState(true);
-  const [updating, setUpdating] = useState(false);
-  const [installing, setInstalling] = useState(false);
-  const [progress, setProgress] = useState<{ downloaded: number; total: number } | null>(null);
+  const [update, setUpdate] = useState<BackendUpdateStatus | null>(null);
   const [connectorVersion, setConnectorVersion] = useState<string | null>(null);
-
+  const updating = !!update;
+  const installing = update?.phase === "installing";
   const peerConnectionState = useRTCStore(s => s.peerConnectionState);
+  const channel = useRTCStore(s => s.rpcDataChannel);
   const sawDisconnectRef = useRef(false);
-  const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const resetUpdate = useCallback(() => {
-    if (watchdogRef.current) clearTimeout(watchdogRef.current);
-    watchdogRef.current = null;
-    sawDisconnectRef.current = false;
-    setUpdating(false);
-    setInstalling(false);
-    setProgress(null);
+  // A progress event can arrive while a snapshot is in flight. Never replace
+  // a newer event with an older snapshot from the device or previous channel.
+  const revision = useRef(0);
+  const applyUpdate = useCallback((next: BackendUpdateStatus | null) => {
+    revision.current++;
+    if (next?.phase !== "installing") sawDisconnectRef.current = false;
+    setUpdate(next);
   }, []);
 
-  // Feed the inactivity watchdog; an update with no events and no reconnect for
-  // this long is treated as stuck.
-  const feedWatchdog = useCallback(() => {
-    if (watchdogRef.current) clearTimeout(watchdogRef.current);
-    watchdogRef.current = setTimeout(() => {
-      notifications.error(m.general_backend_update_timeout());
-      resetUpdate();
-    }, UPDATE_WATCHDOG_MS);
-  }, [resetUpdate]);
-
-  useEffect(() => () => clearTimeout(watchdogRef.current ?? undefined), []);
-
-  // Backend update lifecycle events: progress while downloading, then either a
-  // restart (installing) or a failure.
   useJsonRpc(
     useCallback(
-      payload => {
+      (payload: JsonRpcRequest) => {
+        const status = payload.params as BackendUpdateStatus & { error?: string };
         switch (payload.method) {
           case "backendUpdateProgress":
-            setProgress(payload.params as { downloaded: number; total: number });
-            feedWatchdog();
+            applyUpdate({ ...status, phase: status.phase || "downloading" });
             break;
           case "backendUpdateInstalling":
-            setInstalling(true);
-            setProgress(null);
-            feedWatchdog();
+            applyUpdate({ phase: "installing", downloaded: 0, total: 0, attempt: 0 });
             break;
           case "backendUpdateFailed":
-            notifications.error(
-              m.updates_failed_check({
-                error: (payload.params as { error?: string })?.error || m.unknown_error(),
-              }),
-            );
-            resetUpdate();
+            notifications.error(updateFailure(status.phase, status.error || m.unknown_error()));
+            applyUpdate(null);
             break;
           case "backendUpdateCanceled":
-            resetUpdate();
+            applyUpdate(null);
             break;
         }
       },
-      [feedWatchdog, resetUpdate],
+      [applyUpdate],
     ),
   );
+
+  useEffect(() => {
+    if (channel?.readyState !== "open") return;
+    const before = revision.current;
+    let disposed = false;
+    getBackendUpdateStatus()
+      .then(status => {
+        if (!disposed && revision.current === before) applyUpdate(status.phase ? status : null);
+      })
+      .catch(() => {
+        // The progress stream remains usable if the status request fails.
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [channel, applyUpdate]);
+
+  useEffect(() => {
+    if (!update) return;
+    const before = revision.current;
+    const timeout = setTimeout(
+      async () => {
+        if (revision.current !== before) return;
+        const status =
+          channel?.readyState === "open" ? await getBackendUpdateStatus().catch(() => null) : null;
+        if (revision.current !== before) return;
+        if (!status?.phase || installing) {
+          notifications.error(
+            installing ? m.general_backend_update_timeout() : m.general_backend_no_progress(),
+          );
+        }
+        // A missing event isn't permission to start a second install.
+        applyUpdate(status?.phase ? status : null);
+      },
+      installing ? 180000 : 90000,
+    );
+    return () => clearTimeout(timeout);
+  }, [update, installing, channel, applyUpdate]);
 
   const check = useCallback(async () => {
     setChecking(true);
@@ -212,24 +254,25 @@ function UpdateSection() {
   }, [installing, peerConnectionState]);
 
   const onUpdateNow = useCallback(async () => {
-    setUpdating(true);
-    feedWatchdog();
+    applyUpdate({ phase: "checking", downloaded: 0, total: 0, attempt: 0 });
+    const before = revision.current;
     try {
       await tryUpdateBackend();
     } catch (error) {
-      notifications.error(m.updates_failed_check({ error: rpcErrorMessage(error) }));
-      resetUpdate();
+      if (revision.current !== before) return;
+      notifications.error(m.general_backend_start_failed({ error: rpcErrorMessage(error) }));
+      applyUpdate(null);
     }
-  }, [feedWatchdog, resetUpdate]);
+  }, [applyUpdate]);
 
   const onCancel = useCallback(async () => {
     try {
       await cancelBackendUpdate();
-    } catch {
-      // Best-effort; the backend may already be past the cancelable phase.
+      // Wait for backendUpdateCanceled: installation may already have begun.
+    } catch (error) {
+      notifications.error(m.general_backend_cancel_failed({ error: rpcErrorMessage(error) }));
     }
-    resetUpdate();
-  }, [resetUpdate]);
+  }, []);
 
   const connectorUpdateAvailable =
     isNative &&
@@ -266,7 +309,7 @@ function UpdateSection() {
                 ? { theme: "success", label: m.general_status_up_to_date() }
                 : undefined
         }
-        description={updating ? m.general_backend_updating() : undefined}
+        description={update ? updateMessage(update) : undefined}
         loading={updating}
       >
         {updating ? (
@@ -289,7 +332,7 @@ function UpdateSection() {
         ) : null}
       </VersionRow>
 
-      {updating && <DownloadProgress progress={progress} />}
+      {update?.phase === "downloading" && <DownloadProgress progress={update} />}
 
       {isNative && (
         <VersionRow

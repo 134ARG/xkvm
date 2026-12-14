@@ -63,7 +63,7 @@ func writeJSONRPCResponse(response JSONRPCResponse, session *Session) {
 		jsonRpcLogger.Warn().Err(err).Msg("Error marshalling JSONRPC response")
 		return
 	}
-	err = session.RPCChannel.SendText(string(responseBytes))
+	err = session.RPCChannel.Load().SendText(string(responseBytes))
 	if err != nil {
 		jsonRpcLogger.Warn().Err(err).Msg("Error sending JSONRPC response")
 		return
@@ -81,7 +81,13 @@ func writeJSONRPCEvent(event string, params any, session *Session) {
 		jsonRpcLogger.Warn().Err(err).Msg("Error marshalling JSONRPC event")
 		return
 	}
-	if session == nil || session.RPCChannel == nil {
+	if session == nil {
+		return
+	}
+	// A background update can outlive the initiating connection and run
+	// while its replacement is still opening the RPC channel.
+	channel := session.RPCChannel.Load()
+	if channel == nil {
 		jsonRpcLogger.Info().Msg("RPC channel not available")
 		return
 	}
@@ -93,7 +99,7 @@ func writeJSONRPCEvent(event string, params any, session *Session) {
 
 	scopedLogger.Trace().Msg("sending JSONRPC event")
 
-	err = session.RPCChannel.SendText(requestString)
+	err = channel.SendText(requestString)
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("error sending JSONRPC event")
 		return
@@ -1092,10 +1098,11 @@ var rpcHandlers = map[string]RPCHandler{
 	// OTA RPC handlers disabled (except getLocalVersion which just reads version info)
 	// "getDevChannelState":     {Func: rpcGetDevChannelState},
 	// "setDevChannelState":     {Func: rpcSetDevChannelState, Params: []string{"enabled"}},
-	"getLocalVersion":     {Func: rpcGetLocalVersion},
-	"checkBackendUpdate":  {Func: rpcCheckBackendUpdate},
-	"tryUpdateBackend":    {Func: rpcTryUpdateBackend},
-	"cancelBackendUpdate": {Func: rpcCancelBackendUpdate},
+	"getLocalVersion":        {Func: rpcGetLocalVersion},
+	"checkBackendUpdate":     {Func: rpcCheckBackendUpdate},
+	"getBackendUpdateStatus": {Func: rpcGetBackendUpdateStatus},
+	"tryUpdateBackend":       {Func: rpcTryUpdateBackend},
+	"cancelBackendUpdate":    {Func: rpcCancelBackendUpdate},
 	// "getUpdateStatus":        {Func: rpcGetUpdateStatus},
 	// "checkUpdateComponents":  {Func: rpcCheckUpdateComponents, Params: []string{"params", "includePreRelease"}},
 	// "getUpdateStatusChannel": {Func: rpcGetUpdateStatusChannel},

@@ -7,6 +7,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/134ARG/xkvm/internal/diagnostics"
@@ -28,7 +29,7 @@ type Session struct {
 	playout                  videostream.Playout
 	videoCodec               int32
 	ControlChannel           *webrtc.DataChannel
-	RPCChannel               *webrtc.DataChannel
+	RPCChannel               atomic.Pointer[webrtc.DataChannel]
 	HidChannel               *webrtc.DataChannel
 	shouldUmountVirtualMedia bool
 
@@ -109,10 +110,10 @@ func (s *Session) GetDiagnosticsInfo() diagnostics.SessionInfo {
 				State: s.ControlChannel.ReadyState().String(),
 			})
 		}
-		if s.RPCChannel != nil {
+		if ch := s.RPCChannel.Load(); ch != nil {
 			channels = append(channels, diagnostics.DataChannelInfo{
-				Label: s.RPCChannel.Label(),
-				State: s.RPCChannel.ReadyState().String(),
+				Label: ch.Label(),
+				State: ch.ReadyState().String(),
 			})
 		}
 		if s.HidChannel != nil {
@@ -417,7 +418,7 @@ func newSession(config SessionConfig, videoCodec int32) (*Session, error) {
 		case "hidrpc-unreliable-nonordered":
 			d.OnMessage(getOnHidMessageHandler(session, scopedLogger, "hidrpc-unreliable-nonordered"))
 		case "rpc":
-			session.RPCChannel = d
+			session.RPCChannel.Store(d)
 			d.OnMessage(func(msg webrtc.DataChannelMessage) {
 				// Enqueue to ensure ordered processing. Select on done so a
 				// late message during teardown can't block or panic.

@@ -24,6 +24,8 @@ XKVM releases are currently split into three packages:
 
 Most users only need the Debian package on the XKVM device. The host agent and macOS connector are optional companion packages for their specific use cases.
 
+In Settings → General, the device downloads the latest ARM64 Debian package. There is no total download deadline. A 60-second stall, interrupted transfer or transient HTTP error triggers a retry (up to three attempts total). Restarting a canceled download also resumes the same asset when the server supports ranges. Before installation, XKVM verifies the release size, SHA-256, package name, version, architecture and archive integrity. If verification metadata is missing, the UI offers a manual download instead.
+
 ## File Paths
 
 XKVM follows standard Linux FHS conventions. Paths can be overridden via environment variables.

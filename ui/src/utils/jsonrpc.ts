@@ -243,11 +243,27 @@ export interface BackendUpdateInfo {
   canAutoUpdate: boolean;
 }
 
+export interface BackendUpdateStatus {
+  phase: "" | "checking" | "downloading" | "verifying" | "installing";
+  downloaded: number;
+  total: number;
+  attempt: number;
+}
+
+export async function getBackendUpdateStatus() {
+  const response = await callJsonRpc<BackendUpdateStatus>({ method: "getBackendUpdateStatus" });
+  if (response.error) throw response.error;
+  return response.result;
+}
+
+// Allow the device's 30 s GitHub metadata request to finish before the UI gives up.
+const BACKEND_UPDATE_RPC_TIMEOUT_MS = 45000;
+
 export async function checkBackendUpdate() {
   const response = await callJsonRpc<BackendUpdateInfo>({
     method: "checkBackendUpdate",
     maxAttempts: 1,
-    attemptTimeoutMs: UPDATE_STATUS_RPC_TIMEOUT_MS,
+    attemptTimeoutMs: BACKEND_UPDATE_RPC_TIMEOUT_MS,
   });
   if (response.error) throw response.error;
   return response.result;
@@ -259,7 +275,7 @@ export async function tryUpdateBackend() {
   const response = await callJsonRpc<void>({
     method: "tryUpdateBackend",
     maxAttempts: 1,
-    attemptTimeoutMs: UPDATE_STATUS_RPC_TIMEOUT_MS,
+    attemptTimeoutMs: BACKEND_UPDATE_RPC_TIMEOUT_MS,
   });
   if (response.error) throw response.error;
   return response.result;
