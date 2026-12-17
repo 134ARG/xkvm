@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { FrameWindow, frameWindows, watchFrames } from "../src/video/timing.ts";
-import { scheduleCas, gpuTimer } from "../src/video/cas.ts";
+import { casParams, computeCanvasSize, gpuTimer, scheduleCas } from "../src/video/cas.ts";
 import { applyBufferTarget } from "../src/video/buffer.ts";
 
 test("0 ms is an opt-in hint and disabling it restores null", () => {
@@ -47,7 +47,7 @@ test("frame statistics use ms, per-frame deltas and actual elapsed time", () => 
   });
   samples.paints = 6;
   samples.draw(0.5);
-  samples.draw(1, 2.5);
+  samples.draw(1, 2.5, "WebGPU");
   const stats = samples.flush(0.1, true);
   assert.equal(stats.fps, 20);
   assert.equal(stats.rafHz, 60);
@@ -56,6 +56,7 @@ test("frame statistics use ms, per-frame deltas and actual elapsed time", () => 
   assert.equal(stats.receiveToSubmit.mean, 11);
   assert.equal(stats.submitToDisplay.mean, 11.5);
   assert.equal(stats.receiveToDisplay.mean, 22.5);
+  assert.equal(stats.casBackend, "WebGPU");
   assert.equal(stats.casFps, 20);
   assert.equal(stats.casCpu.mean, 0.75);
   assert.equal(stats.casGpu.mean, 2.5);
@@ -69,6 +70,7 @@ test("frame statistics use ms, per-frame deltas and actual elapsed time", () => 
   const next = samples.flush(0.1, true);
   assert.equal(next.fps, 20);
   assert.equal(next.arrival, undefined); // skipped callbacks are not network jitter
+  assert.equal(next.casBackend, undefined);
   assert.equal(next.casGpu, undefined);
   assert.equal(samples.flush(1, false).fps, undefined);
 });
@@ -220,4 +222,25 @@ test("GPU queries never block for results, discard disjoint samples and clean up
   timer.dispose();
   assert.equal(deleted, 3);
   assert.equal(gpuTimer({ getExtension: () => null }), undefined);
+});
+
+test("CAS uses physical output pixels for the exact 1:1 path, not a CSS rounding threshold", () => {
+  const video = { videoWidth: 1920, videoHeight: 1080 };
+  const settings = {
+    width: 960,
+    height: 540,
+    sharpness: 0.5,
+    saturation: 0.75,
+    brightness: 1,
+    contrast: 1.5,
+  };
+  const params = (w, h, dpr) => casParams(video, computeCanvasSize(w, h, dpr, 8192), settings);
+  assert.deepEqual(
+    params(960, 540, 2),
+    new Float32Array([1 / 1920, 1 / 1080, 1, 1, -1 / 6.5, 0.75, 1, 1.5]),
+  );
+  assert.notEqual(params(1921, 1080, 1)[2], 1);
+  assert.deepEqual([...params(960, 540, 1).slice(2, 4)], [2, 2]);
+  assert.deepEqual([...params(1920, 1080, 2).slice(2, 4)], [0.5, 0.5]);
+  assert.deepEqual(computeCanvasSize(3840, 2160, 2, 4096), { width: 4096, height: 2304 });
 });

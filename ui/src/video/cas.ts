@@ -1,3 +1,64 @@
+export interface CasSettings {
+  readonly width: number;
+  readonly height: number;
+  readonly sharpness: number;
+  readonly saturation: number;
+  readonly brightness: number;
+  readonly contrast: number;
+}
+
+export interface CasRenderer {
+  readonly maxSize: number;
+  // A repaint has no diagnostics sample and can reuse the current WebGL texture.
+  draw(
+    video: HTMLVideoElement,
+    params: Float32Array<ArrayBuffer>,
+    newFrame: boolean,
+    measure: boolean,
+  ): number | undefined;
+  checkFirstFrame?(): Promise<void>;
+  dispose(): void;
+}
+
+// Shared shader layout: inverse source size, scale, CAS peak and color grading.
+// A scale of exactly (1, 1) selects the five-texel kernel in both shaders.
+export function casParams(
+  video: Pick<HTMLVideoElement, "videoWidth" | "videoHeight">,
+  output: Pick<HTMLCanvasElement, "width" | "height">,
+  settings: CasSettings,
+) {
+  const { videoWidth: w, videoHeight: h } = video;
+  const sharpness = Math.min(1, Math.max(0, settings.sharpness));
+  return new Float32Array([
+    1 / w,
+    1 / h,
+    w / output.width,
+    h / output.height,
+    -1 / (8 - 3 * sharpness),
+    settings.saturation,
+    settings.brightness,
+    settings.contrast,
+  ]);
+}
+
+export function computeCanvasSize(
+  cssWidth: number,
+  cssHeight: number,
+  dpr: number,
+  maxTextureSize: number,
+): { width: number; height: number } {
+  const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const limit = Number.isFinite(maxTextureSize) && maxTextureSize > 0 ? maxTextureSize : 4096;
+  let width = Math.max(1, Math.round(cssWidth * safeDpr));
+  let height = Math.max(1, Math.round(cssHeight * safeDpr));
+  if (width > limit || height > limit) {
+    const ratio = Math.min(limit / width, limit / height);
+    width = Math.max(1, Math.floor(width * ratio));
+    height = Math.max(1, Math.floor(height * ratio));
+  }
+  return { width, height };
+}
+
 // Only one outstanding callback. Older WebViews fall back to display ticks;
 // when playback quality counters are available, skip duplicate uploads.
 export function scheduleCas(video: HTMLVideoElement, draw: () => void) {

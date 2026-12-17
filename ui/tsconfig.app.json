@@ -24,7 +24,8 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
     "types": [
-      "vite/client"
+      "vite/client",
+      "@webgpu/types"
     ],
     /* Import Aliases */
     "paths": {

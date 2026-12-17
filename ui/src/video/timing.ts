@@ -5,6 +5,8 @@ export interface Timing {
   p95: number;
 }
 
+export type CasBackend = "WebGPU" | "WebGL";
+
 export interface FrameStats {
   fps?: number;
   rafHz: number;
@@ -13,6 +15,7 @@ export interface FrameStats {
   submitToDisplay?: Timing;
   receiveToDisplay?: Timing;
   processing?: Timing;
+  casBackend?: CasBackend;
   casFps?: number;
   casCpu?: Timing;
   casGpu?: Timing;
@@ -41,6 +44,7 @@ export class FrameWindow {
   private processing: number[] = [];
   private cpu: number[] = [];
   private gpu: number[] = [];
+  private backend?: CasBackend;
   paints = 0;
 
   video(frame: VideoFrameCallbackMetadata) {
@@ -60,9 +64,10 @@ export class FrameWindow {
     if (processingDuration != null) record(this.processing, processingDuration * 1000);
   }
 
-  draw(cpuMs: number, gpuMs?: number) {
+  draw(cpuMs: number, gpuMs?: number, backend?: CasBackend) {
     record(this.cpu, cpuMs);
     if (gpuMs != null) record(this.gpu, gpuMs);
+    if (backend) this.backend = backend;
   }
 
   flush(seconds: number, hasVideoCallback: boolean): FrameStats {
@@ -74,6 +79,7 @@ export class FrameWindow {
       submitToDisplay: summarize(this.submitToDisplay),
       receiveToDisplay: summarize(this.receiveToDisplay),
       processing: summarize(this.processing),
+      casBackend: this.cpu.length ? this.backend : undefined,
       casFps: this.cpu.length ? this.cpu.length / seconds : undefined,
       casCpu: summarize(this.cpu),
       casGpu: summarize(this.gpu),
@@ -86,6 +92,7 @@ export class FrameWindow {
     this.processing = [];
     this.cpu = [];
     this.gpu = [];
+    this.backend = undefined;
     return stats;
   }
 }
