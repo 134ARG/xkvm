@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { FrameWindow, frameWindows, watchFrames } from "../src/video/timing.ts";
-import { scheduleCas, gpuTimer } from "../src/video/cas.ts";
+import { initWebGpuFsr } from "../src/video/webgpuFsr.ts";
+import {
+  computeCanvasSize,
+  easuCon0,
+  gpuTimer,
+  rcasStep,
+  scheduleCas,
+  selectFsrMode,
+} from "../src/video/cas.ts";
 import { applyBufferTarget } from "../src/video/buffer.ts";
 
 test("0 ms is an opt-in hint and disabling it restores null", () => {
@@ -47,7 +55,7 @@ test("frame statistics use ms, per-frame deltas and actual elapsed time", () => 
   });
   samples.paints = 6;
   samples.draw(0.5);
-  samples.draw(1, 2.5);
+  samples.draw(1, 2.5, "WebGPU");
   const stats = samples.flush(0.1, true);
   assert.equal(stats.fps, 20);
   assert.equal(stats.rafHz, 60);
@@ -56,6 +64,7 @@ test("frame statistics use ms, per-frame deltas and actual elapsed time", () => 
   assert.equal(stats.receiveToSubmit.mean, 11);
   assert.equal(stats.submitToDisplay.mean, 11.5);
   assert.equal(stats.receiveToDisplay.mean, 22.5);
+  assert.equal(stats.casBackend, "WebGPU");
   assert.equal(stats.casFps, 20);
   assert.equal(stats.casCpu.mean, 0.75);
   assert.equal(stats.casGpu.mean, 2.5);
@@ -69,6 +78,7 @@ test("frame statistics use ms, per-frame deltas and actual elapsed time", () => 
   const next = samples.flush(0.1, true);
   assert.equal(next.fps, 20);
   assert.equal(next.arrival, undefined); // skipped callbacks are not network jitter
+  assert.equal(next.casBackend, undefined);
   assert.equal(next.casGpu, undefined);
   assert.equal(samples.flush(1, false).fps, undefined);
 });
@@ -220,4 +230,244 @@ test("GPU queries never block for results, discard disjoint samples and clean up
   timer.dispose();
   assert.equal(deleted, 3);
   assert.equal(gpuTimer({ getExtension: () => null }), undefined);
+});
+
+test("FSR 1.0 selects 1-pass RCAS at 1:1/downscale/rounding and 2-pass EASU+RCAS on real upscales", () => {
+  assert.equal(selectFsrMode(1920, 1080, 1920, 1080), "rcas");
+  // Minor CSS/DPR rounding within 5% stays on single-pass 5-tap RCAS without an intermediate FBO
+  assert.equal(selectFsrMode(1920, 1080, 1960, 1102), "rcas");
+  // Downscaling uses hardware bilinear + single-pass RCAS at output-pixel spacing
+  assert.equal(selectFsrMode(3840, 2160, 1920, 1080), "rcas");
+  // Real upscaling (e.g. 1080p -> 1440p or 4K/Retina DPR=2) enables 2-pass EASU + RCAS
+  assert.equal(selectFsrMode(1920, 1080, 2560, 1440), "easu-rcas");
+  assert.equal(selectFsrMode(1920, 1080, 3840, 2160), "easu-rcas");
+  assert.equal(selectFsrMode(0, 0, 1920, 1080), "rcas");
+});
+
+test("FSR 1.0 EASU constants, RCAS tap steps and canvas size clamping preserve aspect and centers", () => {
+  // At 2x upscale (1920x1080 -> 3840x2160), output pixel 0 maps to source position -0.25
+  const [sx, sy, bx, by] = easuCon0(1920, 1080, 3840, 2160);
+  assert.equal(sx, 0.5);
+  assert.equal(sy, 0.5);
+  assert.equal(bx, -0.25);
+  assert.equal(by, -0.25);
+
+  // 2-pass RCAS steps by 1 FBO texel (output size)
+  assert.deepEqual(rcasStep("easu-rcas", 1920, 1080, 3840, 2160), [1 / 3840, 1 / 2160]);
+  // 1-pass RCAS within 5% deadband steps by 1 source texel
+  assert.deepEqual(rcasStep("rcas", 1920, 1080, 1960, 1102), [1 / 1920, 1 / 1080]);
+  // 1-pass RCAS when downscaling steps by 1 output pixel so bilinear taps do not self-overlap
+  assert.deepEqual(rcasStep("rcas", 3840, 2160, 1920, 1080), [1 / 1920, 1 / 1080]);
+
+  assert.deepEqual(computeCanvasSize(1920, 1080, 2, 8192), { width: 3840, height: 2160 });
+  // Preserves 16:9 aspect ratio when clamped by GPU MAX_TEXTURE_SIZE
+  assert.deepEqual(computeCanvasSize(3840, 2160, 2, 4096), { width: 4096, height: 2304 });
+});
+
+test("WebGPU FSR leaves canvas untouched on failed probe and runs 1-pass/2-pass zero-copy passes", async () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const originalWindow = globalThis.window;
+  const originalMedia = globalThis.HTMLMediaElement;
+  const originalVideoFrame = globalThis.VideoFrame;
+
+  try {
+    globalThis.HTMLMediaElement = { HAVE_CURRENT_DATA: 2 };
+    globalThis.window = { devicePixelRatio: 1 };
+
+    // 1. Validation failure must not touch canvas.getContext("webgpu"), preserving WebGL fallback.
+    let getContextCalls = 0;
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        gpu: {
+          getPreferredCanvasFormat: () => "bgra8unorm",
+          requestAdapter: async () => ({
+            features: { has: () => false },
+            requestDevice: async () => ({
+              lost: new Promise(() => {}),
+              queue: { writeBuffer() {}, submit() {} },
+              createShaderModule: () => ({
+                getCompilationInfo: async () => ({
+                  messages: [{ type: "error", message: "synthetic compile error" }],
+                }),
+              }),
+              pushErrorScope() {},
+              popErrorScope: async () => null,
+              destroy() {},
+            }),
+          }),
+        },
+      },
+    });
+
+    const untouchedCanvas = {
+      hidden: false,
+      width: 300,
+      height: 150,
+      getContext() {
+        getContextCalls++;
+        return null;
+      },
+    };
+    const failed = await initWebGpuFsr(
+      {
+        canvas: untouchedCanvas,
+        video: { readyState: 4, videoWidth: 1920, videoHeight: 1080 },
+        getSize: () => ({ width: 1920, height: 1080 }),
+        getSettings: () => ({ sharpness: 0.5, saturation: 1, brightness: 1, contrast: 1 }),
+        onReady() {},
+        onUnavailable() {},
+        onDeviceLost() {},
+      },
+      () => false,
+    );
+    assert.equal(failed, null);
+    assert.equal(getContextCalls, 0);
+
+    // 2. Working WebGPU device runs 1-pass RCAS at 1:1, 2-pass EASU+RCAS on upscale,
+    // falls back to VideoFrame wrapper if direct video import throws, and handles device.lost.
+    let frameCb = null;
+    let passes = [];
+    let closedFrames = 0;
+    let throwDirectImport = false;
+    let resolveLost;
+    const lostPromise = new Promise(resolve => {
+      resolveLost = resolve;
+    });
+
+    globalThis.VideoFrame = class {
+      close() {
+        closedFrames++;
+      }
+    };
+
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        gpu: {
+          getPreferredCanvasFormat: () => "bgra8unorm",
+          requestAdapter: async () => ({
+            features: { has: () => false },
+            requestDevice: async () => ({
+              limits: { maxTextureDimension2D: 8192 },
+              lost: lostPromise,
+              queue: { writeBuffer() {}, submit() {} },
+              createShaderModule: () => ({
+                getCompilationInfo: async () => ({ messages: [] }),
+              }),
+              createRenderPipeline: desc => ({
+                entry: desc.fragment.entryPoint,
+                getBindGroupLayout: () => ({}),
+              }),
+              createBuffer: () => ({ destroy() {} }),
+              createSampler: () => ({}),
+              createTexture: () => ({ createView: () => ({}), destroy() {} }),
+              createBindGroup: () => ({}),
+              importExternalTexture: ({ source }) => {
+                if (throwDirectImport && !(source instanceof globalThis.VideoFrame)) {
+                  throw new Error("MediaStream needs VideoFrame");
+                }
+                return {};
+              },
+              createCommandEncoder: () => ({
+                beginRenderPass: () => {
+                  const record = {};
+                  passes.push(record);
+                  return {
+                    setPipeline(p) {
+                      record.entry = p.entry;
+                    },
+                    setBindGroup() {},
+                    draw(n) {
+                      record.vertices = n;
+                    },
+                    end() {},
+                  };
+                },
+                finish: () => ({}),
+              }),
+              pushErrorScope() {},
+              popErrorScope: async () => null,
+              destroy() {},
+            }),
+          }),
+        },
+      },
+    });
+
+    let size = { width: 1920, height: 1080 };
+    let readyCount = 0;
+    let lostCount = 0;
+    const video = {
+      readyState: 4,
+      videoWidth: 1920,
+      videoHeight: 1080,
+      requestVideoFrameCallback(cb) {
+        frameCb = cb;
+        return 1;
+      },
+      cancelVideoFrameCallback() {},
+    };
+    const canvas = {
+      hidden: false,
+      width: 300,
+      height: 150,
+      getContext(type) {
+        assert.equal(type, "webgpu");
+        return {
+          configure() {},
+          unconfigure() {},
+          getCurrentTexture: () => ({ createView: () => ({}) }),
+        };
+      },
+    };
+
+    const handle = await initWebGpuFsr(
+      {
+        canvas,
+        video,
+        getSize: () => size,
+        getSettings: () => ({ sharpness: 0.5, saturation: 1, brightness: 1, contrast: 1 }),
+        onReady() {
+          readyCount++;
+        },
+        onUnavailable() {},
+        onDeviceLost() {
+          lostCount++;
+        },
+      },
+      () => false,
+    );
+    assert.notEqual(handle, null);
+
+    // 1:1 -> 1-pass zero-copy fsRcasExternal
+    passes = [];
+    frameCb();
+    assert.equal(readyCount, 1);
+    assert.equal(canvas.hidden, false);
+    assert.deepEqual(passes, [{ entry: "fsRcasExternal", vertices: 3 }]);
+
+    // 2x upscale + older WebKit VideoFrame wrapper fallback -> 2-pass fsEasuExternal + fsRcasIntermediate
+    size = { width: 3840, height: 2160 };
+    throwDirectImport = true;
+    passes = [];
+    handle.repaint();
+    assert.equal(closedFrames, 1);
+    assert.deepEqual(passes, [
+      { entry: "fsEasuExternal", vertices: 3 },
+      { entry: "fsRcasIntermediate", vertices: 3 },
+    ]);
+
+    // Runtime device loss triggers WebGL fallback callback
+    resolveLost({ reason: "unknown" });
+    await Promise.resolve();
+    assert.equal(lostCount, 1);
+    handle.dispose();
+  } finally {
+    if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator);
+    else delete globalThis.navigator;
+    globalThis.window = originalWindow;
+    globalThis.HTMLMediaElement = originalMedia;
+    globalThis.VideoFrame = originalVideoFrame;
+  }
 });

@@ -31,7 +31,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
   const videoFrameRef = useRef<HTMLDivElement>(null);
   const [videoElement, setLocalVideoElement] = useState<HTMLVideoElement | null>(null);
   const [casFrameSize, setCasFrameSize] = useState({ width: 0, height: 0 });
-  const [casReadyKey, setCasReadyKey] = useState<string | null>(null);
+  const [casReadyElement, setCasReadyElement] = useState<HTMLVideoElement | null>(null);
   const { mediaStream, peerConnectionState } = useRTCStore();
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPointerLockActive, setIsPointerLockActive] = useState(false);
@@ -75,11 +75,8 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
     !hasConnectionIssues &&
     peerConnectionState === "connected";
   const hasCasFrameSize = casFrameSize.width > 0 && casFrameSize.height > 0;
-  const casRenderKey =
-    shouldRenderCas && hasCasFrameSize
-      ? `${Math.round(casFrameSize.width)}x${Math.round(casFrameSize.height)}`
-      : null;
-  const isCasActive = casRenderKey !== null && casReadyKey === casRenderKey;
+  const canRenderCas = shouldRenderCas && hasCasFrameSize && videoElement !== null;
+  const isCasActive = canRenderCas && casReadyElement === videoElement;
 
   const handleResize = useCallback(
     ({ width, height }: { width: number | undefined; height: number | undefined }) => {
@@ -150,11 +147,11 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
   }, [updateVideoSizeStore]);
 
   const handleCasReady = useCallback(() => {
-    if (casRenderKey) setCasReadyKey(casRenderKey);
-  }, [casRenderKey]);
+    setCasReadyElement(videoElm.current);
+  }, []);
 
   const handleCasUnavailable = useCallback(() => {
-    setCasReadyKey(null);
+    setCasReadyElement(null);
   }, []);
 
   const setVideoNode = useCallback(
@@ -813,7 +810,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
                             },
                           )}
                         />
-                        {shouldRenderCas && hasCasFrameSize && (
+                        {canRenderCas && (
                           <VideoCasCanvas
                             video={videoElement}
                             width={casFrameSize.width}

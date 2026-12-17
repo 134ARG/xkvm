@@ -65,7 +65,8 @@ function PresentationStats() {
         <TimingRows
           rows={[
             [
-              "CAS · " + sharpness.toFixed(2),
+              (frames.casBackend ? `CAS (${frames.casBackend}) · ` : "CAS · ") +
+                sharpness.toFixed(2),
               frames.casFps != null ? frames.casFps.toFixed(1) + " fps" : "—",
             ],
             [m.pipeline_cas_cpu(), timing(frames.casCpu)],
