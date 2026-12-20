@@ -231,10 +231,12 @@ export default function SettingsVideoRoute() {
               <SettingsItem
                 title={m.video_cas_resolution_title()}
                 description={m.video_cas_resolution_description()}
+                className="max-xs:flex-col max-xs:items-stretch max-xs:gap-y-2"
               >
                 <SelectMenuBasic
                   size="SM"
                   label=""
+                  className="min-w-40"
                   value={casResolution}
                   onChange={e =>
                     setCasResolution(e.target.value === "display" ? "display" : "source")
