@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 import argparse
+import ctypes
+import errno
+import fcntl
 import glob
 import json
 import os
 import socket
+import struct
 import subprocess
 import time
+
+from pathlib import Path
 
 import psutil
 
@@ -164,45 +170,181 @@ def collect_metrics():
     }
 
 
-def push_loop(xkvm_addr, xkvm_port, update_interval):
-    global BOOT_TIME
+USB_RECHECK_SECONDS = 5
+USB_INTERFACE = "XKVM Host Metrics"
+USB_DEVICES = Path("/sys/bus/usb/devices")
 
+# Linux usbdevice_fs.h, native struct usbdevfs_bulktransfer. usbfs is also
+# used by the standalone probe; no Python USB package or USB NIC is needed.
+BULK = struct.Struct("@IIIP")
+USBDEVFS_BULK = 0xC0005502 | (BULK.size << 16)
+USBDEVFS_CLAIMINTERFACE = 0x8004550F
+
+
+def find_usb(serial):
+    matches = []
+    for interface in USB_DEVICES.glob("*:*"):
+        try:
+            if (interface / "bInterfaceClass").read_text().strip() != "ff":
+                continue
+            if (interface / "interface").read_text().strip() != USB_INTERFACE:
+                continue
+            if int((interface / "bInterfaceSubClass").read_text(), 16) != 0x58:
+                continue
+            if int((interface / "bInterfaceProtocol").read_text(), 16) != 1:
+                continue
+            device = USB_DEVICES / interface.name.split(":")[0]
+            if serial and (device / "serial").read_text().strip() != serial:
+                continue
+            matches.append((device, interface))
+        except FileNotFoundError:
+            continue  # Driver enumeration is in progress.
+    if len(matches) > 1:
+        raise OSError("multiple XKVM devices, set XKVM_USB_SERIAL")
+    if not matches:
+        return None
+    return matches[0]
+
+
+class USBLink:
+    def __init__(self, device, interface):
+        self.number = int((interface / "bInterfaceNumber").read_text(), 16)
+        self.eps = {
+            (ep / "direction").read_text().strip(): int((ep / "bEndpointAddress").read_text(), 16)
+            for ep in interface.glob("ep_*") if (ep / "type").read_text().strip() == "Bulk"
+        }
+        if set(self.eps) != {"in", "out"}:
+            raise OSError("missing USB metrics endpoints")
+        bus = int((device / "busnum").read_text())
+        num = int((device / "devnum").read_text())
+        self.fd = os.open(f"/dev/bus/usb/{bus:03}/{num:03}", os.O_RDWR | os.O_CLOEXEC)
+        try:
+            # Claim only the vendor interface, never detach HID or storage.
+            fcntl.ioctl(self.fd, USBDEVFS_CLAIMINTERFACE, struct.pack("@I", self.number))
+            # The previous sender may have quit after writing but before
+            # reading its receipt. Drain at most one outstanding IN request.
+            try:
+                self.transfer("in", timeout=50)
+            except OSError as exc:
+                if exc.errno != errno.ETIMEDOUT:
+                    raise
+        except BaseException:
+            self.close()
+            raise
+
+    def transfer(self, direction, data=None, timeout=900):
+        buf = ctypes.create_string_buffer(512 if data is None else data)
+        length = len(buf) if data is None else len(data)
+        arg = bytearray(BULK.pack(self.eps[direction], length, timeout, ctypes.addressof(buf)))
+        count = fcntl.ioctl(self.fd, USBDEVFS_BULK, arg, True)
+        if data is None:
+            return buf.raw[:count]
+        if count != length:
+            raise OSError("short USB write")
+
+    def send(self, payload):
+        seq = time.monotonic_ns()
+        self.transfer("out", encode_metrics(dict(payload, seq=seq)))
+        if json.loads(self.transfer("in")) != {"ack": seq}:
+            raise OSError("incorrect USB metrics acknowledgement")
+
+    def close(self):
+        os.close(self.fd)  # usbfs releases the interface on close.
+
+
+def encode_metrics(payload):
+    return (json.dumps(payload, separators=(",", ":"), allow_nan=False) + "\n").encode()
+
+
+class MetricsSender:
+    def __init__(self, addr, port, serial):
+        self.addr = addr
+        self.port = port
+        self.serial = serial
+        self.usb = None
+        self.tcp = None
+        self.recheck = 0
+
+    def close(self):
+        if self.usb:
+            self.usb.close()
+            self.usb = None
+        if self.tcp:
+            self.tcp.close()
+            self.tcp = None
+
+    def send(self, payload):
+        # A present interface alone is not proof the receiver is running.
+        # Keep the working TCP socket until the first USB ACK.
+        if self.usb or time.monotonic() >= self.recheck:
+            try:
+                if not self.usb:
+                    match = find_usb(self.serial)
+                    if match:
+                        self.usb = USBLink(*match)
+                    else:
+                        self.recheck = time.monotonic() + USB_RECHECK_SECONDS
+                if self.usb:
+                    self.usb.send(payload)
+                    if self.tcp:
+                        self.tcp.close()
+                        self.tcp = None
+                    return "USB"
+            except (OSError, ValueError) as exc:
+                print(f"USB metrics unavailable: {exc}", flush=True)
+                if self.usb:
+                    self.usb.close()
+                    self.usb = None
+                self.recheck = time.monotonic() + USB_RECHECK_SECONDS
+
+        if not self.addr:
+            raise OSError("no working USB link and no TCP fallback configured")
+        if not self.tcp:
+            self.tcp = socket.create_connection((self.addr, self.port), CONNECT_TIMEOUT_SECONDS)
+            self.tcp.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.tcp.sendall(encode_metrics(payload))
+        return "TCP"
+
+
+def push_loop(xkvm_addr, xkvm_port, update_interval, serial=None):
+    global BOOT_TIME
     BOOT_TIME = psutil.boot_time()
     psutil.cpu_percent(interval=None)
     init_hardware_paths()
-
-    while True:
-        sock = None
-        try:
-            print(f"connecting to {xkvm_addr}:{xkvm_port}")
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(CONNECT_TIMEOUT_SECONDS)
-            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            sock.connect((xkvm_addr, xkvm_port))
-            sock.settimeout(None)
-            print(f"connected to {xkvm_addr}:{xkvm_port}")
-
-            while True:
-                line = json.dumps(collect_metrics(), separators=(",", ":")) + "\n"
-                sock.sendall(line.encode())
-                time.sleep(update_interval)
-        except (ConnectionRefusedError, ConnectionResetError, BrokenPipeError, OSError) as e:
-            print(f"connection lost ({e}), retrying in 2s")
-            if sock:
-                try:
-                    sock.close()
-                except Exception:
-                    pass
-            time.sleep(2)
+    sender = MetricsSender(xkvm_addr, xkvm_port, serial)
+    active = None
+    retry = 1
+    try:
+        while True:
+            try:
+                transport = sender.send(collect_metrics())
+            except (OSError, ValueError) as exc:
+                sender.close()
+                active = None
+                print(f"metrics unavailable: {exc}; retrying in {retry}s", flush=True)
+                time.sleep(retry)
+                retry = min(10, retry * 2)
+                sender.recheck = 0
+                continue
+            if transport != active:
+                print(f"host metrics connected over {transport}", flush=True)
+                active = transport
+            retry = 1
+            time.sleep(update_interval)
+    finally:
+        sender.close()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Host metric agent for xKVM")
-    parser.add_argument("--xkvm-addr", required=True, help="xKVM device hostname or IP address")
-    parser.add_argument("--xkvm-port", type=int, default=9101, help="xKVM host metrics listener port")
-    parser.add_argument("--update-interval", type=float, default=0.25, help="metric update interval")
+    parser = argparse.ArgumentParser(description="Host metric agent for XKVM (USB first)")
+    parser.add_argument("--usb-serial", default=os.getenv("XKVM_USB_SERIAL"), help="select a USB serial number")
+    parser.add_argument("--xkvm-addr", default=os.getenv("XKVM_ADDR"), help="optional TCP fallback hostname or IP")
+    parser.add_argument("--xkvm-port", type=int, default=os.getenv("XKVM_PORT", "9101"))
+    parser.add_argument("--update-interval", type=float, default=os.getenv("UPDATE_INTERVAL", "0.25"))
     args = parser.parse_args()
-    push_loop(args.xkvm_addr, args.xkvm_port, args.update_interval)
+    if not 1 <= args.xkvm_port <= 65535 or not 0 < args.update_interval < float("inf"):
+        parser.error("invalid port or update interval")
+    push_loop(args.xkvm_addr, args.xkvm_port, args.update_interval, args.usb_serial)
 
 
 if __name__ == "__main__":
