@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 
 import { Button } from "@components/Button";
 import { GridCard } from "@components/Card";
+import { HostEventsPopover } from "@components/HostEventsPopover";
 import { GitHubIcon } from "@components/Icons";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
@@ -134,6 +135,7 @@ export function FailSafeModeOverlay({ reason }: FailSafeModeOverlayProps) {
                       }
                     />
 
+                    <HostEventsPopover recovery />
                     {/* OTA downgrade button disabled
                     <Button
                       size="SM"

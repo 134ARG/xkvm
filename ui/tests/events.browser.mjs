@@ -1,0 +1,162 @@
+// From ui/: npm run i18n:compile && node tests/events.browser.mjs
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { after, test } from "node:test";
+import { chromium } from "@playwright/test";
+import { build } from "vite";
+import tailwindcss from "@tailwindcss/vite";
+import { resolve } from "node:path";
+
+const [{ output }] = await build({
+  configFile: false,
+  plugins: [tailwindcss()],
+  logLevel: "error",
+  resolve: {
+    alias: {
+      "@": resolve("src"),
+      "@hooks": resolve("src/hooks"),
+      "@components": resolve("src/components"),
+      "@localizations": resolve("localization/paraglide"),
+    },
+  },
+  esbuild: { jsx: "automatic" },
+  define: { "process.env.NODE_ENV": '"production"' },
+  build: {
+    lib: { entry: "tests/events.fixture.jsx", name: "fixture", formats: ["iife"] },
+    write: false,
+  },
+});
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+after(() => browser.close());
+async function mount(t, view) {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  await page.route("**/*", route =>
+    route.fulfill({ contentType: "text/html", body: '<!DOCTYPE html><div id="root"></div>' }),
+  );
+  await page.goto("https://localhost/");
+  await page.addStyleTag({ content: output.find(o => o.fileName.endsWith(".css")).source });
+  await page.addScriptTag({ content: output[0].code });
+  await page.evaluate(view => window.fixture.mount(view, "en"), view);
+  return page;
+}
+
+test("settings only request metadata and apply both limits", async t => {
+  const page = await mount(t, "settings");
+  const days = page.locator("#retention-days");
+  await days.fill("0");
+  await page.locator("button[type=submit]").click();
+  assert.equal(await page.evaluate(() => window.calls.length), 1);
+  assert.equal(await page.evaluate(() => window.calls[0].params.query.statusOnly), true);
+  await days.fill("7");
+  await page.locator("#retention-size").fill("8");
+  await page.locator("input[type=checkbox]").uncheck();
+  await page.locator("button[type=submit]").click();
+  await page.waitForFunction(() => window.calls.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.calls[1]), {
+    method: "setHostEventConfig",
+    params: { settings: { enabled: false, maxDays: 7, maxMiB: 8 } },
+  });
+  assert.equal(await page.locator("details").count(), 0);
+});
+
+test("timeline filters, snapshots, older pages and incremental updates", async t => {
+  const page = await mount(t, "history");
+  await page.getByRole("button", { name: "Host event log" }).click();
+  await page.locator("details").first().waitFor();
+  assert.equal(await page.locator("details").count(), 6);
+  await page.locator("summary").first().click();
+  await page.getByText("At the time of this event").first().waitFor();
+  await page.getByRole("button", { name: "Warnings only" }).click();
+  assert.equal(await page.locator("details").count(), 1);
+  await page.getByRole("button", { name: "Warnings only" }).click();
+  await page.getByRole("button", { name: "USB", exact: true }).click();
+  assert.equal(await page.locator("details").count(), 2);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await page.evaluate(() => {
+    window.keys = [];
+    document.addEventListener("keydown", e => window.keys.push(e.key));
+  });
+  await page.getByRole("searchbox").pressSequentially("Fedora");
+  assert.deepEqual(await page.evaluate(() => window.keys), []);
+  assert.equal(await page.locator("details").count(), 1);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export visible events" }).click();
+  const row = JSON.parse(await readFile(await (await download).path(), "utf8"));
+  assert.equal(row.value, "Fedora-Workstation.iso");
+  await page.getByRole("searchbox").fill("");
+  await page.getByRole("button", { name: "Load earlier events" }).click();
+  await page.waitForFunction(() => document.querySelectorAll("details").length === 9);
+  await page.evaluate(() =>
+    window.entries.unshift({
+      ...window.entries[0],
+      kind: "power.off",
+      id: 10,
+      value: "",
+      durationMs: 0,
+    }),
+  );
+  await page.waitForFunction(() => document.querySelectorAll("details").length === 10);
+  assert.match(await page.locator("summary").first().innerText(), /Power LED turned off/);
+  assert.equal(await page.locator("input[type=number]").count(), 0);
+  assert.equal(await page.evaluate(() => window.calls.at(-1).params.query.after), 9);
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.locator("details").first().waitFor({ state: "detached" });
+  const calls = await page.evaluate(() => window.calls.length);
+  await page.waitForTimeout(2700);
+  assert.equal(await page.evaluate(() => window.calls.length), calls);
+});
+
+test("status controls match toolbar buttons and open anchored panels without resizing video", async t => {
+  const page = await mount(t, "history");
+  const events = page.getByRole("button", { name: "Host event log" });
+  const metrics = page.getByRole("button", { name: "Metrics" });
+  const power = page.getByRole("button", { name: "ATX Power Control" });
+  await metrics.getByText("24.5°C").waitFor();
+  assert.equal(await page.evaluate(() => window.calls.length), 0);
+  const style = button =>
+    button.locator(":scope > div").evaluate(el => {
+      const { height, borderRadius, border, backgroundColor, boxShadow, padding } =
+        getComputedStyle(el);
+      return { height, borderRadius, border, backgroundColor, boxShadow, padding };
+    });
+  for (const dark of [false, true]) {
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), dark);
+    await page.waitForTimeout(250);
+    const standard = await style(page.getByRole("button", { name: "Settings" }));
+    assert.equal(standard.height, "28px");
+    for (const button of [metrics, power, events]) assert.deepEqual(await style(button), standard);
+  }
+
+  const video = page.locator("#video");
+  const before = await video.boundingBox();
+  await metrics.click();
+  await page.getByText("RAM", { exact: true }).waitFor();
+  await power.click();
+  await page.getByText("HDD", { exact: true }).waitFor();
+  assert.ok(await page.evaluate(() => document.activeElement.hasAttribute("data-anchor")));
+  await events.click();
+  const search = page.getByRole("searchbox");
+  await search.waitFor();
+  assert.deepEqual(await video.boundingBox(), before);
+  const panel = page.locator("[data-anchor]").filter({ has: search });
+  const box = await panel.boundingBox();
+  const trigger = await events.boundingBox();
+  assert.ok(box.y >= trigger.y + trigger.height && box.x <= trigger.x);
+  await search.pressSequentially("Fed");
+  await page.keyboard.press("Escape");
+  await search.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement.id === "videoFocusTrap");
+  await page.setViewportSize({ width: 360, height: 600 });
+  await events.click();
+  await search.waitFor();
+  const narrow = await panel.boundingBox();
+  assert.ok(narrow.x >= 0 && narrow.x + narrow.width <= 360);
+  await page.keyboard.press("Escape");
+  await search.waitFor({ state: "detached" });
+  await events.click();
+  await search.waitFor();
+  await page.mouse.click(3, 200);
+  await search.waitFor({ state: "detached" });
+});
