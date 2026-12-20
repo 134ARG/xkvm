@@ -1018,7 +1018,7 @@
     "user_interface_language_title": "界面语言",
     "vfd_description": "配置 CH347 驱动的 VFD 状态显示。",
     "vfd_device_path": "设备路径",
-    "vfd_device_path_description": "留空则自动检测 CH347。",
+    "vfd_device_path_description": "留空则自动检测 CH347",
     "vfd_display_title": "VFD 显示",
     "vfd_enabled": "启用 VFD 屏幕显示",
     "vfd_enabled_description": "启动 VFD 渲染器。启用 VFD 时也会启动主机指标接收器。",

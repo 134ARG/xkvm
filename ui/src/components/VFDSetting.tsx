@@ -14,16 +14,16 @@ export function VFDSetting({ settings }: { settings: HostDisplaySettings }) {
 
       <SettingsSectionHeader title={m.vfd_display_title()} description={m.vfd_description()} />
 
-      <div className="flex flex-col items-start">
-        <CheckboxWithLabel
-          label={m.vfd_enabled()}
-          description={m.vfd_enabled_description()}
-          checked={config.enabled}
-          disabled={!loaded || saving}
-          onChange={e => saveConfig({ enabled: e.target.checked })}
-        />
-      </div>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-start">
+      <div className="grid grid-cols-1 items-start gap-4 xs:grid-cols-2">
+        <div className="col-span-full flex flex-col items-start">
+          <CheckboxWithLabel
+            label={m.vfd_enabled()}
+            description={m.vfd_enabled_description()}
+            checked={config.enabled}
+            disabled={!loaded || saving}
+            onChange={e => saveConfig({ enabled: e.target.checked })}
+          />
+        </div>
         <SelectMenuBasic
           label={m.vfd_theme()}
           value={config.theme}
@@ -38,23 +38,20 @@ export function VFDSetting({ settings }: { settings: HostDisplaySettings }) {
           ]}
           onChange={e => saveConfig({ theme: e.target.value as typeof config.theme })}
         />
-        <div className="space-y-2">
-          <InputFieldWithLabel
-            key={config.devicePath}
-            label={m.vfd_device_path()}
-            placeholder="/dev/hidrawN"
-            defaultValue={config.devicePath}
-            disabled={!loaded || saving || !config.enabled}
-            onBlur={e => {
-              if (e.target.value !== config.devicePath) {
-                saveConfig({ devicePath: e.target.value });
-              }
-            }}
-          />
-          <p className="text-sm text-slate-700 dark:text-slate-300">
-            {m.vfd_device_path_description()}
-          </p>
-        </div>
+        <InputFieldWithLabel
+          key={config.devicePath}
+          label={m.vfd_device_path()}
+          placeholder={m.vfd_device_path_description()}
+          title="/dev/hidrawN"
+          className="min-w-0 placeholder:text-slate-500! dark:placeholder:text-slate-400!"
+          defaultValue={config.devicePath}
+          disabled={!loaded || saving || !config.enabled}
+          onBlur={e => {
+            if (e.target.value !== config.devicePath) {
+              saveConfig({ devicePath: e.target.value });
+            }
+          }}
+        />
       </div>
     </div>
   );

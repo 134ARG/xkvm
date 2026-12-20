@@ -940,7 +940,7 @@
     "user_interface_language_title": "Interface Language",
     "vfd_description": "Configure the CH347 driven VFD status display.",
     "vfd_device_path": "Device path",
-    "vfd_device_path_description": "Leave empty to auto-detect CH347.",
+    "vfd_device_path_description": "Auto-detect CH347 if empty",
     "vfd_display_title": "VFD display",
     "vfd_enabled": "Enable VFD screen display",
     "vfd_enabled_description": "Start the VFD renderer. The host metrics receiver is also started while VFD is enabled.",
