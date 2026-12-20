@@ -194,6 +194,8 @@
     "connection_stats_network_stability_description": "衡量入站视频数据包在网络中传输的平稳程度。",
     "connection_stats_packets_lost": "丢包数",
     "connection_stats_packets_lost_description": "丢失的入站视频 RTP 数据包数量。",
+    "mouse_invert_scroll_description": "被控主机的滚动方向与预期相反时启用，同时反转水平和垂直滚动。",
+    "mouse_invert_scroll_title": "反转滚动方向",
     "pipeline_gpu_init_failed": "初始化失败",
     "pipeline_gpu_runtime_failed": "运行时故障",
     "video_active_codec": "当前编码",

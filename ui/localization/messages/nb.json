@@ -154,6 +154,8 @@
     "connection_stats_network_stability_description": "Hvor jevn flyten av innkommende videopakker er over nettverket.",
     "connection_stats_packets_lost": "Pakker tapt",
     "connection_stats_packets_lost_description": "Antall tapte innkommende RTP-videopakker.",
+    "mouse_invert_scroll_description": "For en måldatamaskin som ruller feil vei.",
+    "mouse_invert_scroll_title": "Inverter rulling",
     "pipeline_gpu_init_failed": "Initialisering mislyktes",
     "pipeline_gpu_runtime_failed": "Kjørefeil",
     "video_active_codec": "Aktiv kodek",

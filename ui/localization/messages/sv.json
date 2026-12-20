@@ -154,6 +154,8 @@
     "connection_stats_network_stability_description": "Hur jämnt flödet av inkommande videopaket är över nätverket.",
     "connection_stats_packets_lost": "Paket förlorade",
     "connection_stats_packets_lost_description": "Antal förlorade inkommande RTP-videopaket.",
+    "mouse_invert_scroll_description": "För en måldator som rullar åt fel håll.",
+    "mouse_invert_scroll_title": "Omvänd rullning",
     "pipeline_gpu_init_failed": "Initiering misslyckades",
     "pipeline_gpu_runtime_failed": "Körfel",
     "video_active_codec": "Aktiv kodek",

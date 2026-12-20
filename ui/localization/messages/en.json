@@ -161,6 +161,8 @@
     "connection_stats_network_stability_description": "How steady the flow of inbound video packets is across the network.",
     "connection_stats_packets_lost": "Packets Lost",
     "connection_stats_packets_lost_description": "Count of lost inbound video RTP packets.",
+    "mouse_invert_scroll_description": "Reverse horizontal and vertical scrolling, e.g. to compensate for natural scrolling on macOS.",
+    "mouse_invert_scroll_title": "Invert scrolling",
     "pipeline_gpu_init_failed": "Initialization failed",
     "pipeline_gpu_runtime_failed": "Runtime failure",
     "video_active_codec": "Active codec",

@@ -154,6 +154,8 @@
     "connection_stats_network_stability_description": "Quanto è costante il flusso di pacchetti video in entrata sulla rete.",
     "connection_stats_packets_lost": "Pacchetti persi",
     "connection_stats_packets_lost_description": "Conteggio dei pacchetti video RTP in entrata persi.",
+    "mouse_invert_scroll_description": "Per un computer di destinazione che scorre nella direzione sbagliata.",
+    "mouse_invert_scroll_title": "Inverti scorrimento",
     "pipeline_gpu_init_failed": "Inizializzazione non riuscita",
     "pipeline_gpu_runtime_failed": "Errore di esecuzione",
     "video_active_codec": "Codec attivo",

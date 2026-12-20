@@ -68,6 +68,8 @@ export default function SettingsMouseRoute() {
     setCursorVisibility,
     mouseMode,
     setMouseMode,
+    invertScroll,
+    setInvertScroll,
     scrollThrottling,
     setScrollThrottling,
   } = useSettingsStore();
@@ -193,6 +195,12 @@ export default function SettingsMouseRoute() {
           />
         </SettingsItem>
 
+        <SettingsItem
+          title={m.mouse_invert_scroll_title()}
+          description={m.mouse_invert_scroll_description()}
+        >
+          <Checkbox checked={invertScroll} onChange={e => setInvertScroll(e.target.checked)} />
+        </SettingsItem>
         <SettingsItem
           title={m.mouse_scroll_throttling_title()}
           description={m.mouse_scroll_throttling_description()}

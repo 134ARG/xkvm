@@ -154,6 +154,8 @@
     "connection_stats_network_stability_description": "Hvor stabil strømmen af indgående videopakker er på tværs af netværket.",
     "connection_stats_packets_lost": "Pakker mistet",
     "connection_stats_packets_lost_description": "Antal mistede indgående video-RTP-pakker.",
+    "mouse_invert_scroll_description": "Til en målcomputer, der ruller den forkerte vej.",
+    "mouse_invert_scroll_title": "Omvendt rulning",
     "pipeline_gpu_init_failed": "Initialisering mislykkedes",
     "pipeline_gpu_runtime_failed": "Kørselsfejl",
     "video_active_codec": "Aktivt codec",

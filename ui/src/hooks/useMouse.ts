@@ -13,7 +13,13 @@ export default function useMouse(
 ) {
   const mouseMode = useSettingsStore(s => s.mouseMode);
   const { send } = useJsonRpc();
-  const { reportAbsMouseEvent, reportRelMouseEvent, rpcHidReady } = useHidRpc();
+  const {
+    reportAbsMouseEvent,
+    reportRelMouseEvent,
+    reportWheelEvent,
+    rpcHidReady,
+    rpcHidProtocolVersion,
+  } = useHidRpc();
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -44,10 +50,15 @@ export default function useMouse(
       wheel(e) {
         const now = performance.now();
         if (now < nextScroll) return;
-        const y = -wheelSteps(e.deltaY);
-        if (!y) return;
-        void send("wheelReport", { wheelY: y });
-        nextScroll = now + useSettingsStore.getState().scrollThrottling;
+        const { invertScroll, scrollThrottling } = useSettingsStore.getState();
+        const direction = invertScroll ? -1 : 1;
+        const y = -direction * wheelSteps(e.deltaY);
+        const x = direction * wheelSteps(e.deltaX);
+        if (!x && !y) return;
+        if (rpcHidReady && (rpcHidProtocolVersion ?? 0) >= 2) reportWheelEvent(y, x);
+        else if (y) void send("wheelReport", { wheelY: y });
+        else return;
+        nextScroll = now + scrollThrottling;
       },
     });
     return () => {
@@ -64,6 +75,8 @@ export default function useMouse(
     send,
     reportAbsMouseEvent,
     reportRelMouseEvent,
+    reportWheelEvent,
     rpcHidReady,
+    rpcHidProtocolVersion,
   ]);
 }

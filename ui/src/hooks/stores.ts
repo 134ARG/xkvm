@@ -346,6 +346,8 @@ export interface SettingsState {
   keyboardLayout: string;
   setKeyboardLayout: (layout: string) => void;
 
+  invertScroll: boolean;
+  setInvertScroll: (value: boolean) => void;
   scrollThrottling: number;
   setScrollThrottling: (value: number) => void;
 
@@ -386,6 +388,8 @@ export const useSettingsStore = create(
       keyboardLayout: "en-US",
       setKeyboardLayout: (layout: string) => set({ keyboardLayout: layout }),
 
+      invertScroll: false,
+      setInvertScroll: invertScroll => set({ invertScroll }),
       scrollThrottling: 0,
       setScrollThrottling: (value: number) => set({ scrollThrottling: value }),
 
