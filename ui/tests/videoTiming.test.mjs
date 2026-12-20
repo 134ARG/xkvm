@@ -234,7 +234,8 @@ test("CAS uses physical output pixels for the exact 1:1 path, not a CSS rounding
     brightness: 1,
     contrast: 1.5,
   };
-  const params = (w, h, dpr) => casParams(video, computeCanvasSize(w, h, dpr, 8192), settings);
+  const params = (w, h, dpr) =>
+    casParams(video, computeCanvasSize(video, { width: w, height: h }, dpr, 8192), settings);
   assert.deepEqual(
     params(960, 540, 2),
     new Float32Array([1 / 1920, 1 / 1080, 1, 1, -1 / 6.5, 0.75, 1, 1.5]),
@@ -242,5 +243,8 @@ test("CAS uses physical output pixels for the exact 1:1 path, not a CSS rounding
   assert.notEqual(params(1921, 1080, 1)[2], 1);
   assert.deepEqual([...params(960, 540, 1).slice(2, 4)], [2, 2]);
   assert.deepEqual([...params(1920, 1080, 2).slice(2, 4)], [0.5, 0.5]);
-  assert.deepEqual(computeCanvasSize(3840, 2160, 2, 4096), { width: 4096, height: 2304 });
+  assert.deepEqual(computeCanvasSize(video, { width: 3840, height: 2160 }, 2, 4096), {
+    width: 4096,
+    height: 2304,
+  });
 });

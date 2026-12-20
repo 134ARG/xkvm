@@ -78,8 +78,8 @@ export default function SettingsVideoRoute() {
     setVideoBrightness,
     videoContrast,
     setVideoContrast,
-    videoScaling,
-    setVideoScaling,
+    casResolution,
+    setCasResolution,
     videoSharpness,
     setVideoSharpness,
   } = useSettingsStore();
@@ -161,21 +161,6 @@ export default function SettingsVideoRoute() {
         <div className="space-y-4">
           <div className="space-y-4">
             {controls?.tuning && <VideoTuningControls {...controls} />}
-            <SettingsItem
-              title={m.video_scaling_title()}
-              description={m.video_scaling_description()}
-            >
-              <SelectMenuBasic
-                size="SM"
-                label=""
-                value={videoScaling}
-                onChange={e => setVideoScaling(e.target.value === "actual" ? "actual" : "fit")}
-                options={[
-                  { value: "fit", label: m.video_scaling_fit() },
-                  { value: "actual", label: m.video_scaling_actual() },
-                ]}
-              />
-            </SettingsItem>
             {/* Video Enhancement Settings */}
             <SettingsItem
               title={m.video_enhancement_title()}
@@ -243,6 +228,24 @@ export default function SettingsVideoRoute() {
                 />
               </SettingsItem>
 
+              <SettingsItem
+                title={m.video_cas_resolution_title()}
+                description={m.video_cas_resolution_description()}
+              >
+                <SelectMenuBasic
+                  size="SM"
+                  label=""
+                  value={casResolution}
+                  onChange={e =>
+                    setCasResolution(e.target.value === "display" ? "display" : "source")
+                  }
+                  options={[
+                    { value: "source", label: m.video_cas_resolution_source() },
+                    { value: "display", label: m.video_cas_resolution_display() },
+                  ]}
+                />
+              </SettingsItem>
+
               <div className="flex gap-2">
                 <Button
                   size="SM"
@@ -253,6 +256,7 @@ export default function SettingsVideoRoute() {
                     setVideoBrightness(1);
                     setVideoContrast(1);
                     setVideoSharpness(0);
+                    setCasResolution("source");
                   }}
                 />
               </div>

@@ -25,12 +25,15 @@ export async function mount() {
     window.statusAtReady = { ...casStatus.get(video) };
   };
   const onUnavailable = () => delete document.body.dataset.ready;
-  const update = (scale, brightness) => {
+  const update = (scale, brightness, display = false) => {
+    const size = { width: 160 * scale, height: 90 * scale };
+    const host = document.getElementById("root");
+    host.style.width = size.width + "px";
+    host.style.height = size.height + "px";
     root.render(
       <VideoCasCanvas
         video={video}
-        width={160 * scale}
-        height={90 * scale}
+        displaySize={display ? size : undefined}
         sharpness={0.5}
         saturation={1}
         brightness={brightness}
@@ -41,5 +44,5 @@ export async function mount() {
     );
   };
   update(1, 1);
-  window.update = (scale, brightness) => flushSync(() => update(scale, brightness));
+  window.update = (...args) => flushSync(() => update(...args));
 }

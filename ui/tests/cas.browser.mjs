@@ -30,7 +30,7 @@ const browser = await chromium.launch({
 after(() => browser.close());
 
 // Inspect the composited image: WebGL's drawing buffer can already be discarded.
-async function checkColors(page, scale, brightness) {
+async function checkColors(page, scale, brightness, renderScale = scale) {
   const png = await page.locator("canvas").screenshot();
   const colors = await page.evaluate(async base64 => {
     const image = new Image();
@@ -50,7 +50,10 @@ async function checkColors(page, scale, brightness) {
     colors.every((c, i) => Math.abs(c - expected[i] * brightness) < 5),
     String(colors),
   );
-  assert.equal(await page.locator("canvas").getAttribute("width"), String(160 * scale));
+  const size = await page
+    .locator("canvas")
+    .evaluate(c => [c.width, c.height, c.clientWidth, c.clientHeight]);
+  assert.deepEqual(size, [160 * renderScale, 90 * renderScale, 160 * scale, 90 * scale]);
 }
 
 for (const scenario of [
@@ -70,6 +73,7 @@ for (const scenario of [
       route.fulfill({ contentType: "text/html", body: '<!doctype html><div id="root"></div>' }),
     );
     await page.goto("https://localhost/");
+    await page.addStyleTag({ content: "canvas {width: 100%; height: 100%;}" });
     await page.addScriptTag({ content: output[0].code });
     await page.evaluate(async mode => {
       if (mode === "WebGL") Object.defineProperty(navigator, "gpu", { value: undefined });
@@ -108,6 +112,12 @@ for (const scenario of [
         window.update(1, 0.75);
       });
       await checkColors(page, 1, 0.75);
+      // A CSS-only resize must not change the backing size, even on a
+      // paused frame. Zoom in and out without changing the source.
+      for (const scale of [2, 0.5]) {
+        await page.evaluate(scale => window.update(scale, 0.75), scale);
+        await checkColors(page, scale, 0.75, 1);
+      }
     }
     await page.evaluate(mode => {
       if (mode === "submit")
@@ -116,13 +126,15 @@ for (const scenario of [
         };
       if (mode === "lost")
         document.querySelector("canvas").getContext("webgpu").getConfiguration().device.destroy();
-      window.update(2, 0.5);
+      window.update(2, 0.5, true);
     }, scenario);
     if (["submit", "runtime", "lost"].includes(scenario)) {
       await page.waitForFunction(() => window.contexts.includes("webgl"));
     }
     await page.waitForSelector('body[data-ready] canvas[width="320"]:visible');
     await checkColors(page, 2, 0.5);
+    await page.evaluate(() => window.update(2, 1));
+    await checkColors(page, 2, 1, 1);
     const status = await page.evaluate(() => window.statusAtReady);
     assert.equal(status.backend, scenario === "WebGPU" ? "WebGPU" : "WebGL");
     const reason = {

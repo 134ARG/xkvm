@@ -1,19 +1,16 @@
-export type VideoScaling = "fit" | "actual";
+export type CasResolution = "source" | "display";
 
-// Size the shared input surface, not just <video>. An oversized stream must
-// still shrink to fit so the edges of the desktop remain reachable.
+// The video, CAS overlay and input surface always share the same CSS box.
+// Neither the sharpening resolution nor the monitor DPI changes this box.
 export function videoFrameSize(
   containerWidth: number,
   containerHeight: number,
   videoWidth: number,
   videoHeight: number,
-  mode: VideoScaling,
-  dpr: number,
 ) {
   const known = videoWidth > 0 && videoHeight > 0;
   const w = known ? videoWidth : 4;
   const h = known ? videoHeight : 3;
-  const fit = Math.min(containerWidth / w, containerHeight / h);
-  const scale = known && mode === "actual" ? Math.min(fit, 1 / (dpr || 1)) : fit;
+  const scale = Math.min(containerWidth / w, containerHeight / h);
   return { width: w * scale, height: h * scale };
 }

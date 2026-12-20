@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import type { VideoScaling } from "@/video/layout";
+import type { CasResolution } from "@/video/layout";
 import type { BufferStatus } from "@/video/buffer";
 import { MAX_STEPS_PER_MACRO, MAX_TOTAL_MACROS, MAX_KEYS_PER_STEP } from "@/constants/macros";
 
@@ -367,8 +367,8 @@ export interface SettingsState {
   videoLowLatency: boolean;
   setVideoLowLatency: (enabled: boolean) => void;
 
-  videoScaling: VideoScaling;
-  setVideoScaling: (value: VideoScaling) => void;
+  casResolution: CasResolution;
+  setCasResolution: (value: CasResolution) => void;
   videoSharpness: number;
   setVideoSharpness: (value: number) => void;
 }
@@ -409,8 +409,8 @@ export const useSettingsStore = create(
       videoLowLatency: false,
       setVideoLowLatency: videoLowLatency => set({ videoLowLatency }),
 
-      videoScaling: "fit",
-      setVideoScaling: videoScaling => set({ videoScaling }),
+      casResolution: "source",
+      setCasResolution: casResolution => set({ casResolution }),
       videoSharpness: 0,
       setVideoSharpness: (value: number) => set({ videoSharpness: value }),
     }),

@@ -3,7 +3,6 @@ import { useResizeObserver } from "usehooks-ts";
 
 import { cx } from "@/cva.config";
 import { isWindows } from "@/utils";
-import { useDevicePixelRatio } from "@hooks/useDevicePixelRatio";
 import { videoFrameSize } from "@/video/layout";
 import useKeyboard from "@hooks/useKeyboard";
 import useMouse from "@hooks/useMouse";
@@ -54,8 +53,6 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
 
   // Video enhancement settings
   const { videoSaturation, videoBrightness, videoContrast, videoSharpness } = useSettingsStore();
-  const { videoScaling } = settings;
-  const dpr = useDevicePixelRatio();
   const isCasEnabled = videoSharpness > 0;
 
   // RTC related states
@@ -107,14 +104,12 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
       containerHeight,
       videoWidth,
       videoHeight,
-      videoScaling,
-      dpr,
     );
     setCasFrameSize(prev =>
       prev.width === width && prev.height === height ? prev : { width, height },
     );
     setVideoClientSize(width, height);
-  }, [setVideoClientSize, videoHeight, videoWidth, videoScaling, dpr]);
+  }, [setVideoClientSize, videoHeight, videoWidth]);
 
   useResizeObserver({
     ref: fullscreenContainerRef as React.RefObject<HTMLElement>,
@@ -732,9 +727,9 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
                         {canRenderCas && (
                           <VideoCasCanvas
                             video={videoElement}
-                            pixelRatio={dpr}
-                            width={casFrameSize.width}
-                            height={casFrameSize.height}
+                            displaySize={
+                              settings.casResolution === "display" ? casFrameSize : undefined
+                            }
                             sharpness={videoSharpness}
                             saturation={videoSaturation}
                             brightness={videoBrightness}

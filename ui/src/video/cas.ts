@@ -1,6 +1,6 @@
 export interface CasSettings {
-  readonly width: number;
-  readonly height: number;
+  // Omit the display target to sharpen the decoded frame at source size.
+  readonly displaySize?: { width: number; height: number };
   readonly sharpness: number;
   readonly saturation: number;
   readonly brightness: number;
@@ -43,15 +43,15 @@ export function casParams(
 }
 
 export function computeCanvasSize(
-  cssWidth: number,
-  cssHeight: number,
+  video: Pick<HTMLVideoElement, "videoWidth" | "videoHeight">,
+  display: CasSettings["displaySize"],
   dpr: number,
   maxTextureSize: number,
 ): { width: number; height: number } {
   const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
   const limit = Number.isFinite(maxTextureSize) && maxTextureSize > 0 ? maxTextureSize : 4096;
-  let width = Math.max(1, Math.round(cssWidth * safeDpr));
-  let height = Math.max(1, Math.round(cssHeight * safeDpr));
+  let width = Math.max(1, display ? Math.round(display.width * safeDpr) : video.videoWidth);
+  let height = Math.max(1, display ? Math.round(display.height * safeDpr) : video.videoHeight);
   if (width > limit || height > limit) {
     const ratio = Math.min(limit / width, limit / height);
     width = Math.max(1, Math.floor(width * ratio));

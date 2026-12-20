@@ -7,12 +7,12 @@ import {
   type CasRenderer,
   type CasSettings,
 } from "@/video/cas";
+import { useDevicePixelRatio } from "@/hooks/useDevicePixelRatio";
 import { casStatus, frameWindows, type CasFallback, type CasStatus } from "@/video/timing";
 import { createWebGlCas } from "@/video/webglCas";
 import { createWebGpuCas } from "@/video/webgpuCas";
 
 interface VideoCasCanvasProps extends CasSettings {
-  readonly pixelRatio?: number;
   readonly video: HTMLVideoElement;
   readonly onReady: () => void;
   readonly onUnavailable: () => void;
@@ -20,9 +20,7 @@ interface VideoCasCanvasProps extends CasSettings {
 
 export default function VideoCasCanvas({
   video,
-  pixelRatio,
-  width,
-  height,
+  displaySize,
   sharpness,
   saturation,
   brightness,
@@ -31,7 +29,9 @@ export default function VideoCasCanvas({
   onUnavailable,
 }: VideoCasCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const settings = useRef({ width, height, sharpness, saturation, brightness, contrast });
+  const dpr = useDevicePixelRatio();
+  const displayDpr = displaySize ? dpr : 1;
+  const settings = useRef({ displaySize, displayDpr, sharpness, saturation, brightness, contrast });
   const repaint = useRef<(() => void) | null>(null);
   const [fallback, setFallback] = useState<CasFallback | undefined>(() =>
     navigator.gpu ? undefined : "unavailable",
@@ -40,9 +40,9 @@ export default function VideoCasCanvas({
   const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
-    settings.current = { width, height, sharpness, saturation, brightness, contrast };
+    settings.current = { displaySize, displayDpr, sharpness, saturation, brightness, contrast };
     repaint.current?.();
-  }, [width, height, sharpness, saturation, brightness, contrast, pixelRatio]);
+  }, [displaySize, displayDpr, sharpness, saturation, brightness, contrast]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -101,8 +101,7 @@ export default function VideoCasCanvas({
       renderer = active;
       let previous: CasSettings | undefined;
       let vw = 0,
-        vh = 0,
-        dpr = 0;
+        vh = 0;
       let params: ReturnType<typeof casParams>;
       let submitted = false;
 
@@ -118,17 +117,16 @@ export default function VideoCasCanvas({
         const samples = newFrame && ready ? frameWindows.get(video) : undefined;
         const started = samples ? performance.now() : 0;
         try {
-          if (
-            previous !== current ||
-            vw !== video.videoWidth ||
-            vh !== video.videoHeight ||
-            dpr !== window.devicePixelRatio
-          ) {
+          if (previous !== current || vw !== video.videoWidth || vh !== video.videoHeight) {
             previous = current;
             vw = video.videoWidth;
             vh = video.videoHeight;
-            dpr = window.devicePixelRatio;
-            const size = computeCanvasSize(current.width, current.height, dpr, active.maxSize);
+            const size = computeCanvasSize(
+              video,
+              current.displaySize,
+              current.displayDpr,
+              active.maxSize,
+            );
             if (canvas.width !== size.width) canvas.width = size.width;
             if (canvas.height !== size.height) canvas.height = size.height;
             params = casParams(video, canvas, current);
@@ -147,6 +145,7 @@ export default function VideoCasCanvas({
       };
 
       repaint.current = () => draw(false);
+      video.addEventListener("resize", repaint.current, { signal });
       // A paused or static stream may already have its only frame. The RAF
       // fallback draws immediately itself, whereas rVFC waits for a new frame.
       if (typeof video.requestVideoFrameCallback === "function") draw(false);
