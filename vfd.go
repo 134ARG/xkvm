@@ -16,12 +16,14 @@ import (
 type VFDConfig struct {
 	Enabled               bool   `json:"enabled"`
 	HostMetricsEnabled    bool   `json:"hostMetricsEnabled"`
+	HostMetricsTransport  string `json:"hostMetricsTransport"`
 	DevicePath            string `json:"devicePath"`
 	Theme                 string `json:"theme"`
 	HostMetricsListenPort int    `json:"hostMetricsListenPort"`
 }
 
 type VFDHostMetrics struct {
+	Transport   string   `json:"transport,omitempty"`
 	CPUUtil     *float64 `json:"cpuUtil"`
 	RAMUtil     *float64 `json:"ramUtil"`
 	GPUUtil     *float64 `json:"gpuUtil"`
@@ -36,7 +38,8 @@ type VFDHostMetrics struct {
 }
 
 type hostMetricsPayload struct {
-	Metrics struct {
+	Seq     uint64 `json:"seq,omitempty"`
+	Metrics *struct {
 		CPU struct {
 			Util float64 `json:"util"`
 		} `json:"cpu"`
@@ -63,10 +66,8 @@ type hostMetricsPayload struct {
 }
 
 var vfdState = struct {
-	sync.Mutex
-	hostMetrics VFDHostMetrics
-	childMu     sync.Mutex
-	childStdin  io.WriteCloser
+	childMu    sync.Mutex
+	childStdin io.WriteCloser
 }{}
 
 const (
@@ -78,6 +79,11 @@ const (
 )
 
 func initHostMetricsListener() {
+	go func() {
+		for range metricsChanged {
+			syncVFDChildMetrics()
+		}
+	}()
 	configLock.Lock()
 	enabled := config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled
 	port := config.HostMetricsListenPort
@@ -266,23 +272,19 @@ func handleVFDHostMetricsConn(conn net.Conn) {
 	scanner.Buffer(make([]byte, 0, 4096), 1024*1024)
 	_ = conn.SetReadDeadline(time.Now().Add(hostMetricsReadTimeout))
 	for scanner.Scan() {
-		var payload hostMetricsPayload
-		if err := json.Unmarshal(scanner.Bytes(), &payload); err != nil {
+		payload, err := decodeMetrics(scanner.Bytes())
+		if err != nil {
 			logger.Debug().Err(err).Msg("invalid host metrics payload")
 			continue
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(hostMetricsReadTimeout))
-		hostMetrics := hostMetricsFromPayload(payload, true)
-		setVFDHostMetrics(hostMetrics)
-		syncVFDChildMetrics()
+		publishMetrics(conn, hostMetricsFromPayload(payload, true))
 	}
 	if err := scanner.Err(); err != nil {
 		logger.Debug().Err(err).Str("remote", conn.RemoteAddr().String()).Msg("host metrics read ended")
 	}
 
-	hostMetrics := VFDHostMetrics{UpdatedAt: time.Now().UnixMilli()}
-	setVFDHostMetrics(hostMetrics)
-	syncVFDChildMetrics()
+	publishMetrics(conn, VFDHostMetrics{})
 	logger.Info().Str("remote", conn.RemoteAddr().String()).Msg("host metrics disconnected")
 }
 
@@ -309,12 +311,6 @@ func gpuTempFromPayload(payload hostMetricsPayload) *float64 {
 	return payload.Metrics.GPU.Temp
 }
 
-func setVFDHostMetrics(metrics VFDHostMetrics) {
-	vfdState.Lock()
-	defer vfdState.Unlock()
-	vfdState.hostMetrics = metrics
-}
-
 func syncVFDChildMetrics() {
 	vfdState.childMu.Lock()
 	defer vfdState.childMu.Unlock()
@@ -322,12 +318,7 @@ func syncVFDChildMetrics() {
 		return
 	}
 
-	vfdState.Lock()
-	metrics := vfdState.hostMetrics
-	vfdState.Unlock()
-	if metrics.Connected && time.Now().UnixMilli()-metrics.UpdatedAt > hostMetricsReadTimeout.Milliseconds() {
-		metrics = VFDHostMetrics{UpdatedAt: time.Now().UnixMilli()}
-	}
+	metrics, _ := rpcGetVFDHostMetrics()
 	writeVFDChildMessageLocked(metrics)
 }
 
@@ -377,10 +368,16 @@ func rpcGetVFDConfig() (VFDConfig, error) {
 		DevicePath:            config.VFDDevicePath,
 		Theme:                 config.VFDTheme,
 		HostMetricsListenPort: config.HostMetricsListenPort,
+		HostMetricsTransport:  config.HostMetricsTransport,
 	}, nil
 }
 
 func rpcSetVFDConfig(vfdConfig VFDConfig) error {
+	switch vfdConfig.HostMetricsTransport {
+	case "", hostMetricsUSB, hostMetricsTCP:
+	default:
+		return fmt.Errorf("invalid host metrics transport: %q", vfdConfig.HostMetricsTransport)
+	}
 	if vfdConfig.HostMetricsListenPort <= 0 || vfdConfig.HostMetricsListenPort > 65535 {
 		return fmt.Errorf("invalid host metrics listen port: %d", vfdConfig.HostMetricsListenPort)
 	}
@@ -403,16 +400,14 @@ func rpcSetVFDConfig(vfdConfig VFDConfig) error {
 		config.VFDTheme = vfdConfig.Theme
 	}
 	config.HostMetricsListenPort = vfdConfig.HostMetricsListenPort
+	// Older clients save VFD settings without a transport field.
+	if vfdConfig.HostMetricsTransport != "" {
+		config.HostMetricsTransport = vfdConfig.HostMetricsTransport
+	}
 	configLock.Unlock()
 	if err := SaveConfig(); err != nil {
 		return err
 	}
 	syncVFDChildConfig()
 	return nil
-}
-
-func rpcGetVFDHostMetrics() (VFDHostMetrics, error) {
-	vfdState.Lock()
-	defer vfdState.Unlock()
-	return vfdState.hostMetrics, nil
 }

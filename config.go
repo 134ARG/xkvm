@@ -126,6 +126,7 @@ type Config struct {
 	SensorSocChip         string               `json:"sensor_soc_chip"`
 	SensorSocFeature      string               `json:"sensor_soc_feature"`
 	HostMetricsEnabled    bool                 `json:"host_metrics_enabled"`
+	HostMetricsTransport  string               `json:"host_metrics_transport"`
 	HostMetricsListenPort int                  `json:"host_metrics_listen_port"`
 	VFDEnabled            bool                 `json:"vfd_enabled"`
 	VFDDevicePath         string               `json:"vfd_device_path"`
@@ -200,6 +201,7 @@ func getDefaultConfig() Config {
 		SensorSocChip:         "soc_thermal-virtual-0",
 		SensorSocFeature:      "temp1.temp1_input",
 		HostMetricsEnabled:    false,
+		HostMetricsTransport:  hostMetricsUSB,
 		HostMetricsListenPort: 9101,
 		VFDEnabled:            false,
 		VFDDevicePath:         "",
@@ -253,6 +255,8 @@ func LoadConfig() {
 
 	// load and merge the default config with the user config
 	loadedConfig := defaultConfig
+	// Do not change the USB layout of existing installations on upgrade.
+	loadedConfig.HostMetricsTransport = hostMetricsTCP
 	if err := json.NewDecoder(file).Decode(&loadedConfig); err != nil {
 		logger.Warn().Err(err).Msg("config file JSON parsing failed")
 		configSuccess.Set(0.0)
@@ -287,6 +291,9 @@ func LoadConfig() {
 		loadedConfig.Tuning = videostream.DefaultTuning()
 	}
 
+	if loadedConfig.HostMetricsTransport != hostMetricsUSB {
+		loadedConfig.HostMetricsTransport = hostMetricsTCP
+	}
 	config = &loadedConfig
 
 	logging.GetRootLogger().UpdateLogLevel(config.DefaultLogLevel)

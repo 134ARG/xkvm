@@ -14,11 +14,16 @@ var gadget *usbgadget.UsbGadget
 // call it only after the config is loaded.
 func initUsbGadget() {
 	var err error
+	var receiver usbgadget.HostMetricsHandler
+	if config.HostMetricsTransport == hostMetricsUSB && (config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled) {
+		receiver = receiveUSBMetrics
+	}
 	gadget, err = usbgadget.NewUsbGadget(
 		"xkvm",
 		config.UsbDevices,
 		config.UsbConfig,
 		usbLogger,
+		usbgadget.WithHostMetrics(receiver),
 	)
 	if err != nil {
 		usbLogger.Error().Err(err).Msg("failed to initialize USB gadget")
