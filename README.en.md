@@ -85,6 +85,7 @@ Missing keys use built-in defaults. Deprecated rows are kept for old config comp
 | `gpio_pwr_chip/line/active_high`<br>`gpio_rst_chip/line/active_high`<br>`gpio_pwr_led_chip/line/active_high`<br>`gpio_hdd_led_chip/line/active_high` | GPIO ATX/LED mappings | `chip` string, `line` integer (`-1` disables),<br>`active_high` boolean |
 | `sensor_env_chip`<br>`sensor_soc_chip` | hwmon chip selectors | hwmon chip names |
 | `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature selectors | hwmon feature names |
+| `host_event_log` | Host event log, applied on save | `enabled` defaults to true; `maxDays` 1–3650 (default 30), `maxMiB` 1–256 (default 32). |
 | `host_metrics_transport` | [Host metrics transport](agents/host/README.md) (Settings → Hardware; restart XKVM to apply) | `usb`: prefer USB with TCP fallback; `tcp`: TCP only. New configurations default to `usb`; upgrades without this setting retain `tcp`. |
 | `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | Host metrics receiver and VFD display support | booleans, TCP port, device path;<br>theme: `numeric`, `smart_trends`, `smart_numeric`, `dense`, `triple_bar`, `cpu` |
 | `vu` | PWM VU meters | `{enabled,djMode,cpu:{chip,channel,mode,source},ram:{chip,channel,mode,source}}`;<br>`mode`: `scale_100` or `full_range`; `channel: -1` disables that output;<br>`source`: `cpu`, `ram`, `gpu`, `cpu_temp`, `gpu_temp`, `net_tx` or `net_rx` |
@@ -104,6 +105,14 @@ Smart selection uses one-second score smoothing and evaluation, a 15-point switc
 `smart_numeric` shares the smart trend selection and labels, replacing each graph with its current actual value. Switching between the two themes preserves selection and history. Utilization and temperatures are rounded to integers; network rates use decimal MB/s, with `.0`–`.9` below 0.95 MB/s. Each cell uses the existing two-digit 3×5 font; values that round to three digits display `HI`.
 
 The original numeric theme and smart numeric share vertical digit rolls. Only changed digits roll, directly to their targets. Smart numeric uses a synchronized horizontal scan of the label and value when a metric changes, lasting about 0.19 seconds. Initial display, theme entry and reconnection show the current values immediately.
+
+## Host event log
+
+Click **Events** on the main toolbar to view the timeline in a popover without resizing the video. Click outside or press Esc to close it. Expand a row for the power LED, HDMI and USB state at that point. Filter by category or warnings, search loaded records, page back through history, or export the visible results as JSONL.
+
+XKVM records ATX requests, power LED changes, HDMI signal and mode changes, USB state and reconfiguration, virtual media and service lifecycle events even without a WebRTC session or Host Agent. The log does not collect keyboard or mouse input, host telemetry or remote image URLs. A power LED is not an OS state, and capture sleep does not imply HDMI loss.
+
+**Settings → Host event log** controls recording, maximum age and storage. Files live under `$XKVM_DATA_DIR/events/` (default `/var/lib/xkvm/events/`). Expired records and the oldest over-budget segments are pruned even while recording is off.
 
 ## Demo
 

@@ -85,6 +85,7 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 | `gpio_pwr_chip/line/active_high`<br>`gpio_rst_chip/line/active_high`<br>`gpio_pwr_led_chip/line/active_high`<br>`gpio_hdd_led_chip/line/active_high` | GPIO ATX/LED 映射 | `chip` 字符串、`line` 整数（`-1` 禁用）、<br>`active_high` 布尔值 |
 | `sensor_env_chip`<br>`sensor_soc_chip` | hwmon 芯片选择 | hwmon 芯片名 |
 | `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature 选择 | hwmon feature 名 |
+| `host_event_log` | 主机事件日志，设置保存后立即生效 | `enabled` 默认开启；`maxDays` 为 1–3650 天（默认 30），`maxMiB` 为 1–256 MiB（默认 32）。 |
 | `host_metrics_transport` | [主机指标传输方式](agents/host/README.md)（设置 → 硬件，重启 XKVM 后生效） | `usb`：USB 优先，保留 TCP 回退；`tcp`：仅 TCP。新配置默认 `usb`，旧配置未设置时保持 `tcp`。 |
 | `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | 主机指标接收器与 VFD 显示支持 | 布尔值、TCP 端口、设备路径；<br>主题为 `numeric`、`smart_trends`、`smart_numeric`、`dense`、`triple_bar`、`cpu` |
 | `vu` | PWM VU 表 | `{enabled,djMode,cpu:{chip,channel,mode,source},ram:{chip,channel,mode,source}}`；<br>`mode` 为 `scale_100` 或 `full_range`，`channel: -1` 禁用该路输出；<br>`source` 为 `cpu`、`ram`、`gpu`、`cpu_temp`、`gpu_temp`、`net_tx` 或 `net_rx` |
@@ -104,6 +105,14 @@ VFD 主题可在硬件设置中即时切换，默认仍为八行数字 `numeric`
 智能数字 `smart_numeric` 与智能趋势共用四项选择和标签，将每组图形替换为当前实际数值；切换两种主题不重置选择或历史。占用率与温度显示四舍五入后的整数，网络以十进制 MB/s 显示，小于 0.95 MB/s 时使用 `.0`～`.9`。每格沿用两位 3×5 字体，四舍五入后达到三位数时显示 `HI`。
 
 原数字主题和智能数字版共用逐位纵向滚动，只滚动变化的位并直接落到目标数值。智能数字版更换指标时，标签和值同步执行约 0.19 秒的横向扫描；首次显示、进入主题和断线恢复时直接显示当前数据。
+
+## 主机事件日志
+
+点击主界面工具栏的「事件日志」，可在按钮下方的浮层查看时间线，不改变视频区域大小。点击浮层外部或按 Esc 可收起。点击事件可查看当时的电源指示灯、HDMI 和 USB 状态。可按类别或异常筛选，搜索已加载的记录，加载更早的事件，或将当前筛选结果导出为 JSONL。
+
+事件由 XKVM 在设备端记录，不依赖 WebRTC 会话或主机 Agent。记录范围包括 ATX 按键请求、电源指示灯、HDMI 信号与模式、USB 状态与重配置、虚拟媒体和 XKVM 服务生命周期。不记录键鼠输入、主机遥测或远程镜像 URL。指示灯状态不是操作系统状态，采集休眠期间不会推断 HDMI 掉线。
+
+在「设置 → 主机事件日志」调整开关、最长保存时间和容量。记录保存在 `$XKVM_DATA_DIR/events/`（默认 `/var/lib/xkvm/events/`）。超期记录和超出容量的最旧分段会被清理；关闭记录后，已有历史仍按这两个限制轮转。
 
 ## 演示
 
