@@ -58,7 +58,7 @@ func (u *UsbGadget) relMouseWriteHidFile(data []byte) error {
 	if !u.enabledDevices.RelativeMouse {
 		return fmt.Errorf("relative mouse HID device is disabled")
 	}
-	return u.hidWriteLocked(&u.relMouseHidFile, relMouseHidPath, data, hidWriteTimeout, "relMouseWriteHidFile")
+	return u.hidWriteLocked(&u.relMouseHidFile, "relative_mouse", data, hidWriteTimeout, "relMouseWriteHidFile")
 }
 
 func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {

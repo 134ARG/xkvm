@@ -68,7 +68,7 @@ func (u *UsbGadget) absMouseWriteHidFile(data []byte) error {
 	if !u.enabledDevices.AbsoluteMouse {
 		return fmt.Errorf("absolute mouse HID device is disabled")
 	}
-	return u.hidWriteLocked(&u.absMouseHidFile, absMouseHidPath, data, hidWriteTimeout, "absMouseWriteHidFile")
+	return u.hidWriteLocked(&u.absMouseHidFile, "absolute_mouse", data, hidWriteTimeout, "absMouseWriteHidFile")
 }
 
 func (u *UsbGadget) AbsMouseReport(x int, y int, buttons uint8) error {

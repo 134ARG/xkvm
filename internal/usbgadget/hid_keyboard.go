@@ -68,7 +68,6 @@ const (
 	hidReadBufferSize = 8
 	hidKeyBufferSize  = 6
 	hidErrorRollOver  = 0x01
-	keyboardHidPath   = "/dev/hidg0"
 	// https://www.usb.org/sites/default/files/documents/hid1_11.pdf
 	// https://www.usb.org/sites/default/files/hut1_2.pdf
 	KeyboardLedMaskNumLock    = 1 << 0
@@ -295,7 +294,11 @@ func (u *UsbGadget) listenKeyboardEvents(ctx context.Context) {
 	}()
 }
 
-func openKeyboardDevice(flags int) (*os.File, error) {
+func (u *UsbGadget) openKeyboardDevice(flags int) (*os.File, error) {
+	keyboardHidPath, err := u.hidDevicePath("keyboard")
+	if err != nil {
+		return nil, err
+	}
 	file, err := os.OpenFile(keyboardHidPath, flags, 0666)
 	if err == nil || flags == os.O_RDWR {
 		return file, err
@@ -308,9 +311,9 @@ func (u *UsbGadget) openKeyboardWriteHidFileLocked() error {
 		return nil
 	}
 
-	file, err := openKeyboardDevice(os.O_WRONLY)
+	file, err := u.openKeyboardDevice(os.O_WRONLY)
 	if err != nil {
-		return fmt.Errorf("failed to open hidg0 for keyboard writes: %w", err)
+		return fmt.Errorf("open keyboard HID for writes: %w", err)
 	}
 	u.keyboardWriteHidFile = file
 	return nil
@@ -321,9 +324,9 @@ func (u *UsbGadget) openKeyboardReadHidFileLocked() error {
 		return nil
 	}
 
-	file, err := openKeyboardDevice(os.O_RDONLY)
+	file, err := u.openKeyboardDevice(os.O_RDONLY)
 	if err != nil {
-		return fmt.Errorf("failed to open hidg0 for keyboard LED reads: %w", err)
+		return fmt.Errorf("open keyboard HID for LED reads: %w", err)
 	}
 	u.keyboardReadHidFile = file
 	return nil
@@ -385,7 +388,7 @@ func (u *UsbGadget) writeKeyboardHidReportLocked(modifier byte, keys []byte) err
 
 	_, err := u.writeWithTimeoutDuration(u.keyboardWriteHidFile, append([]byte{modifier, 0x00}, keys[:hidKeyBufferSize]...), keyboardHidWriteTimeout)
 	if err != nil {
-		u.logWithSuppression("keyboardWriteHidFile", 100, u.log, err, "failed to write to hidg0")
+		u.logWithSuppression("keyboardWriteHidFile", 100, u.log, err, "failed to write keyboard HID")
 		u.keyboardWriteHidFile.Close()
 		u.keyboardWriteHidFile = nil
 		return err
@@ -481,7 +484,7 @@ func (u *UsbGadget) KeyboardReport(modifier byte, keys []byte) error {
 	}
 
 	if err := u.writeKeyboardHidReportLocked(modifier, keys); err != nil {
-		u.log.Warn().Uint8("modifier", modifier).Uints8("keys", keys).Msg("could not write keyboard report to hidg0")
+		u.log.Warn().Uint8("modifier", modifier).Uints8("keys", keys).Msg("could not write keyboard report")
 		if clearErr := u.forceKeyboardClearLocked(); clearErr != nil {
 			return fmt.Errorf("%w; %v", err, clearErr)
 		}

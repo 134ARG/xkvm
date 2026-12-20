@@ -94,7 +94,7 @@ func (d *Diagnostics) LogUSBGadget() {
 	d.runShellLog("extcon name", "cat /sys/class/extcon/*/name 2>&1 || echo 'no extcon name'")
 
 	// === USB Character Devices ===
-	hidDevices := []string{"/dev/hidg0", "/dev/hidg1", "/dev/hidg2"}
+	hidDevices, _ := filepath.Glob("/dev/hidg[0-9]*")
 	for _, path := range hidDevices {
 		d.checkFileLog(filepath.Base(path), path)
 	}
