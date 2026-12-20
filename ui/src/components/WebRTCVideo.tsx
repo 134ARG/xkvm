@@ -3,6 +3,8 @@ import { useResizeObserver } from "usehooks-ts";
 
 import { cx } from "@/cva.config";
 import { isWindows } from "@/utils";
+import { useDevicePixelRatio } from "@hooks/useDevicePixelRatio";
+import { videoFrameSize } from "@/video/layout";
 import useKeyboard from "@hooks/useKeyboard";
 import useMouse from "@hooks/useMouse";
 import { useRTCStore, useSettingsStore, useVideoStore } from "@hooks/stores";
@@ -60,6 +62,8 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
 
   // Video enhancement settings
   const { videoSaturation, videoBrightness, videoContrast, videoSharpness } = useSettingsStore();
+  const { videoScaling } = settings;
+  const dpr = useDevicePixelRatio();
   const isCasEnabled = videoSharpness > 0;
 
   // RTC related states
@@ -106,27 +110,19 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
       fullscreenContainerRef.current.getBoundingClientRect();
     if (containerWidth <= 0 || containerHeight <= 0) return;
 
-    const videoAspectRatio = videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : 4 / 3;
-
-    let width = containerWidth;
-    let height = width / videoAspectRatio;
-
-    if (height > containerHeight) {
-      height = containerHeight;
-      width = height * videoAspectRatio;
-    }
-
-    setCasFrameSize(prev => {
-      if (
-        Math.round(prev.width) === Math.round(width) &&
-        Math.round(prev.height) === Math.round(height)
-      ) {
-        return prev;
-      }
-      return { width, height };
-    });
+    const { width, height } = videoFrameSize(
+      containerWidth,
+      containerHeight,
+      videoWidth,
+      videoHeight,
+      videoScaling,
+      dpr,
+    );
+    setCasFrameSize(prev =>
+      prev.width === width && prev.height === height ? prev : { width, height },
+    );
     setVideoClientSize(width, height);
-  }, [setVideoClientSize, videoHeight, videoWidth]);
+  }, [setVideoClientSize, videoHeight, videoWidth, videoScaling, dpr]);
 
   useResizeObserver({
     ref: fullscreenContainerRef as React.RefObject<HTMLElement>,
@@ -788,6 +784,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
                           ref={setVideoNode}
                           autoPlay
                           controls={false}
+                          onResize={e => updateVideoSizeStore(e.currentTarget)}
                           onPlaying={onVideoPlaying}
                           onPlay={onVideoPlaying}
                           muted
@@ -805,7 +802,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
                                 hdmiError ||
                                 hasConnectionIssues ||
                                 peerConnectionState !== "connected",
-                              "animate-slideUpFade border border-slate-800/30 shadow-xs dark:border-slate-300/20":
+                              "animate-slideUpFade shadow-xs ring-1 ring-slate-800/30 ring-inset dark:ring-slate-300/20":
                                 isPlaying,
                             },
                           )}
@@ -813,6 +810,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
                         {canRenderCas && (
                           <VideoCasCanvas
                             video={videoElement}
+                            pixelRatio={dpr}
                             width={casFrameSize.width}
                             height={casFrameSize.height}
                             sharpness={videoSharpness}

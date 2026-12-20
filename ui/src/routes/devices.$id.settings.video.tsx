@@ -78,6 +78,8 @@ export default function SettingsVideoRoute() {
     setVideoBrightness,
     videoContrast,
     setVideoContrast,
+    videoScaling,
+    setVideoScaling,
     videoSharpness,
     setVideoSharpness,
   } = useSettingsStore();
@@ -159,6 +161,21 @@ export default function SettingsVideoRoute() {
         <div className="space-y-4">
           <div className="space-y-4">
             {controls?.tuning && <VideoTuningControls {...controls} />}
+            <SettingsItem
+              title={m.video_scaling_title()}
+              description={m.video_scaling_description()}
+            >
+              <SelectMenuBasic
+                size="SM"
+                label=""
+                value={videoScaling}
+                onChange={e => setVideoScaling(e.target.value === "actual" ? "actual" : "fit")}
+                options={[
+                  { value: "fit", label: m.video_scaling_fit() },
+                  { value: "actual", label: m.video_scaling_actual() },
+                ]}
+              />
+            </SettingsItem>
             {/* Video Enhancement Settings */}
             <SettingsItem
               title={m.video_enhancement_title()}

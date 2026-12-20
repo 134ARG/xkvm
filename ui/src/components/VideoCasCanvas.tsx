@@ -12,6 +12,7 @@ import { createWebGlCas } from "@/video/webglCas";
 import { createWebGpuCas } from "@/video/webgpuCas";
 
 interface VideoCasCanvasProps extends CasSettings {
+  readonly pixelRatio?: number;
   readonly video: HTMLVideoElement;
   readonly onReady: () => void;
   readonly onUnavailable: () => void;
@@ -19,6 +20,7 @@ interface VideoCasCanvasProps extends CasSettings {
 
 export default function VideoCasCanvas({
   video,
+  pixelRatio,
   width,
   height,
   sharpness,
@@ -37,7 +39,7 @@ export default function VideoCasCanvas({
   useEffect(() => {
     settings.current = { width, height, sharpness, saturation, brightness, contrast };
     repaint.current?.();
-  }, [width, height, sharpness, saturation, brightness, contrast]);
+  }, [width, height, sharpness, saturation, brightness, contrast, pixelRatio]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
