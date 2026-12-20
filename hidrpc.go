@@ -14,6 +14,12 @@ import (
 )
 
 func handleHidRPCMessage(message hidrpc.Message, session *Session, channel string) {
+	if message.Type() != hidrpc.TypeKeyboardMacroReport && message.Type() != hidrpc.TypeHandshake {
+		if !session.beginInput() {
+			return
+		}
+		defer session.endInput()
+	}
 	// Check if HID operations are suspended during USB reconfiguration
 	if gadget != nil && gadget.IsHidSuspended() {
 		hidRPCLogger.Debug().Msg("HID operations suspended during USB reconfiguration, skipping message")
@@ -47,9 +53,9 @@ func handleHidRPCMessage(message hidrpc.Message, session *Session, channel strin
 			logger.Warn().Err(err).Msg("failed to get keyboard macro report")
 			return
 		}
-		rpcErr = rpcExecuteKeyboardMacro(keyboardMacroReport.Steps)
+		rpcErr = session.executeKeyboardMacro(keyboardMacroReport.Steps)
 	case hidrpc.TypeCancelKeyboardMacroReport:
-		rpcCancelKeyboardMacro()
+		session.cancelMacro()
 		return
 	case hidrpc.TypeKeypressKeepAliveReport:
 		rpcErr = handleHidRPCKeypressKeepAlive(session)

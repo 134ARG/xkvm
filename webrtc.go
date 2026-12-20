@@ -36,6 +36,9 @@ type Session struct {
 	rpcQueue chan webrtc.DataChannelMessage
 
 	hidVersion               atomic.Uint32
+	inputClosed              bool // sessionInputMu
+	macroMu                  sync.Mutex
+	macroCancel              context.CancelFunc
 	absButtons               byte       // owned by the mouse HID queue
 	lastKeepAliveArrivalTime time.Time  // Track when last keep-alive packet arrived
 	lastTimerResetTime       time.Time  // Track when auto-release timer was last reset
@@ -189,12 +192,15 @@ func negotiateSession(config SessionConfig, offerStr string) (*Session, string, 
 		_ = session.peerConnection.Close()
 		return nil, "", err
 	}
-	old := currentSessionPtr.Swap(session)
+	old, err := session.takeInput()
+	if err != nil {
+		_ = session.peerConnection.Close()
+		return nil, "", err
+	}
 	if old != nil {
 		writeJSONRPCEvent("otherSessionConnected", nil, old)
 		time.AfterFunc(time.Second, func() { _ = old.peerConnection.Close() })
 	}
-	cancelKeyboardMacro()
 	return session, answer, nil
 }
 
@@ -390,8 +396,7 @@ func newSession(config SessionConfig, videoCodec int32) (*Session, error) {
 			case <-session.done:
 				return
 			case msg := <-session.rpcQueue:
-				// TODO: only use goroutine if the task is asynchronous
-				go onRPCMessage(msg, session)
+				onRPCMessage(msg, session)
 			}
 		}
 	}()
@@ -516,13 +521,7 @@ func newSession(config SessionConfig, videoCodec int32) (*Session, error) {
 		}
 		if connectionState == webrtc.ICEConnectionStateClosed {
 			scopedLogger.Debug().Msg("ICE Connection State is closed, unmounting virtual media")
-			// Only clear the global pointer if we're still the active session.
-			// CompareAndSwap avoids clobbering a newer session that already
-			// replaced us.
-			if currentSessionPtr.CompareAndSwap(session, nil) {
-				// Cancel any ongoing keyboard report multi when session closes
-				cancelKeyboardMacro()
-			}
+			session.closeInput()
 
 			// Stop all queue consumers/senders exactly once. We deliberately do
 			// not close the queue channels (senders select on done instead),

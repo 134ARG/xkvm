@@ -173,12 +173,24 @@ func (u *UsbGadget) scheduleAutoRelease(key byte) {
 		u.kbdAutoReleaseTimers[key].Stop()
 	}
 
-	// TODO: make this configurable
-	// We currently hardcode the duration to 100ms
-	// However, it should be the same as the duration of the keep-alive reset called baseExtension.
-	u.kbdAutoReleaseTimers[key] = time.AfterFunc(100*time.Millisecond, func() {
+	// A callback may already be queued when a session retires. Check timer
+	// identity under the same lock as release and the subsequent key press.
+	var timer *time.Timer
+	timer = time.AfterFunc(DefaultAutoReleaseDuration, func() {
+		u.keyboardLock.Lock()
+		defer u.keyboardLock.Unlock()
+		u.kbdAutoReleaseLock.Lock()
+		current := u.kbdAutoReleaseTimers[key] == timer
+		if current {
+			delete(u.kbdAutoReleaseTimers, key)
+		}
+		u.kbdAutoReleaseLock.Unlock()
+		if !current || u.IsHidSuspended() {
+			return
+		}
 		u.performAutoRelease(key)
 	})
+	u.kbdAutoReleaseTimers[key] = timer
 }
 
 func (u *UsbGadget) cancelAutoRelease(key byte) {
@@ -210,20 +222,8 @@ func (u *UsbGadget) DelayAutoReleaseWithDuration(resetDuration time.Duration) {
 	}
 }
 
+// Caller holds keyboardLock.
 func (u *UsbGadget) performAutoRelease(key byte) {
-	u.kbdAutoReleaseLock.Lock()
-
-	if u.kbdAutoReleaseTimers[key] == nil {
-		u.log.Warn().Uint8("key", key).Msg("autoRelease timer not found")
-		u.kbdAutoReleaseLock.Unlock()
-		return
-	}
-
-	u.kbdAutoReleaseTimers[key].Stop()
-	u.kbdAutoReleaseTimers[key] = nil
-	delete(u.kbdAutoReleaseTimers, key)
-	u.kbdAutoReleaseLock.Unlock()
-
 	// Skip if already released
 	state := u.GetKeysDownState()
 	alreadyReleased := true
@@ -239,7 +239,7 @@ func (u *UsbGadget) performAutoRelease(key byte) {
 		return
 	}
 
-	if err := u.KeypressReport(key, false); err != nil {
+	if _, err := u.keypressReportLocked(key, false); err != nil {
 		u.log.Warn().Uint8("key", key).Msg("failed to release key")
 	}
 }

@@ -1,7 +1,6 @@
 package kvm
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pion/webrtc/v4"
@@ -127,6 +125,22 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 		return
 	}
 
+	if getCurrentSession() != session {
+		return
+	}
+	// Preserve wire order for legacy input, without serializing slower RPCs.
+	switch request.Method {
+	case "keyboardReport", "keypressReport", "absMouseReport", "relMouseReport", "wheelReport":
+		dispatchRPC(request, session, true)
+	default:
+		go dispatchRPC(request, session, false)
+	}
+}
+
+func dispatchRPC(request JSONRPCRequest, session *Session, input bool) {
+	if getCurrentSession() != session {
+		return
+	}
 	scopedLogger := jsonRpcLogger.With().
 		Str("method", request.Method).
 		Interface("params", request.Params).
@@ -149,7 +163,13 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 		return
 	}
 
+	if input && !session.beginInput() {
+		return
+	}
 	result, err := callRPCHandler(scopedLogger, handler, request.Params)
+	if input {
+		session.endInput()
+	}
 	if err != nil {
 		scopedLogger.Error().Err(err).Msg("Error calling RPC handler")
 		errorResponse := JSONRPCResponse{
@@ -961,102 +981,51 @@ func rpcSetLocalLoopbackOnly(enabled bool) error {
 	return nil
 }
 
-var (
-	keyboardMacroCancel context.CancelFunc
-	keyboardMacroLock   sync.Mutex
-)
-
-// cancelKeyboardMacro cancels any ongoing keyboard macro execution
-func cancelKeyboardMacro() {
-	keyboardMacroLock.Lock()
-	defer keyboardMacroLock.Unlock()
-
-	if keyboardMacroCancel != nil {
-		keyboardMacroCancel()
-		logger.Info().Msg("canceled keyboard macro")
-		keyboardMacroCancel = nil
+// Only the ordered keyboard queue starts macros. The separate cancel queue
+// can interrupt a delay, and retiring this session cancels the same context.
+func (s *Session) executeKeyboardMacro(macro []hidrpc.KeyboardMacroStep) error {
+	if !s.beginInput() {
+		return context.Canceled
 	}
-}
-
-func setKeyboardMacroCancel(cancel context.CancelFunc) {
-	keyboardMacroLock.Lock()
-	defer keyboardMacroLock.Unlock()
-
-	keyboardMacroCancel = cancel
-}
-
-func rpcExecuteKeyboardMacro(macro []hidrpc.KeyboardMacroStep) error {
-	cancelKeyboardMacro()
-
 	ctx, cancel := context.WithCancel(context.Background())
-	setKeyboardMacroCancel(cancel)
-
-	s := hidrpc.KeyboardMacroState{
-		State:   true,
-		IsPaste: true,
-	}
-
-	if cs := getCurrentSession(); cs != nil {
-		cs.reportHidRPCKeyboardMacroState(s)
-	}
-
-	err := rpcDoExecuteKeyboardMacro(ctx, macro)
-
-	setKeyboardMacroCancel(nil)
-
-	s.State = false
-	if cs := getCurrentSession(); cs != nil {
-		cs.reportHidRPCKeyboardMacroState(s)
-	}
-
-	return err
-}
-
-func rpcCancelKeyboardMacro() {
-	cancelKeyboardMacro()
-}
-
-var keyboardClearStateKeys = make([]byte, hidrpc.HidKeyBufferSize)
-
-func isClearKeyStep(step hidrpc.KeyboardMacroStep) bool {
-	return step.Modifier == 0 && bytes.Equal(step.Keys, keyboardClearStateKeys)
-}
-
-func rpcDoExecuteKeyboardMacro(ctx context.Context, macro []hidrpc.KeyboardMacroStep) error {
-	logger.Debug().Interface("macro", macro).Msg("Executing keyboard macro")
-
-	for i, step := range macro {
-		delay := time.Duration(step.Delay) * time.Millisecond
-
-		err := rpcKeyboardReport(step.Modifier, step.Keys)
-		if err != nil {
-			logger.Warn().Err(err).Msg("failed to execute keyboard macro")
+	s.macroMu.Lock()
+	s.macroCancel = cancel
+	s.macroMu.Unlock()
+	s.endInput()
+	defer func() {
+		cancel()
+		s.macroMu.Lock()
+		s.macroCancel = nil
+		s.macroMu.Unlock()
+	}()
+	s.reportHidRPCKeyboardMacroState(hidrpc.KeyboardMacroState{State: true, IsPaste: true})
+	defer s.reportHidRPCKeyboardMacroState(hidrpc.KeyboardMacroState{IsPaste: true})
+	for _, step := range macro {
+		if !s.beginInput() {
+			return context.Canceled
+		}
+		err := ctx.Err()
+		if err == nil {
+			err = rpcKeyboardReport(step.Modifier, step.Keys)
+		}
+		s.endInput()
+		if err != nil && ctx.Err() == nil {
 			return err
 		}
-
-		// notify the device that the keyboard state is being cleared
-		if isClearKeyStep(step) {
-			gadget.UpdateKeysDown(0, keyboardClearStateKeys)
-		}
-
-		// Use context-aware sleep that can be cancelled
 		select {
-		case <-time.After(delay):
-			// Sleep completed normally
+		case <-time.After(time.Duration(step.Delay) * time.Millisecond):
 		case <-ctx.Done():
-			// make sure keyboard state is reset
-			err := rpcKeyboardReport(0, keyboardClearStateKeys)
-			if err != nil {
-				logger.Warn().Err(err).Msg("failed to reset keyboard state")
+			if s.beginInput() {
+				_ = rpcKeyboardReport(0, keyboardClearStateKeys)
+				s.endInput()
 			}
-
-			logger.Debug().Int("step", i).Msg("Keyboard macro cancelled during sleep")
 			return ctx.Err()
 		}
 	}
-
 	return nil
 }
+
+var keyboardClearStateKeys = make([]byte, hidrpc.HidKeyBufferSize)
 
 var rpcHandlers = map[string]RPCHandler{
 	"ping":            {Func: rpcPing},
