@@ -30,6 +30,8 @@ func (u *UsbGadget) cleanupStaleGadget() error {
 		u.log.Warn().Err(err).Msg("failed to unbind UDC during cleanup")
 	}
 
+	u.detachMetrics()
+
 	// Remove all symlinks in the config directory
 	if err := u.removeConfigSymlinks(); err != nil {
 		u.log.Warn().Err(err).Msg("failed to remove config symlinks")

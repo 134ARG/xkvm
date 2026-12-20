@@ -62,10 +62,25 @@ func (u *UsbGadget) writeGadget() error {
 		}
 	}
 
+	// Append metrics last. Failure to prepare the optional function must
+	// never take the keyboard or boot media down with it.
+	if u.metrics != nil {
+		if err := u.attachMetrics(); err != nil {
+			u.log.Warn().Err(err).Msg("USB host metrics unavailable; keeping standard gadget")
+		}
+	}
+
 	// Bind the gadget to the UDC. This must happen after everything else is in
 	// place, including the function symlinks.
 	udcPath := path.Join(u.kvmGadgetPath, "UDC")
-	if err := os.WriteFile(udcPath, []byte(u.udc), 0644); err != nil {
+	bind := func() error { return os.WriteFile(udcPath, []byte(u.udc), 0644) }
+	err := bind()
+	if err != nil && u.closeMetrics != nil {
+		u.log.Warn().Err(err).Msg("retrying USB bind without host metrics")
+		u.detachMetrics()
+		err = bind()
+	}
+	if err != nil {
 		return fmt.Errorf("failed to bind UDC: %w", err)
 	}
 

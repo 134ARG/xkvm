@@ -47,8 +47,14 @@ type KeysDownState struct {
 	Keys     ByteSlice `json:"keys"`
 }
 
+// HostMetricsHandler consumes a complete USB JSON line synchronously, or nil
+// on disconnect. A nonzero return value requests a matching acknowledgement.
+type HostMetricsHandler func([]byte) uint64
+
 // UsbGadget is a struct that represents a USB gadget.
 type UsbGadget struct {
+	metrics       HostMetricsHandler
+	closeMetrics  func()
 	name          string
 	udc           string
 	kvmGadgetPath string
@@ -110,11 +116,17 @@ const gadgetPath = "/sys/kernel/config/usb_gadget"
 var defaultLogger = logging.GetSubsystemLogger("usbgadget")
 
 // NewUsbGadget creates a new UsbGadget.
-func NewUsbGadget(name string, enabledDevices *Devices, config *Config, logger *zerolog.Logger) (*UsbGadget, error) {
-	return newUsbGadget(name, defaultGadgetConfig, enabledDevices, config, logger)
+func NewUsbGadget(name string, enabledDevices *Devices, config *Config, logger *zerolog.Logger, options ...Option) (*UsbGadget, error) {
+	return newUsbGadget(name, defaultGadgetConfig, enabledDevices, config, logger, options...)
 }
 
-func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDevices *Devices, config *Config, logger *zerolog.Logger) (*UsbGadget, error) {
+type Option func(*UsbGadget)
+
+func WithHostMetrics(receive HostMetricsHandler) Option {
+	return func(u *UsbGadget) { u.metrics = receive }
+}
+
+func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDevices *Devices, config *Config, logger *zerolog.Logger, options ...Option) (*UsbGadget, error) {
 	if logger == nil {
 		logger = defaultLogger
 	}
@@ -148,6 +160,9 @@ func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDev
 		strictMode: config.strictMode,
 
 		logSuppressionCounter: make(map[string]int),
+	}
+	for _, opt := range options {
+		opt(g)
 	}
 	if err := g.Init(); err != nil {
 		logger.Error().Err(err).Msg("failed to init USB gadget")
