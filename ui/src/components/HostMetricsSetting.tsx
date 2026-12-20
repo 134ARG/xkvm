@@ -1,5 +1,6 @@
 import type { HostDisplaySettings } from "@hooks/useHostDisplayConfig";
 import { CheckboxWithLabel } from "@components/Checkbox";
+import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { InputFieldWithLabel } from "@components/InputField";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
 import { m } from "@localizations/messages.js";
@@ -36,6 +37,24 @@ export function HostMetricsSetting({
             onChange={e => saveConfig({ hostMetricsEnabled: e.target.checked }, "hostMetrics")}
           />
         </div>
+        {config.hostMetricsTransport && (
+          <SelectMenuBasic
+            label={m.host_metrics_transport()}
+            description={m.host_metrics_transport_description()}
+            value={config.hostMetricsTransport}
+            disabled={!loaded || saving || !enabled}
+            options={[
+              { value: "usb", label: m.host_metrics_transport_usb() },
+              { value: "tcp", label: m.host_metrics_transport_tcp() },
+            ]}
+            onChange={e =>
+              saveConfig(
+                { hostMetricsTransport: e.target.value === "usb" ? "usb" : "tcp" },
+                "hostMetrics",
+              )
+            }
+          />
+        )}
         <InputFieldWithLabel
           key={config.hostMetricsListenPort}
           label={m.host_metrics_listen_port()}

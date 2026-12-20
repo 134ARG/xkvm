@@ -10,6 +10,7 @@ interface HostDisplayConfig {
   devicePath: string;
   theme: "numeric" | "smart_trends" | "smart_numeric" | "dense" | "triple_bar" | "cpu";
   hostMetricsListenPort: number;
+  hostMetricsTransport?: "usb" | "tcp";
 }
 
 const defaultConfig: HostDisplayConfig = {

@@ -14,6 +14,7 @@ export interface VFDHostMetrics {
   uptimeSec: number | null;
   failedUnits: number | null;
   connected: boolean;
+  transport?: "usb" | "tcp";
   updatedAt: number;
 }
 

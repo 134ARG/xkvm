@@ -228,6 +228,9 @@ export function EnvironmentMetricsBadge({
                     {hostMetrics.connected
                       ? m.environment_metrics_connected()
                       : m.environment_metrics_disconnected()}
+                    {hostMetrics.connected &&
+                      hostMetrics.transport &&
+                      ` · ${hostMetrics.transport.toUpperCase()}`}
                   </span>
                 </div>
 
