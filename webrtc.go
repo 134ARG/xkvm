@@ -30,12 +30,13 @@ type Session struct {
 	videoCodec               int32
 	ControlChannel           *webrtc.DataChannel
 	RPCChannel               atomic.Pointer[webrtc.DataChannel]
-	HidChannel               *webrtc.DataChannel
+	HidChannel               atomic.Pointer[webrtc.DataChannel]
 	shouldUmountVirtualMedia bool
 
 	rpcQueue chan webrtc.DataChannelMessage
 
-	hidRPCAvailable          bool
+	hidVersion               atomic.Uint32
+	absButtons               byte       // owned by the mouse HID queue
 	lastKeepAliveArrivalTime time.Time  // Track when last keep-alive packet arrived
 	lastTimerResetTime       time.Time  // Track when auto-release timer was last reset
 	keepAliveJitterLock      sync.Mutex // Protect jitter compensation timing state
@@ -116,10 +117,10 @@ func (s *Session) GetDiagnosticsInfo() diagnostics.SessionInfo {
 				State: ch.ReadyState().String(),
 			})
 		}
-		if s.HidChannel != nil {
+		if hid := s.HidChannel.Load(); hid != nil {
 			channels = append(channels, diagnostics.DataChannelInfo{
-				Label: s.HidChannel.Label(),
-				State: s.HidChannel.ReadyState().String(),
+				Label: hid.Label(),
+				State: hid.ReadyState().String(),
 			})
 		}
 		info.DataChannels = channels
@@ -410,7 +411,7 @@ func newSession(config SessionConfig, videoCodec int32) (*Session, error) {
 
 		switch d.Label() {
 		case "hidrpc":
-			session.HidChannel = d
+			session.HidChannel.Store(d)
 			d.OnMessage(getOnHidMessageHandler(session, scopedLogger, "hidrpc"))
 		// we won't send anything over the unreliable channels
 		case "hidrpc-unreliable-ordered":

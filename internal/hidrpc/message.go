@@ -39,6 +39,12 @@ func (m *Message) String() string {
 			return fmt.Sprintf("PointerReport{Malformed: %v}", m.d)
 		}
 		return fmt.Sprintf("PointerReport{X: %d, Y: %d, Button: %d}", m.d[0:4], m.d[4:8], m.d[8])
+	case TypeWheelReport:
+		y, x, err := m.WheelReport()
+		if err != nil {
+			return "WheelReport{Malformed}"
+		}
+		return fmt.Sprintf("WheelReport{Y: %d, X: %d}", y, x)
 	case TypeMouseReport:
 		if len(m.d) < 3 {
 			return fmt.Sprintf("MouseReport{Malformed: %v}", m.d)
@@ -68,6 +74,9 @@ func (m *Message) KeypressReport() (KeypressReport, error) {
 		return KeypressReport{}, fmt.Errorf("invalid message type: %d", m.t)
 	}
 
+	if len(m.d) != 2 {
+		return KeypressReport{}, fmt.Errorf("invalid keypress length")
+	}
 	return KeypressReport{
 		Key:   m.d[0],
 		Press: m.d[1] == uint8(1),
@@ -86,6 +95,9 @@ func (m *Message) KeyboardReport() (KeyboardReport, error) {
 		return KeyboardReport{}, fmt.Errorf("invalid message type: %d", m.t)
 	}
 
+	if len(m.d) < 1 || len(m.d) > 1+HidKeyBufferSize {
+		return KeyboardReport{}, fmt.Errorf("invalid keyboard report length")
+	}
 	return KeyboardReport{
 		Modifier: m.d[0],
 		Keys:     m.d[1:],
@@ -109,7 +121,7 @@ const HidKeyBufferSize = 6
 
 // KeyboardMacroReport returns the keyboard macro report from the message.
 func (m *Message) KeyboardMacroReport() (KeyboardMacroReport, error) {
-	if m.t != TypeKeyboardMacroReport {
+	if m.t != TypeKeyboardMacroReport || len(m.d) < 5 {
 		return KeyboardMacroReport{}, fmt.Errorf("invalid message type: %d", m.t)
 	}
 
@@ -182,6 +194,9 @@ func (m *Message) MouseReport() (MouseReport, error) {
 		return MouseReport{}, fmt.Errorf("invalid message type: %d", m.t)
 	}
 
+	if len(m.d) != 3 {
+		return MouseReport{}, fmt.Errorf("invalid mouse report length")
+	}
 	return MouseReport{
 		DX:     int8(m.d[0]),
 		DY:     int8(m.d[1]),
@@ -204,4 +219,12 @@ func (m *Message) KeyboardMacroState() (KeyboardMacroState, error) {
 		State:   m.d[0] == uint8(1),
 		IsPaste: m.d[1] == uint8(1),
 	}, nil
+}
+
+// Wheel reports carry signed vertical and horizontal HID units, in that order.
+func (m Message) WheelReport() (y, x int8, err error) {
+	if m.t != TypeWheelReport || len(m.d) != 2 || m.d[0] == 128 || m.d[1] == 128 {
+		return 0, 0, fmt.Errorf("invalid wheel report")
+	}
+	return int8(m.d[0]), int8(m.d[1]), nil
 }

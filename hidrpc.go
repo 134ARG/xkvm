@@ -13,7 +13,7 @@ import (
 	"github.com/rs/zerolog"
 )
 
-func handleHidRPCMessage(message hidrpc.Message, session *Session) {
+func handleHidRPCMessage(message hidrpc.Message, session *Session, channel string) {
 	// Check if HID operations are suspended during USB reconfiguration
 	if gadget != nil && gadget.IsHidSuspended() {
 		hidRPCLogger.Debug().Msg("HID operations suspended during USB reconfiguration, skipping message")
@@ -24,16 +24,21 @@ func handleHidRPCMessage(message hidrpc.Message, session *Session) {
 
 	switch message.Type() {
 	case hidrpc.TypeHandshake:
-		message, err := hidrpc.NewHandshakeMessage().Marshal()
+		reply, version, err := message.HandshakeReply()
+		hid := session.HidChannel.Load()
+		if err != nil || hid == nil || channel != "hidrpc" || getCurrentSession() != session {
+			return
+		}
+		message, err := reply.Marshal()
 		if err != nil {
 			logger.Warn().Err(err).Msg("failed to marshal handshake message")
 			return
 		}
-		if err := session.HidChannel.Send(message); err != nil {
+		if err := hid.Send(message); err != nil {
 			logger.Warn().Err(err).Msg("failed to send handshake message")
 			return
 		}
-		session.hidRPCAvailable = true
+		session.hidVersion.Store(uint32(version))
 	case hidrpc.TypeKeypressReport, hidrpc.TypeKeyboardReport:
 		rpcErr = handleHidRPCKeyboardInput(message)
 	case hidrpc.TypeKeyboardMacroReport:
@@ -54,7 +59,25 @@ func handleHidRPCMessage(message hidrpc.Message, session *Session) {
 			logger.Warn().Err(err).Msg("failed to get pointer report")
 			return
 		}
+		// A late movement on the lossy channel must never re-press a
+		// button after the corresponding reliable release.
+		if !session.acceptsPointer(channel, pointerReport.Button) {
+			return
+		}
 		rpcErr = rpcAbsMouseReport(pointerReport.X, pointerReport.Y, pointerReport.Button)
+		if rpcErr == nil {
+			session.absButtons = pointerReport.Button
+		}
+	case hidrpc.TypeWheelReport:
+		if session.hidVersion.Load() < 2 {
+			return
+		}
+		y, x, err := message.WheelReport()
+		if err != nil {
+			rpcErr = err
+			break
+		}
+		rpcErr = scrollMouse(y, x)
 	case hidrpc.TypeMouseReport:
 		mouseReport, err := message.MouseReport()
 		if err != nil {
@@ -69,6 +92,12 @@ func handleHidRPCMessage(message hidrpc.Message, session *Session) {
 	if rpcErr != nil {
 		logHidRPCError(rpcErr)
 	}
+}
+
+// v1 sent every absolute report on the lossy channel. In v2 the first
+// report and every change of button state are sent reliably.
+func (s *Session) acceptsPointer(channel string, buttons byte) bool {
+	return s.hidVersion.Load() < 2 || channel == "hidrpc" || buttons == s.absButtons
 }
 
 var (
@@ -130,7 +159,7 @@ func onHidMessage(msg hidQueueMessage, session *Session) {
 
 	// The queues already run independently. Starting a goroutine per
 	// report would let a timed-out write outlive its position in the queue.
-	handleHidRPCMessage(message, session)
+	handleHidRPCMessage(message, session, msg.channel)
 	scopedLogger.Debug().Dur("duration", time.Since(t)).Msg("HID RPC message handled")
 }
 
@@ -224,10 +253,11 @@ func reportHidRPC(params any, session *Session) {
 		return
 	}
 
-	if !session.hidRPCAvailable || session.HidChannel == nil {
+	hid := session.HidChannel.Load()
+	if session.hidVersion.Load() == 0 || hid == nil {
 		logger.Warn().
-			Bool("hidRPCAvailable", session.hidRPCAvailable).
-			Bool("HidChannel", session.HidChannel != nil).
+			Bool("hidRPCAvailable", session.hidVersion.Load() != 0).
+			Bool("HidChannel", hid != nil).
 			Msg("HID RPC is not available, skipping reportHidRPC")
 		return
 	}
@@ -257,7 +287,7 @@ func reportHidRPC(params any, session *Session) {
 		return
 	}
 
-	if err := session.HidChannel.Send(message); err != nil {
+	if err := hid.Send(message); err != nil {
 		if errors.Is(err, io.ErrClosedPipe) {
 			logger.Debug().Err(err).Msg("HID RPC channel closed, skipping reportHidRPC")
 			return
@@ -267,14 +297,14 @@ func reportHidRPC(params any, session *Session) {
 }
 
 func (s *Session) reportHidRPCKeyboardLedState(state usbgadget.KeyboardState) {
-	if !s.hidRPCAvailable {
+	if s.hidVersion.Load() == 0 {
 		writeJSONRPCEvent("keyboardLedState", state, s)
 	}
 	reportHidRPC(state, s)
 }
 
 func (s *Session) reportHidRPCKeysDownState(state usbgadget.KeysDownState) {
-	if !s.hidRPCAvailable {
+	if s.hidVersion.Load() == 0 {
 		usbLogger.Debug().Interface("state", state).Msg("reporting keys down state")
 		writeJSONRPCEvent("keysDownState", state, s)
 	}
@@ -283,7 +313,7 @@ func (s *Session) reportHidRPCKeysDownState(state usbgadget.KeysDownState) {
 }
 
 func (s *Session) reportHidRPCKeyboardMacroState(state hidrpc.KeyboardMacroState) {
-	if !s.hidRPCAvailable {
+	if s.hidVersion.Load() == 0 {
 		writeJSONRPCEvent("keyboardMacroState", state, s)
 	}
 	reportHidRPC(state, s)

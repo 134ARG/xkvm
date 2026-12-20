@@ -25,7 +25,7 @@ const (
 )
 
 const (
-	Version byte = 0x01 // Version of the HID RPC protocol
+	Version byte = 0x02 // v2: XY wheel and reliable absolute button transitions
 )
 
 // GetQueueIndex returns the index of the queue to which the message should be enqueued.
@@ -71,10 +71,12 @@ func Marshal(message *Message) ([]byte, error) {
 }
 
 // NewHandshakeMessage creates a new handshake message.
-func NewHandshakeMessage() *Message {
+func NewHandshakeMessage() *Message { return handshake(Version) }
+
+func handshake(version byte) *Message {
 	return &Message{
 		t: TypeHandshake,
-		d: []byte{Version},
+		d: []byte{version},
 	}
 }
 
@@ -120,4 +122,13 @@ func NewKeyboardMacroStateMessage(state bool, isPaste bool) *Message {
 		t: TypeKeyboardMacroState,
 		d: data,
 	}
+}
+
+// Negotiate the lower version. A v1 client rejects a v2 response.
+func (m Message) HandshakeReply() (*Message, byte, error) {
+	if m.t != TypeHandshake || len(m.d) != 1 || m.d[0] == 0 {
+		return nil, 0, fmt.Errorf("invalid HID handshake")
+	}
+	v := min(m.d[0], Version)
+	return handshake(v), v, nil
 }
