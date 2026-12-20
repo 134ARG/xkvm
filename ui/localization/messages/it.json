@@ -694,7 +694,7 @@
     "network_ll_dp_disabled": "Disattivato",
     "network_ll_dp_title": "LLDP",
     "network_mac_address_copy_error": "Impossibile copiare l'indirizzo MAC",
-    "network_mac_address_copy_success": "Indirizzo MAC { mac } copiato negli appunti",
+    "network_mac_address_copy_success": "Indirizzo MAC {mac} copiato negli appunti",
     "network_mac_address_description": "Identificatore hardware per l'interfaccia di rete",
     "network_mac_address_title": "Indirizzo MAC",
     "network_mdns_auto": "Auto",

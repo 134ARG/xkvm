@@ -750,7 +750,7 @@
     "network_ll_dp_disabled": "Disabled",
     "network_ll_dp_title": "LLDP",
     "network_mac_address_copy_error": "Failed to copy MAC address",
-    "network_mac_address_copy_success": "MAC address { mac } copied to clipboard",
+    "network_mac_address_copy_success": "MAC address {mac} copied to clipboard",
     "network_mac_address_description": "Hardware identifier for the network interface",
     "network_mac_address_title": "MAC Address",
     "network_manual_config_files": "Manual configuration files (/etc/network/interfaces, /etc/netplan/)",

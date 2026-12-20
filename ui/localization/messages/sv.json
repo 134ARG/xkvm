@@ -694,7 +694,7 @@
     "network_ll_dp_disabled": "Inaktiverad",
     "network_ll_dp_title": "LLDP",
     "network_mac_address_copy_error": "Misslyckades med att kopiera MAC-adressen",
-    "network_mac_address_copy_success": "MAC-adress { mac } kopierad till urklipp",
+    "network_mac_address_copy_success": "MAC-adress {mac} kopierad till urklipp",
     "network_mac_address_description": "Maskinvaruidentifierare för nätverksgränssnittet",
     "network_mac_address_title": "MAC-adress",
     "network_mdns_auto": "Auto",

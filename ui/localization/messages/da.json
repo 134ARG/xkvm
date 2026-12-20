@@ -694,7 +694,7 @@
     "network_ll_dp_disabled": "Deaktiveret",
     "network_ll_dp_title": "LLDP",
     "network_mac_address_copy_error": "Kunne ikke kopiere MAC-adressen",
-    "network_mac_address_copy_success": "MAC-adresse { mac } kopieret til udklipsholder",
+    "network_mac_address_copy_success": "MAC-adresse {mac} kopieret til udklipsholder",
     "network_mac_address_description": "Hardware-identifikator for netværksgrænsefladen",
     "network_mac_address_title": "MAC-adresse",
     "network_mdns_auto": "Auto",

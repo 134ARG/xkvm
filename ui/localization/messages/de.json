@@ -694,7 +694,7 @@
     "network_ll_dp_disabled": "Deaktiviert",
     "network_ll_dp_title": "LLDP",
     "network_mac_address_copy_error": "MAC-Adresse konnte nicht kopiert werden",
-    "network_mac_address_copy_success": "MAC-Adresse { mac } in die Zwischenablage kopiert",
+    "network_mac_address_copy_success": "MAC-Adresse {mac} in die Zwischenablage kopiert",
     "network_mac_address_description": "Hardwarekennung für die Netzwerkschnittstelle",
     "network_mac_address_title": "MAC-Adresse",
     "network_mdns_auto": "Auto",

@@ -694,7 +694,7 @@
     "network_ll_dp_disabled": "Desactivado",
     "network_ll_dp_title": "LLDP",
     "network_mac_address_copy_error": "No se pudo copiar la dirección MAC",
-    "network_mac_address_copy_success": "Dirección MAC { mac } copiada al portapapeles",
+    "network_mac_address_copy_success": "Dirección MAC {mac} copiada al portapapeles",
     "network_mac_address_description": "Identificador de hardware para la interfaz de red",
     "network_mac_address_title": "Dirección MAC",
     "network_mdns_auto": "Auto",
