@@ -2,6 +2,25 @@
 
 This document summarizes the major changes made to XKVM during its evolution from the original JetKVM embedded system to a full Linux-based KVM-over-IP solution.
 
+## Version 0.2.5 (2026-12-20)
+
+### Video and rendering
+- CAS sharpening now runs at the source resolution by default. Both source and display resolution modes fit the window without cropping the desktop or changing mouse coordinates.
+- Added a single-pass WebGPU renderer with WebGL fallback and a five-sample path at 1:1. Resizing and adjusting colors no longer rebuild the renderer.
+- Connection statistics now show the active renderer, WebGPU fallback reason and GPU timing availability.
+
+### Keyboard, mouse and USB
+- Preserved relative mouse movement, including large deltas, and coalesced high-frequency raw pointer events where supported.
+- Added horizontal scrolling, a scroll direction setting and mouse side buttons. HID RPC v2 sends button transitions reliably and supports binary wheel reports while retaining compatibility with v1.
+- Fixed stuck buttons and stale input during session handover, processed keyboard replies once per channel and resolved HID device nodes dynamically after USB reconfiguration.
+
+### Host metrics
+- Added USB transport for the Linux Host Agent. The agent falls back to a configured TCP address and switches back to USB after receiving an acknowledgement. The host monitor shows the active transport.
+- Existing configurations stay on TCP. To use USB, update the Host Agent, select **Prefer USB (TCP fallback)** under **Settings → Hardware → Host metrics**, then restart XKVM.
+
+### Backend updates
+- Added resumable downloads with retries for stalled transfers instead of a total download deadline. XKVM verifies the package checksum, identity, version, architecture and archive integrity before installation.
+
 ## Version 0.2.4 (2026-12-14)
 
 ### Video
