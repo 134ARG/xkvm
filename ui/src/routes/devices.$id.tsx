@@ -121,7 +121,7 @@ export default function KvmIdRoute() {
   const authMode = "authMode" in loaderResp ? loaderResp.authMode : null;
 
   const params = useParams() as { id: string };
-  const { sidebarView, setSidebarView, disableVideoFocusTrap } = useUiStore();
+  const { sidebarView, setSidebarView, disableVideoFocusTrap, statusPopoverOpen } = useUiStore();
   // const [] = useSearchParams();
 
   const {
@@ -866,7 +866,7 @@ export default function KvmIdRoute() {
       */}
       <div className="relative h-full">
         <FocusTrap
-          paused={disableVideoFocusTrap}
+          paused={disableVideoFocusTrap || statusPopoverOpen}
           focusTrapOptions={{
             allowOutsideClick: true,
             escapeDeactivates: false,

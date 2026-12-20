@@ -114,7 +114,7 @@ interface ButtonContentPropsType {
   loading?: boolean;
 }
 
-function ButtonContent(props: ButtonContentPropsType) {
+export function ButtonContent(props: ButtonContentPropsType) {
   const { text, LeadingIcon, TrailingIcon, fullWidth, className, textAlign, loading } = props;
 
   // Based on the size prop, we'll use the corresponding variant classnames

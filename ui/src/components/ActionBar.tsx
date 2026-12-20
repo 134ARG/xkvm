@@ -203,14 +203,8 @@ export default function Actionbar({
         </div>
 
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-          <EnvironmentMetricsBadge
-            onOpen={() => setDisableVideoFocusTrap(true)}
-            onOpenChange={checkIfStateChanged}
-          />
-          <ATXPowerControlBadge
-            onOpen={() => setDisableVideoFocusTrap(true)}
-            onOpenChange={checkIfStateChanged}
-          />
+          <EnvironmentMetricsBadge />
+          <ATXPowerControlBadge />
 
           <Popover>
             <PopoverButton as={Fragment}>

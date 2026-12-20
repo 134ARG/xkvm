@@ -1,4 +1,3 @@
-import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import {
   LuArrowDown,
   LuArrowUp,
@@ -10,15 +9,10 @@ import {
 } from "react-icons/lu";
 
 import { cx } from "@/cva.config";
+import { StatusPopover } from "@components/StatusPopover";
 import { useEnvironmentMetrics } from "@hooks/useEnvironmentMetrics";
 import { useVFDHostMetrics } from "@hooks/useVFDHostMetrics";
 import { m } from "@localizations/messages.js";
-
-export const statusBadgeButtonClassName =
-  "hidden h-[24.5px] items-center gap-x-2 rounded-sm border border-slate-800/20 px-2 text-xs font-medium text-slate-700 transition hover:bg-blue-50/80 md:flex dark:border-slate-300/20 dark:text-slate-200 dark:hover:bg-slate-800";
-
-export const statusPopoverPanelClassName =
-  "z-10 rounded-sm border border-slate-800/20 bg-white shadow-lg dark:border-slate-300/20 dark:bg-slate-900";
 
 function formatMetric(value: number | null | undefined, suffix: string) {
   return value == null ? "-" : `${value.toFixed(1)}${suffix}`;
@@ -125,13 +119,7 @@ function MetricTile({
   );
 }
 
-export function EnvironmentMetricsBadge({
-  onOpen,
-  onOpenChange,
-}: {
-  onOpen?: () => void;
-  onOpenChange?: (open: boolean) => void;
-}) {
+export function EnvironmentMetricsBadge() {
   const { metrics, supported, stale } = useEnvironmentMetrics();
   const { metrics: hostMetrics } = useVFDHostMetrics();
 
@@ -140,151 +128,138 @@ export function EnvironmentMetricsBadge({
   const socTemp = formatMetric(metrics.socTemperatureC, "°C");
 
   return (
-    <Popover>
-      <PopoverButton
-        title={m.environment_metrics_title()}
-        className={cx(statusBadgeButtonClassName, stale && "opacity-60")}
-        onClick={onOpen}
-      >
-        <span className="flex items-center gap-x-1">
-          <LuThermometer className="h-3.5 w-3.5 text-red-500" />
-          {caseTemp}
+    <StatusPopover
+      title={m.environment_metrics_title()}
+      className="hidden md:block"
+      panelClassName="w-[390px] p-4"
+      label={
+        <span className={cx("flex items-center gap-x-2 tabular-nums", stale && "opacity-60")}>
+          <span className="flex items-center gap-x-1">
+            <LuThermometer className="h-3.5 w-3.5 text-red-500" />
+            {caseTemp}
+          </span>
+          <span className="flex items-center gap-x-1">
+            <LuDroplets className="h-3.5 w-3.5 text-blue-500" />
+            {humidity}
+          </span>
+          <span className="flex items-center gap-x-1">
+            <LuCpu className="h-3.5 w-3.5 text-slate-500" />
+            {socTemp}
+          </span>
         </span>
-        <span className="flex items-center gap-x-1">
-          <LuDroplets className="h-3.5 w-3.5 text-blue-500" />
-          {humidity}
-        </span>
-        <span className="flex items-center gap-x-1">
-          <LuCpu className="h-3.5 w-3.5 text-slate-500" />
-          {socTemp}
-        </span>
-      </PopoverButton>
-      <PopoverPanel
-        anchor="bottom end"
-        transition
-        className={cx(
-          statusPopoverPanelClassName,
-          "w-[390px] p-4",
-          "origin-top transition duration-200 ease-out data-closed:translate-y-2 data-closed:opacity-0",
-        )}
-      >
-        {({ open }) => {
-          onOpenChange?.(open);
-          return (
-            <div className="space-y-4">
-              <section className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    {m.environment_metrics_device()}
-                  </h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    {!supported
-                      ? m.environment_metrics_unsupported()
-                      : stale
-                        ? m.environment_metrics_stale()
-                        : m.environment_metrics_live()}
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <MetricTile
-                    icon={<LuThermometer className="h-3.5 w-3.5 text-red-500" />}
-                    label={m.environment_metrics_case()}
-                    value={caseTemp}
-                  />
-                  <MetricTile
-                    icon={<LuDroplets className="h-3.5 w-3.5 text-blue-500" />}
-                    label={m.environment_metrics_humidity()}
-                    value={humidity}
-                  />
-                  <MetricTile
-                    icon={<LuCpu className="h-3.5 w-3.5 text-slate-500" />}
-                    label="SoC"
-                    value={socTemp}
-                  />
-                </div>
-              </section>
+      }
+    >
+      <div className="space-y-4">
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
+              {m.environment_metrics_device()}
+            </h3>
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              {!supported
+                ? m.environment_metrics_unsupported()
+                : stale
+                  ? m.environment_metrics_stale()
+                  : m.environment_metrics_live()}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <MetricTile
+              icon={<LuThermometer className="h-3.5 w-3.5 text-red-500" />}
+              label={m.environment_metrics_case()}
+              value={caseTemp}
+            />
+            <MetricTile
+              icon={<LuDroplets className="h-3.5 w-3.5 text-blue-500" />}
+              label={m.environment_metrics_humidity()}
+              value={humidity}
+            />
+            <MetricTile
+              icon={<LuCpu className="h-3.5 w-3.5 text-slate-500" />}
+              label="SoC"
+              value={socTemp}
+            />
+          </div>
+        </section>
 
-              <div className="h-px bg-slate-800/10 dark:bg-slate-300/20" />
+        <div className="h-px bg-slate-800/10 dark:bg-slate-300/20" />
 
-              <section className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-                    {m.environment_metrics_host()}
-                  </h3>
-                  <span
-                    className={cx(
-                      "inline-flex items-center gap-x-1.5 text-xs",
-                      hostMetrics.connected
-                        ? "text-green-600 dark:text-green-400"
-                        : "text-slate-500 dark:text-slate-400",
-                    )}
-                  >
-                    <span
-                      className={cx(
-                        "h-1.5 w-1.5 rounded-full",
-                        hostMetrics.connected ? "bg-green-500" : "bg-slate-400",
-                      )}
-                    />
-                    {hostMetrics.connected
-                      ? m.environment_metrics_connected()
-                      : m.environment_metrics_disconnected()}
-                    {hostMetrics.connected &&
-                      hostMetrics.transport &&
-                      ` · ${hostMetrics.transport.toUpperCase()}`}
-                  </span>
-                </div>
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
+              {m.environment_metrics_host()}
+            </h3>
+            <span
+              className={cx(
+                "inline-flex items-center gap-x-1.5 text-xs",
+                hostMetrics.connected
+                  ? "text-green-600 dark:text-green-400"
+                  : "text-slate-500 dark:text-slate-400",
+              )}
+            >
+              <span
+                className={cx(
+                  "h-1.5 w-1.5 rounded-full",
+                  hostMetrics.connected ? "bg-green-500" : "bg-slate-400",
+                )}
+              />
+              {hostMetrics.connected
+                ? m.environment_metrics_connected()
+                : m.environment_metrics_disconnected()}
+              {hostMetrics.connected &&
+                hostMetrics.transport &&
+                ` · ${hostMetrics.transport.toUpperCase()}`}
+            </span>
+          </div>
 
-                <div className="space-y-3">
-                  <UsageBar label="CPU" value={hostMetrics.cpuUtil} tone="blue" />
-                  <UsageBar label="RAM" value={hostMetrics.ramUtil} tone="green" />
-                  <UsageBar label="GPU" value={hostMetrics.gpuUtil} tone="violet" />
-                </div>
+          <div className="space-y-3">
+            <UsageBar label="CPU" value={hostMetrics.cpuUtil} tone="blue" />
+            <UsageBar label="RAM" value={hostMetrics.ramUtil} tone="green" />
+            <UsageBar label="GPU" value={hostMetrics.gpuUtil} tone="violet" />
+          </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  <HostDetail
-                    icon={<LuThermometer className="h-3.5 w-3.5 text-red-500" />}
-                    label="CPU"
-                    value={formatMetric(hostMetrics.cpuTemp, "°C")}
-                  />
-                  <HostDetail
-                    icon={<LuThermometer className="h-3.5 w-3.5 text-red-500" />}
-                    label="GPU"
-                    value={formatMetric(hostMetrics.gpuTemp, "°C")}
-                  />
-                  <HostDetail
-                    icon={<LuClock3 className="h-3.5 w-3.5 text-slate-500" />}
-                    label={m.environment_metrics_uptime()}
-                    value={formatUptime(hostMetrics.uptimeSec)}
-                  />
-                  <HostDetail
-                    icon={<LuArrowDown className="h-3.5 w-3.5 text-blue-500" />}
-                    label={m.environment_metrics_received()}
-                    value={formatBytes(hostMetrics.netRxBytes)}
-                  />
-                  <HostDetail
-                    icon={<LuArrowUp className="h-3.5 w-3.5 text-green-500" />}
-                    label={m.environment_metrics_sent()}
-                    value={formatBytes(hostMetrics.netTxBytes)}
-                  />
-                  <HostDetail
-                    icon={
-                      <LuTriangleAlert
-                        className={cx(
-                          "h-3.5 w-3.5",
-                          (hostMetrics.failedUnits ?? 0) > 0 ? "text-red-500" : "text-slate-500",
-                        )}
-                      />
-                    }
-                    label={m.environment_metrics_failed_units()}
-                    value={formatPlain(hostMetrics.failedUnits)}
-                    alert={(hostMetrics.failedUnits ?? 0) > 0}
-                  />
-                </div>
-              </section>
-            </div>
-          );
-        }}
-      </PopoverPanel>
-    </Popover>
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <HostDetail
+              icon={<LuThermometer className="h-3.5 w-3.5 text-red-500" />}
+              label="CPU"
+              value={formatMetric(hostMetrics.cpuTemp, "°C")}
+            />
+            <HostDetail
+              icon={<LuThermometer className="h-3.5 w-3.5 text-red-500" />}
+              label="GPU"
+              value={formatMetric(hostMetrics.gpuTemp, "°C")}
+            />
+            <HostDetail
+              icon={<LuClock3 className="h-3.5 w-3.5 text-slate-500" />}
+              label={m.environment_metrics_uptime()}
+              value={formatUptime(hostMetrics.uptimeSec)}
+            />
+            <HostDetail
+              icon={<LuArrowDown className="h-3.5 w-3.5 text-blue-500" />}
+              label={m.environment_metrics_received()}
+              value={formatBytes(hostMetrics.netRxBytes)}
+            />
+            <HostDetail
+              icon={<LuArrowUp className="h-3.5 w-3.5 text-green-500" />}
+              label={m.environment_metrics_sent()}
+              value={formatBytes(hostMetrics.netTxBytes)}
+            />
+            <HostDetail
+              icon={
+                <LuTriangleAlert
+                  className={cx(
+                    "h-3.5 w-3.5",
+                    (hostMetrics.failedUnits ?? 0) > 0 ? "text-red-500" : "text-slate-500",
+                  )}
+                />
+              }
+              label={m.environment_metrics_failed_units()}
+              value={formatPlain(hostMetrics.failedUnits)}
+              alert={(hostMetrics.failedUnits ?? 0) > 0}
+            />
+          </div>
+        </section>
+      </div>
+    </StatusPopover>
   );
 }

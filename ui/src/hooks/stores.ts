@@ -54,6 +54,7 @@ export interface UIState {
   sidebarView: AvailableSidebarViews | null;
   setSidebarView: (view: AvailableSidebarViews | null) => void;
 
+  statusPopoverOpen: boolean;
   disableVideoFocusTrap: boolean;
   setDisableVideoFocusTrap: (enabled: boolean) => void;
 
@@ -78,6 +79,7 @@ export const useUiStore = create<UIState>(set => ({
   sidebarView: null,
   setSidebarView: (view: AvailableSidebarViews | null) => set({ sidebarView: view }),
 
+  statusPopoverOpen: false,
   disableVideoFocusTrap: false,
   setDisableVideoFocusTrap: (enabled: boolean) => set({ disableVideoFocusTrap: enabled }),
 
