@@ -62,6 +62,9 @@ func setMassStorageImage(imagePath string) error {
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		err = writeFile(filePath, imagePath)
 		if err == nil {
+			if imagePath != "" {
+				events.Note("media.mounted", mediaLabel(imagePath))
+			}
 			return nil
 		}
 		if !errors.Is(err, syscall.EBUSY) || attempt == maxAttempts-1 {
@@ -202,8 +205,12 @@ func rpcGetVirtualMediaState() (*VirtualMediaState, error) {
 func rpcUnmountImage() error {
 	virtualMediaStateMutex.Lock()
 	defer virtualMediaStateMutex.Unlock()
+	mounted, _ := getMassStorageImage()
 	if err := ejectMassStorage(); err != nil {
 		logger.Warn().Err(err).Msg("Remove Mass Storage Image Error")
+		events.Note("media.failed", mediaLabel(mounted))
+	} else if mounted != "" {
+		events.Note("media.unmounted", mediaLabel(mounted))
 	}
 	//TODO: check if we still need it
 	time.Sleep(500 * time.Millisecond)

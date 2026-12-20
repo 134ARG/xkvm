@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/134ARG/xkvm/internal/confparser"
+	"github.com/134ARG/xkvm/internal/hostevents"
 	"github.com/134ARG/xkvm/internal/logging"
 	"github.com/134ARG/xkvm/internal/network/types"
 	"github.com/134ARG/xkvm/internal/usbgadget"
@@ -84,6 +85,7 @@ func (m *KeyboardMacro) Validate() error {
 }
 
 type Config struct {
+	HostEventLog hostevents.Config `json:"host_event_log"`
 	videostream.Tuning
 	CloudURL              string               `json:"cloud_url"`
 	PublicIPv4Endpoint    string               `json:"public_ipv4_endpoint"`
@@ -163,6 +165,7 @@ var (
 
 func getDefaultConfig() Config {
 	return Config{
+		HostEventLog:       hostevents.Defaults(),
 		CloudURL:           DefaultAPIURL,
 		PublicIPv4Endpoint: "",
 		PublicIPv6Endpoint: "",
@@ -291,6 +294,12 @@ func LoadConfig() {
 		loadedConfig.Tuning = videostream.DefaultTuning()
 	}
 
+	if err := loadedConfig.HostEventLog.Validate(); err != nil {
+		logger.Warn().Err(err).Msg("invalid host event retention; using default limits")
+		enabled := loadedConfig.HostEventLog.Enabled
+		loadedConfig.HostEventLog = hostevents.Defaults()
+		loadedConfig.HostEventLog.Enabled = enabled
+	}
 	if loadedConfig.HostMetricsTransport != hostMetricsUSB {
 		loadedConfig.HostMetricsTransport = hostMetricsTCP
 	}

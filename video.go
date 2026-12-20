@@ -211,7 +211,10 @@ func doVideoSleepModeTicker(ctx context.Context, duration time.Duration) {
 			}
 
 			nativeLogger.Trace().Msg("entering HDMI sleep mode")
-			_ = nativeInstance.VideoSetSleepMode(true)
+			events.VideoSleep(true)
+			if err := nativeInstance.VideoSetSleepMode(true); err != nil {
+				events.VideoSleep(false)
+			}
 		case <-ctx.Done():
 			nativeLogger.Trace().Msg("HDMI sleep mode ticker stopped")
 			return

@@ -26,6 +26,7 @@ func monotonicUS() uint64 {
 }
 
 func restoreNativeVideo() {
+	events.Note("xkvm.native_restart", "")
 	videoSessionMu.Lock()
 	defer videoSessionMu.Unlock()
 	if cs := getCurrentSession(); cs != nil {
@@ -59,6 +60,7 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 		MaxRestartAttempts:   config.NativeMaxRestart,
 		OnNativeRestart:      restoreNativeVideo,
 		OnVideoStateChange: func(state native.VideoState) {
+			events.HDMI(state.Ready, state.Error, state.Width, state.Height, state.FramePerSecond)
 			previous := lastVideoState.Swap(&state)
 			if previous == nil || previous.Ready != state.Ready {
 				videoSessionMu.Lock()

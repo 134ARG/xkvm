@@ -97,6 +97,7 @@ func runATXControl() {
 			hdd := hddAvailable && hddValue == config.GPIOHddLedActiveHigh
 			hdd = pwr && hdd
 
+			events.Power(pwrAvailable, pwr)
 			atxStateAvailable.Store(pwrAvailable)
 			ledPWRState.Store(pwr)
 			ledHDDState.Store(hdd)

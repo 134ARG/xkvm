@@ -151,6 +151,7 @@ func checkUSBState() {
 	defer usbStateLock.Unlock()
 
 	newState := gadget.GetUsbState()
+	events.USB(newState)
 
 	usbLogger.Trace().Str("old", usbState).Str("new", newState).Msg("Checking USB state")
 

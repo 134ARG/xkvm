@@ -35,6 +35,7 @@ func Main() {
 	}
 
 	LoadConfig()
+	startEventLog()
 	if err := encoderClock.Recover(); err != nil {
 		nativeLogger.Warn().Err(err).Msg("could not recover previous VENC frequency floor")
 	}
@@ -162,6 +163,8 @@ func Main() {
 	if err := encoderClock.Close(); err != nil {
 		nativeLogger.Warn().Err(err).Msg("could not restore VENC frequency floor")
 	}
+	events.Note("xkvm.stopping", "")
+	eventLog.Close()
 	shutdownVU()
 	if gadget != nil {
 		if err := gadget.Close(); err != nil {

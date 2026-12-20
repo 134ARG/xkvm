@@ -414,9 +414,9 @@ func rpcGetUsbEmulationState() (bool, error) {
 
 func rpcSetUsbEmulationState(enabled bool) error {
 	if enabled {
-		return gadget.BindUDC()
+		return events.USBChange("usb.enabled", gadget.BindUDC)
 	} else {
-		return gadget.UnbindUDC()
+		return events.USBChange("usb.disabled", gadget.UnbindUDC)
 	}
 }
 
@@ -627,20 +627,26 @@ func rpcSetActiveExtension(extensionId string) error {
 }
 
 func rpcSetATXPowerAction(action string) error {
-	logger.Debug().Str("action", action).Msg("Executing ATX power action")
+	var press func(time.Duration) error
+	duration := 200 * time.Millisecond
 	switch action {
 	case "power-short":
-		logger.Debug().Msg("Simulating short power button press")
-		return pressATXPowerButton(200 * time.Millisecond)
+		press = pressATXPowerButton
 	case "power-long":
-		logger.Debug().Msg("Simulating long power button press")
-		return pressATXPowerButton(5 * time.Second)
+		press = pressATXPowerButton
+		duration = 5 * time.Second
 	case "reset":
-		logger.Debug().Msg("Simulating reset button press")
-		return pressATXResetButton(200 * time.Millisecond)
+		press = pressATXResetButton
 	default:
 		return fmt.Errorf("invalid action: %s", action)
 	}
+	logger.Debug().Str("action", action).Msg("Executing ATX power action")
+	events.Note("power.request", action)
+	err := press(duration)
+	if err != nil {
+		events.Note("power.failed", action)
+	}
+	return err
 }
 
 type ATXState struct {
@@ -825,7 +831,7 @@ func rpcGetUsbDevices() (usbgadget.Devices, error) {
 }
 
 func updateUsbRelatedConfig() error {
-	if err := gadget.UpdateGadgetConfig(); err != nil {
+	if err := events.USBChange("usb.reconfigured", gadget.UpdateGadgetConfig); err != nil {
 		return fmt.Errorf("failed to write gadget config: %w", err)
 	}
 	if err := SaveConfig(); err != nil {
@@ -1028,9 +1034,11 @@ func (s *Session) executeKeyboardMacro(macro []hidrpc.KeyboardMacroStep) error {
 var keyboardClearStateKeys = make([]byte, hidrpc.HidKeyBufferSize)
 
 var rpcHandlers = map[string]RPCHandler{
-	"ping":            {Func: rpcPing},
-	"getDeviceID":     {Func: rpcGetDeviceID},
-	"getNetworkState": {Func: rpcGetNetworkState},
+	"ping":               {Func: rpcPing},
+	"getHostEvents":      {Func: rpcGetHostEvents, Params: []string{"query"}},
+	"setHostEventConfig": {Func: rpcSetHostEventConfig, Params: []string{"settings"}},
+	"getDeviceID":        {Func: rpcGetDeviceID},
+	"getNetworkState":    {Func: rpcGetNetworkState},
 	// "getNetworkSettings" is deprecated - network config is read-only, use getNetworkState instead
 	"getNetworkSettings":   {Func: rpcGetNetworkSettingsDeprecated},
 	"setNetworkSettings":   {Func: rpcSetNetworkSettings, Params: []string{"settings"}},
