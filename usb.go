@@ -84,11 +84,13 @@ func rpcRelMouseReport(dx int8, dy int8, buttons uint8) error {
 	return gadget.RelMouseReport(dx, dy, buttons)
 }
 
-func rpcWheelReport(wheelY int8) error {
+func rpcWheelReport(wheelY int8) error { return scrollMouse(wheelY, 0) }
+
+func scrollMouse(wheelY, wheelX int8) error {
 	if gadget == nil || !gadget.IsInitialized() {
 		return fmt.Errorf("USB gadget not initialized")
 	}
-	return gadget.AbsMouseWheelReport(wheelY)
+	return gadget.WheelReport(wheelY, wheelX)
 }
 
 func rpcGetKeyboardLedState() (state usbgadget.KeyboardState) {

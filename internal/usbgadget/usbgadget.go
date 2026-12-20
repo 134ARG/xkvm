@@ -60,13 +60,15 @@ type UsbGadget struct {
 	configLock    sync.Mutex
 	lifecycleLock sync.Mutex
 
-	keyboardWriteHidFile *os.File
-	keyboardReadHidFile  *os.File
-	keyboardLock         sync.Mutex
-	absMouseHidFile      *os.File
-	absMouseLock         sync.Mutex
-	relMouseHidFile      *os.File
-	relMouseLock         sync.Mutex
+	keyboardWriteHidFile   *os.File
+	keyboardReadHidFile    *os.File
+	keyboardLock           sync.Mutex
+	absMouseHidFile        *os.File
+	absMouseLock           sync.Mutex
+	absX, absY             int
+	absButtons, relButtons byte
+	relMouseHidFile        *os.File
+	relMouseLock           sync.Mutex
 
 	keyboardState byte          // keyboard latched state (NumLock, CapsLock, ScrollLock, Compose, Kana)
 	keysDownState KeysDownState // keyboard dynamic state (modifier keys and pressed keys)
@@ -187,6 +189,7 @@ func (u *UsbGadget) CloseHidFiles() {
 	u.keyboardLock.Unlock()
 
 	u.absMouseLock.Lock()
+	u.absButtons = 0
 	if u.absMouseHidFile != nil {
 		u.absMouseHidFile.Close()
 		u.absMouseHidFile = nil
@@ -195,6 +198,7 @@ func (u *UsbGadget) CloseHidFiles() {
 	u.absMouseLock.Unlock()
 
 	u.relMouseLock.Lock()
+	u.relButtons = 0
 	if u.relMouseHidFile != nil {
 		u.relMouseHidFile.Close()
 		u.relMouseHidFile = nil
@@ -250,7 +254,7 @@ func (u *UsbGadget) releaseHidStateBeforeClose() {
 	if u.enabledDevices.AbsoluteMouse {
 		u.absMouseLock.Lock()
 		if u.absMouseHidFile != nil {
-			if _, err := u.writeWithTimeout(u.absMouseHidFile, []byte{1, 0, 0, 0, 0, 0}); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+			if _, err := u.writeWithTimeout(u.absMouseHidFile, absoluteReport(u.absX, u.absY, 0)); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
 				u.log.Warn().Err(err).Msg("failed to release absolute mouse buttons before HID close")
 			}
 		}
@@ -260,7 +264,7 @@ func (u *UsbGadget) releaseHidStateBeforeClose() {
 	if u.enabledDevices.RelativeMouse {
 		u.relMouseLock.Lock()
 		if u.relMouseHidFile != nil {
-			if _, err := u.writeWithTimeout(u.relMouseHidFile, []byte{0, 0, 0, 0}); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
+			if _, err := u.writeWithTimeout(u.relMouseHidFile, relativeReport(0, 0, 0, 0, 0)); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
 				u.log.Warn().Err(err).Msg("failed to release relative mouse buttons before HID close")
 			}
 		}

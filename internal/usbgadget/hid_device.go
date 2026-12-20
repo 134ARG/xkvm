@@ -35,8 +35,8 @@ func (u *UsbGadget) hidDevicePath(key string) (string, error) {
 // devices. The caller must hold the relevant device lock.
 //
 // It lazily opens the device by function name (O_RDWR) into *file, writes data with
-// the given timeout, and manages the handle on failure. A deadline timeout drops
-// one report and returns nil (the host endpoint is full); on
+// the given timeout, and manages the handle on failure. A deadline timeout leaves
+// the handle open for the next report (the host endpoint is full); on
 // any other error the handle is closed so the next call reopens it.
 //
 // HID operations suspended during USB reconfiguration are skipped here, under the
@@ -61,7 +61,7 @@ func (u *UsbGadget) hidWriteLocked(file **os.File, key string, data []byte, time
 
 	if _, err := u.writeWithTimeoutDuration(*file, data, timeout); err != nil {
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			return nil
+			return err
 		}
 		devicePath := (*file).Name()
 		(*file).Close()

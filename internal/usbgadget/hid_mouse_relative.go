@@ -12,7 +12,7 @@ var relativeMouseConfig = gadgetConfigItem{
 	attrs: gadgetAttributes{
 		"protocol":        "2",
 		"subclass":        "1",
-		"report_length":   "4",
+		"report_length":   "5",
 		"no_out_endpoint": "1",
 	},
 	reportDesc: relativeMouseCombinedReportDesc,
@@ -49,6 +49,11 @@ var relativeMouseCombinedReportDesc = []byte{
 	0x95, 0x03, // REPORT_COUNT (3)
 	0x81, 0x06, // INPUT (Data,Var,Rel)
 
+	0x05, 0x0c, // Consumer
+	0x0a, 0x38, 0x02, // AC Pan
+	0x95, 0x01, // One additional signed byte
+	0x81, 0x06, // Input (Data, Var, Rel)
+
 	// End
 	0xc0, //       End Collection (Physical)
 	0xc0, //       End Collection
@@ -61,20 +66,20 @@ func (u *UsbGadget) relMouseWriteHidFile(data []byte) error {
 	return u.hidWriteLocked(&u.relMouseHidFile, "relative_mouse", data, hidWriteTimeout, "relMouseWriteHidFile")
 }
 
+func relativeReport(x, y int8, buttons byte, wheelY, wheelX int8) []byte {
+	return []byte{buttons & 0x1f, byte(x), byte(y), byte(wheelY), byte(wheelX)}
+}
+
 func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {
 	u.relMouseLock.Lock()
 	defer u.relMouseLock.Unlock()
-
-	err := u.relMouseWriteHidFile([]byte{
-		buttons,  // Buttons
-		byte(mx), // X
-		byte(my), // Y
-		0,        // Wheel
-	})
-	if err != nil {
-		return err
+	if u.IsHidSuspended() {
+		return nil
 	}
-
+	if err := u.relMouseWriteHidFile(relativeReport(mx, my, buttons, 0, 0)); err != nil {
+		return mouseWriteError(err)
+	}
+	u.relButtons = buttons & 0x1f
 	u.resetUserInputTime()
 	return nil
 }

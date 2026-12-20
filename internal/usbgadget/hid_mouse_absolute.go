@@ -29,14 +29,14 @@ var absoluteMouseCombinedReportDesc = []byte{
 	0xA1, 0x00, //     Collection (Physical)
 	0x05, 0x09, //         Usage Page (Button)
 	0x19, 0x01, //         Usage Minimum (0x01)
-	0x29, 0x03, //         Usage Maximum (0x03)
+	0x29, 0x05, //         Usage Maximum (button 5)
 	0x15, 0x00, //         Logical Minimum (0)
 	0x25, 0x01, //         Logical Maximum (1)
 	0x75, 0x01, //         Report Size (1)
-	0x95, 0x03, //         Report Count (3)
+	0x95, 0x05, //         Report Count (5)
 	0x81, 0x02, //         Input (Data, Var, Abs)
 	0x95, 0x01, //         Report Count (1)
-	0x75, 0x05, //         Report Size (5)
+	0x75, 0x03, //         Report Size (3)
 	0x81, 0x03, //         Input (Cnst, Var, Abs)
 	0x05, 0x01, //         Usage Page (Generic Desktop Ctrls)
 	0x09, 0x30, //         Usage (X)
@@ -61,6 +61,9 @@ var absoluteMouseCombinedReportDesc = []byte{
 	0x95, 0x01, //     Report Count (1)
 	0x81, 0x06, //     Input (Data, Var, Rel)
 
+	0x05, 0x0c, // Consumer
+	0x0a, 0x38, 0x02, // AC Pan (horizontal scroll)
+	0x81, 0x06, // Input (Data, Var, Rel)
 	0xC0, // End Collection
 }
 
@@ -71,40 +74,20 @@ func (u *UsbGadget) absMouseWriteHidFile(data []byte) error {
 	return u.hidWriteLocked(&u.absMouseHidFile, "absolute_mouse", data, hidWriteTimeout, "absMouseWriteHidFile")
 }
 
+func absoluteReport(x, y int, buttons byte) []byte {
+	return []byte{1, buttons & 0x1f, byte(x), byte(x >> 8), byte(y), byte(y >> 8)}
+}
+
 func (u *UsbGadget) AbsMouseReport(x int, y int, buttons uint8) error {
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
-
-	err := u.absMouseWriteHidFile([]byte{
-		1,            // Report ID 1
-		buttons,      // Buttons
-		byte(x),      // X Low Byte
-		byte(x >> 8), // X High Byte
-		byte(y),      // Y Low Byte
-		byte(y >> 8), // Y High Byte
-	})
-	if err != nil {
-		return err
-	}
-
-	u.resetUserInputTime()
-	return nil
-}
-
-func (u *UsbGadget) AbsMouseWheelReport(wheelY int8) error {
-	u.absMouseLock.Lock()
-	defer u.absMouseLock.Unlock()
-
-	// Only send a report if the value is non-zero
-	if wheelY == 0 {
+	if u.IsHidSuspended() {
 		return nil
 	}
-
-	err := u.absMouseWriteHidFile([]byte{
-		2,            // Report ID 2
-		byte(wheelY), // Wheel Y (signed)
-	})
-
+	if err := u.absMouseWriteHidFile(absoluteReport(x, y, buttons)); err != nil {
+		return mouseWriteError(err)
+	}
+	u.absX, u.absY, u.absButtons = x, y, buttons&0x1f
 	u.resetUserInputTime()
-	return err
+	return nil
 }
