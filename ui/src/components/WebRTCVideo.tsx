@@ -44,18 +44,10 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
   const settings = useSettingsStore();
   const { handleKeyPress, resetKeyboardState } = useKeyboard();
   const {
-    getRelMouseMoveHandler,
-    getAbsMouseMoveHandler,
-    getMouseWheelHandler,
-    resetMousePosition,
-  } = useMouse();
-  const {
     setClientSize: setVideoClientSize,
     setSize: setVideoSize,
     width: videoWidth,
     height: videoHeight,
-    clientWidth: videoClientWidth,
-    clientHeight: videoClientHeight,
     hdmiState,
     setVideoElement,
   } = useVideoStore();
@@ -420,26 +412,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
     document.addEventListener("fullscreenchange", handleFullscreenChange);
   }, [releaseKeyboardLock]);
 
-  const absMouseMoveHandler = useMemo(
-    () =>
-      getAbsMouseMoveHandler({
-        videoClientWidth,
-        videoClientHeight,
-        videoWidth,
-        videoHeight,
-      }),
-    [getAbsMouseMoveHandler, videoClientWidth, videoClientHeight, videoWidth, videoHeight],
-  );
-
-  const relMouseMoveHandler = useMemo(() => {
-    const handler = getRelMouseMoveHandler();
-    return (e: MouseEvent) => {
-      if (!isVideoPointerLocked()) return;
-      handler(e);
-    };
-  }, [getRelMouseMoveHandler, isVideoPointerLocked]);
-
-  const mouseWheelHandler = useMemo(() => getMouseWheelHandler(), [getMouseWheelHandler]);
+  useMouse(videoFrameRef, isVideoPointerLocked, isPointerLockActive, requestPointerLock);
 
   function getAdjustedKeyCode(e: KeyboardEvent) {
     const key = e.key;
@@ -656,57 +629,6 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
       };
     },
     [onVideoPlaying, videoKeyUpHandler],
-  );
-
-  // Setup Mouse Events
-  useEffect(
-    function setMouseModeEventListeners() {
-      const videoFrameRefValue = videoFrameRef.current;
-      if (!videoFrameRefValue) return;
-
-      const isRelativeMouseMode = settings.mouseMode === "relative";
-      const mouseHandler = isRelativeMouseMode ? relMouseMoveHandler : absMouseMoveHandler;
-      const handlePointerLockRequest = () => {
-        if (!isVideoPointerLocked()) requestPointerLock("video frame click");
-      };
-
-      const abortController = new AbortController();
-      const signal = abortController.signal;
-
-      if (isRelativeMouseMode) {
-        videoFrameRefValue.addEventListener("click", handlePointerLockRequest, { signal });
-      }
-
-      videoFrameRefValue.addEventListener("mousemove", mouseHandler, { signal });
-      videoFrameRefValue.addEventListener("pointerdown", mouseHandler, { signal });
-      videoFrameRefValue.addEventListener("pointerup", mouseHandler, { signal });
-      videoFrameRefValue.addEventListener("wheel", mouseWheelHandler, {
-        signal,
-        passive: true,
-      });
-
-      if (!isRelativeMouseMode) {
-        // Reset the mouse position when the window is blurred or the document is hidden
-        window.addEventListener("blur", resetMousePosition, { signal });
-        document.addEventListener("visibilitychange", resetMousePosition, { signal });
-      }
-
-      const preventContextMenu = (e: MouseEvent) => e.preventDefault();
-      videoFrameRefValue.addEventListener("contextmenu", preventContextMenu, { signal });
-
-      return () => {
-        abortController.abort();
-      };
-    },
-    [
-      isVideoPointerLocked,
-      requestPointerLock,
-      absMouseMoveHandler,
-      relMouseMoveHandler,
-      mouseWheelHandler,
-      resetMousePosition,
-      settings.mouseMode,
-    ],
   );
 
   const containerRef = useRef<HTMLDivElement>(null);

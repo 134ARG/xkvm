@@ -1,162 +1,69 @@
-import { useCallback, useState } from "react";
+import { useEffect, type RefObject } from "react";
 
 import { useJsonRpc } from "./useJsonRpc";
 import { useHidRpc } from "./useHidRpc";
 import { useMouseStore, useSettingsStore } from "./stores";
+import { listenForMouseMotion, sendRelative, wheelSteps } from "./mouseMotion";
 
-const calcDelta = (pos: number) => (Math.abs(pos) < 10 ? pos * 2 : pos);
-
-export interface AbsMouseMoveHandlerProps {
-  videoClientWidth: number;
-  videoClientHeight: number;
-  videoWidth: number;
-  videoHeight: number;
-}
-
-export default function useMouse() {
-  // states
-  const { setMousePosition, setMouseMove } = useMouseStore();
-  const [blockWheelEvent, setBlockWheelEvent] = useState(false);
-
-  const { mouseMode, scrollThrottling } = useSettingsStore();
-
-  // RPC hooks
+export default function useMouse(
+  frameRef: RefObject<HTMLDivElement | null>,
+  isLocked: () => boolean,
+  lockActive: boolean,
+  requestLock: (reason: string) => void,
+) {
+  const mouseMode = useSettingsStore(s => s.mouseMode);
   const { send } = useJsonRpc();
   const { reportAbsMouseEvent, reportRelMouseEvent, rpcHidReady } = useHidRpc();
-  // Mouse-related
 
-  const sendRelMouseMovement = useCallback(
-    (x: number, y: number, buttons: number) => {
-      if (mouseMode !== "relative") return;
-      // if we ignore the event, double-click will not work
-      // if (x === 0 && y === 0 && buttons === 0) return;
-      const dx = calcDelta(x);
-      const dy = calcDelta(y);
-      if (rpcHidReady) {
-        reportRelMouseEvent(dx, dy, buttons);
-      } else {
-        // kept for backward compatibility
-        send("relMouseReport", { dx, dy, buttons });
-      }
-      setMouseMove({ x, y, buttons });
-    },
-    [send, reportRelMouseEvent, setMouseMove, mouseMode, rpcHidReady],
-  );
-
-  const getRelMouseMoveHandler = useCallback(
-    () => (e: MouseEvent) => {
-      if (mouseMode !== "relative") return;
-
-      // Send mouse movement
-      const { buttons } = e;
-      sendRelMouseMovement(e.movementX, e.movementY, buttons);
-    },
-    [sendRelMouseMovement, mouseMode],
-  );
-
-  const sendAbsMouseMovement = useCallback(
-    (x: number, y: number, buttons: number) => {
-      if (mouseMode !== "absolute") return;
-      if (rpcHidReady) {
-        reportAbsMouseEvent(x, y, buttons);
-      } else {
-        // kept for backward compatibility
-        send("absMouseReport", { x, y, buttons });
-      }
-      // We set that for the debug info bar
-      setMousePosition(x, y);
-    },
-    [send, reportAbsMouseEvent, setMousePosition, mouseMode, rpcHidReady],
-  );
-
-  const getAbsMouseMoveHandler = useCallback(
-    ({ videoClientWidth, videoClientHeight, videoWidth, videoHeight }: AbsMouseMoveHandlerProps) =>
-      (e: MouseEvent) => {
-        if (!videoClientWidth || !videoClientHeight) return;
-        if (mouseMode !== "absolute") return;
-
-        // Get the aspect ratios of the video element and the video stream
-        const videoElementAspectRatio = videoClientWidth / videoClientHeight;
-        const videoStreamAspectRatio = videoWidth / videoHeight;
-
-        // Calculate the effective video display area
-        let effectiveWidth = videoClientWidth;
-        let effectiveHeight = videoClientHeight;
-        let offsetX = 0;
-        let offsetY = 0;
-
-        if (videoElementAspectRatio > videoStreamAspectRatio) {
-          // Pillarboxing: black bars on the left and right
-          effectiveWidth = videoClientHeight * videoStreamAspectRatio;
-          offsetX = (videoClientWidth - effectiveWidth) / 2;
-        } else if (videoElementAspectRatio < videoStreamAspectRatio) {
-          // Letterboxing: black bars on the top and bottom
-          effectiveHeight = videoClientWidth / videoStreamAspectRatio;
-          offsetY = (videoClientHeight - effectiveHeight) / 2;
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const relative = mouseMode === "relative";
+    const lock = () => {
+      if (!isLocked()) requestLock("video frame click");
+    };
+    if (relative) frame.addEventListener("click", lock);
+    let nextScroll = 0;
+    const sendDelta = (dx: number, dy: number, buttons: number) => {
+      if (rpcHidReady) reportRelMouseEvent(dx, dy, buttons);
+      else void send("relMouseReport", { dx, dy, buttons });
+    };
+    const stop = listenForMouseMotion(frame, {
+      relative,
+      isLocked,
+      send(x, y, buttons) {
+        if (relative) sendRelative(x, y, buttons, sendDelta);
+        else if (rpcHidReady) reportAbsMouseEvent(x, y, buttons);
+        else void send("absMouseReport", { x, y, buttons });
+        if (useSettingsStore.getState().debugMode) {
+          const debug = useMouseStore.getState();
+          if (relative) debug.setMouseMove({ x, y, buttons });
+          else debug.setMousePosition(x, y);
         }
-
-        // Clamp mouse position within the effective video boundaries
-        const clampedX = Math.min(Math.max(offsetX, e.offsetX), offsetX + effectiveWidth);
-        const clampedY = Math.min(Math.max(offsetY, e.offsetY), offsetY + effectiveHeight);
-
-        // Map clamped mouse position to the video stream's coordinate system
-        const relativeX = (clampedX - offsetX) / effectiveWidth;
-        const relativeY = (clampedY - offsetY) / effectiveHeight;
-
-        // Convert to HID absolute coordinate system (0-32767 range)
-        const x = Math.round(relativeX * 32767);
-        const y = Math.round(relativeY * 32767);
-
-        // Send mouse movement
-        const { buttons } = e;
-        sendAbsMouseMovement(x, y, buttons);
       },
-    [mouseMode, sendAbsMouseMovement],
-  );
-
-  const getMouseWheelHandler = useCallback(
-    () => (e: WheelEvent) => {
-      if (scrollThrottling && blockWheelEvent) {
-        return;
-      }
-
-      // Determine if the wheel event is an accel scroll value
-      const isAccel = Math.abs(e.deltaY) >= 100;
-
-      // Calculate the accel scroll value
-      const accelScrollValue = e.deltaY / 100;
-
-      // Calculate the no accel scroll value
-      const noAccelScrollValue = Math.sign(e.deltaY);
-
-      // Get scroll value
-      const scrollValue = isAccel ? accelScrollValue : noAccelScrollValue;
-
-      // Apply clamping (i.e. min and max mouse wheel hardware value)
-      const clampedScrollValue = Math.max(-127, Math.min(127, scrollValue));
-
-      // Invert the clamped scroll value to match expected behavior
-      const invertedScrollValue = -clampedScrollValue;
-
-      send("wheelReport", { wheelY: invertedScrollValue });
-
-      // Apply blocking delay based of throttling settings
-      if (scrollThrottling && !blockWheelEvent) {
-        setBlockWheelEvent(true);
-        setTimeout(() => setBlockWheelEvent(false), scrollThrottling);
-      }
-    },
-    [send, blockWheelEvent, scrollThrottling],
-  );
-
-  const resetMousePosition = useCallback(() => {
-    sendAbsMouseMovement(0, 0, 0);
-  }, [sendAbsMouseMovement]);
-
-  return {
-    getRelMouseMoveHandler,
-    getAbsMouseMoveHandler,
-    getMouseWheelHandler,
-    resetMousePosition,
-  };
+      wheel(e) {
+        const now = performance.now();
+        if (now < nextScroll) return;
+        const y = -wheelSteps(e.deltaY);
+        if (!y) return;
+        void send("wheelReport", { wheelY: y });
+        nextScroll = now + useSettingsStore.getState().scrollThrottling;
+      },
+    });
+    return () => {
+      frame.removeEventListener("click", lock);
+      stop();
+    };
+    // Tauri cursor grabs change lockActive without a DOM pointerlockchange.
+  }, [
+    frameRef,
+    mouseMode,
+    isLocked,
+    lockActive,
+    requestLock,
+    send,
+    reportAbsMouseEvent,
+    reportRelMouseEvent,
+    rpcHidReady,
+  ]);
 }
