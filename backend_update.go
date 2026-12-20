@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/134ARG/xkvm/internal/debupdate"
@@ -273,6 +274,28 @@ func (u *backendUpdater) run(ctx context.Context) {
 	// retain the busy guard and report dpkg failures if the service stays up.
 	cmd := exec.Command("systemd-run", "--wait", "--collect", "--unit="+updateSystemdUnit, selfUpdateScript, updateDebPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
+		if installerRestartedService(err, info.LatestVersion) {
+			logger.Info().Str("version", info.LatestVersion).Msg("backend installed; update waiter stopped during restart")
+			return
+		}
 		fail("installing", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out))))
 	}
+}
+
+// systemd stops the old service's entire control group, including systemd-run
+// --wait, but not the separate installer unit. Only suppress that SIGTERM if
+// dpkg has already finished configuring the exact target package.
+func installerRestartedService(err error, version string) bool {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false
+	}
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	if !ok || !status.Signaled() || status.Signal() != syscall.SIGTERM {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, queryErr := exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${db:Status-Status} ${Version} ${Architecture}", "xkvm").Output()
+	return queryErr == nil && strings.TrimSpace(string(out)) == "installed "+debupdate.PackageVersion(version)+" arm64"
 }

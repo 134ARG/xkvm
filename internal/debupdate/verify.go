@@ -7,10 +7,15 @@ import (
 	"strings"
 )
 
+// PackageVersion converts the release version to the spelling used by dpkg.
+func PackageVersion(version string) string {
+	return strings.NewReplacer("+dev", "~dev", "-dev", "~dev").Replace(version)
+}
+
 // VerifyPackage checks the control fields and walks the data archive without
 // extracting files or running any maintainer scripts.
 func VerifyPackage(ctx context.Context, path, version string) error {
-	version = strings.NewReplacer("+dev", "~dev", "-dev", "~dev").Replace(version)
+	version = PackageVersion(version)
 	out, err := exec.CommandContext(ctx, "dpkg-deb", "--field", path, "Package", "Version", "Architecture").Output()
 	if err != nil {
 		return fmt.Errorf("reading package metadata: %w", err)

@@ -217,19 +217,24 @@ function UpdateSection() {
   }, [update, installing, channel, applyUpdate]);
 
   const check = useCallback(async () => {
+    if (channel?.readyState !== "open") return;
     setChecking(true);
     try {
       const result = await checkBackendUpdate();
-      setInfo(result);
+      if (channel === useRTCStore.getState().rpcDataChannel) setInfo(result);
     } catch (error) {
+      if (channel !== useRTCStore.getState().rpcDataChannel || channel.readyState !== "open")
+        return;
       notifications.error(m.updates_failed_check({ error: rpcErrorMessage(error) }));
     } finally {
-      setChecking(false);
+      if (channel === useRTCStore.getState().rpcDataChannel) setChecking(false);
     }
-  }, []);
+  }, [channel]);
 
   useEffect(() => {
-    check();
+    // A reconnected device may already be running the version we just installed.
+    setInfo(null);
+    void check();
   }, [check]);
 
   // Read the Tauri Connector version when running as the native app.

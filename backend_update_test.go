@@ -3,10 +3,42 @@ package kvm
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 )
+
+func TestInstallerRestartRequiresConfiguredTarget(t *testing.T) {
+	terminated := exec.Command("sh", "-c", "kill -TERM $$").Run()
+	failed := exec.Command("sh", "-c", "exit 1").Run()
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	if installerRestartedService(terminated, "0.2.5") {
+		t.Fatal("missing dpkg-query must not mask an error")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "dpkg-query"), []byte("#!/bin/sh\necho \"$PKG_STATE\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		err   error
+		state string
+		want  bool
+	}{
+		{terminated, "installed 0.2.5 arm64", true},
+		{terminated, "unpacked 0.2.5 arm64", false},
+		{terminated, "installed 0.2.4 arm64", false},
+		{terminated, "installed 0.2.5 amd64", false},
+		{failed, "installed 0.2.5 arm64", false},
+	} {
+		t.Setenv("PKG_STATE", tc.state)
+		if got := installerRestartedService(tc.err, "0.2.5"); got != tc.want {
+			t.Errorf("%v / %s: got %v, want %v", tc.err, tc.state, got, tc.want)
+		}
+	}
+}
 
 func TestBackendUpdateSingleFlight(t *testing.T) {
 	var u backendUpdater
