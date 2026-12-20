@@ -446,6 +446,7 @@ export default function KvmIdRoute() {
     rpcDataChannel.onerror = (ev: Event) =>
       console.error(`Error on DataChannel '${rpcDataChannel.label}': ${ev}`);
     rpcDataChannel.onopen = () => {
+      if (useRTCStore.getState().peerConnection !== pc) return;
       setRpcDataChannel(rpcDataChannel);
     };
 
@@ -455,6 +456,7 @@ export default function KvmIdRoute() {
     rpcHidChannel.onerror = (ev: Event) =>
       console.error(`Error on rpcHidChannel '${rpcHidChannel.label}': ${ev}`);
     rpcHidChannel.onopen = () => {
+      if (useRTCStore.getState().peerConnection !== pc) return;
       setRpcHidChannel(rpcHidChannel);
     };
     doRpcHidHandshake(rpcHidChannel, setRpcHidProtocolVersion);
@@ -468,6 +470,7 @@ export default function KvmIdRoute() {
     rpcHidUnreliableChannel.onerror = (ev: Event) =>
       console.error(`Error on rpcHidUnreliableChannel '${rpcHidUnreliableChannel.label}': ${ev}`);
     rpcHidUnreliableChannel.onopen = () => {
+      if (useRTCStore.getState().peerConnection !== pc) return;
       setRpcHidUnreliableChannel(rpcHidUnreliableChannel);
     };
 
@@ -483,6 +486,7 @@ export default function KvmIdRoute() {
         `Error on rpcHidUnreliableNonOrderedChannel '${rpcHidUnreliableNonOrderedChannel.label}': ${ev}`,
       );
     rpcHidUnreliableNonOrderedChannel.onopen = () => {
+      if (useRTCStore.getState().peerConnection !== pc) return;
       setRpcHidUnreliableNonOrderedChannel(rpcHidUnreliableNonOrderedChannel);
     };
 
@@ -591,8 +595,9 @@ export default function KvmIdRoute() {
 
   const { setNetworkState } = useNetworkStateStore();
   const { setHdmiState } = useVideoStore();
-  const { keyboardLedState, setKeyboardLedState, keysDownState, setKeysDownState, setUsbState } =
-    useHidStore();
+  const setKeyboardLedState = useHidStore(s => s.setKeyboardLedState);
+  const setKeysDownState = useHidStore(s => s.setKeysDownState);
+  const setUsbState = useHidStore(s => s.setUsbState);
   const setHidRpcDisabled = useRTCStore(state => state.setHidRpcDisabled);
   const { setFailsafeMode } = useFailsafeModeStore();
 
@@ -720,15 +725,13 @@ export default function KvmIdRoute() {
     });
   }, [rpcDataChannel?.readyState, send, setHdmiState]);
 
-  const [needLedState, setNeedLedState] = useState(true);
-
   // request keyboard led state from the device
   useEffect(() => {
     if (rpcDataChannel?.readyState !== "open") return;
-    if (!needLedState) return;
     console.log("Requesting keyboard led state");
 
     send("getKeyboardLedState", {}, (resp: JsonRpcResponse) => {
+      if (useRTCStore.getState().rpcDataChannel !== rpcDataChannel) return;
       if ("error" in resp) {
         console.error("Failed to get keyboard led state", resp.error);
         return;
@@ -737,19 +740,16 @@ export default function KvmIdRoute() {
         console.debug("Keyboard led state: ", ledState);
         setKeyboardLedState(ledState);
       }
-      setNeedLedState(false);
     });
-  }, [rpcDataChannel?.readyState, send, setKeyboardLedState, keyboardLedState, needLedState]);
-
-  const [needKeyDownState, setNeedKeyDownState] = useState(true);
+  }, [rpcDataChannel, send, setKeyboardLedState]);
 
   // request keyboard key down state from the device
   useEffect(() => {
     if (rpcDataChannel?.readyState !== "open") return;
-    if (!needKeyDownState) return;
     console.log("Requesting keys down state");
 
     send("getKeyDownState", {}, (resp: JsonRpcResponse) => {
+      if (useRTCStore.getState().rpcDataChannel !== rpcDataChannel) return;
       if ("error" in resp) {
         // -32601 means the method is not supported
         if (resp.error.code === RpcMethodNotFound) {
@@ -764,16 +764,8 @@ export default function KvmIdRoute() {
         console.debug("Keyboard key down state", downState);
         setKeysDownState(downState);
       }
-      setNeedKeyDownState(false);
     });
-  }, [
-    keysDownState,
-    needKeyDownState,
-    rpcDataChannel?.readyState,
-    send,
-    setKeysDownState,
-    setHidRpcDisabled,
-  ]);
+  }, [rpcDataChannel, send, setKeysDownState, setHidRpcDisabled]);
 
   // OTA update success handling disabled
   /*

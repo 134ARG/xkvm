@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { Logger } from "tslog";
 
-import { useRTCStore } from "@hooks/stores";
+import { useHidStore, useRTCStore } from "@hooks/stores";
 
 import {
   CancelKeyboardMacroReportMessage,
   HID_RPC_VERSION,
   HandshakeMessage,
+  KeyboardLedStateMessage,
+  KeyboardMacroStateMessage,
+  KeysDownStateMessage,
   KeyboardMacroStep,
   KeyboardMacroReportMessage,
   KeyboardReportMessage,
@@ -19,12 +22,6 @@ import {
 } from "./hidRpc";
 
 const KEEPALIVE_MESSAGE = new KeypressKeepAliveMessage();
-
-interface sendMessageParams {
-  ignoreHandshakeState?: boolean;
-  useUnreliableChannel?: boolean;
-  requireOrdered?: boolean;
-}
 
 const HANDSHAKE_TIMEOUT = 30 * 1000; // 30 seconds
 const HANDSHAKE_MAX_ATTEMPTS = 10;
@@ -87,10 +84,28 @@ export function doRpcHidHandshake(
     }
   };
 
+  // One decoder per channel, independent of how many controls mount useKeyboard.
   const onMessage = (ev: MessageEvent) => {
-    const message = unmarshalHidRpcMessage(new Uint8Array(ev.data));
-    if (!message || !(message instanceof HandshakeMessage)) return;
-
+    const rtc = useRTCStore.getState();
+    if (rtc.rpcHidChannel !== rpcHidChannel || typeof ev.data === "string") return;
+    let message: RpcMessage | undefined;
+    try {
+      message = unmarshalHidRpcMessage(new Uint8Array(ev.data));
+    } catch (error) {
+      logger.warn("Invalid HID reply", error);
+      return;
+    }
+    if (!(message instanceof HandshakeMessage)) {
+      if (rtc.hidRpcDisabled || !handshakeCompleted) return;
+      const hid = useHidStore.getState();
+      if (message instanceof KeysDownStateMessage) hid.setKeysDownState(message.keysDownState);
+      if (message instanceof KeyboardLedStateMessage)
+        hid.setKeyboardLedState(message.keyboardLedState);
+      if (message instanceof KeyboardMacroStateMessage && message.isPaste)
+        hid.setPasteModeEnabled(message.state);
+      return;
+    }
+    if (handshakeCompleted) return;
     if (!message.version) {
       logger.error("Received handshake message without version", message);
       return;
@@ -111,8 +126,6 @@ export function doRpcHidHandshake(
       `Handshake completed in ${timeUsed}ms after ${attempts} attempts (Version: ${message.version} / ${HID_RPC_VERSION})`,
     );
 
-    // clean up
-    rpcHidChannel.removeEventListener("message", onMessage);
     resetHandshake({ completed: true });
   };
 
@@ -134,18 +147,24 @@ export function doRpcHidHandshake(
   };
 
   const onConnected = () => {
+    if (useRTCStore.getState().rpcHidChannel !== rpcHidChannel) return;
+    const hid = useHidStore.getState();
+    if (hid.isPasteInProgress) hid.setPasteModeEnabled(false);
     resetHandshake({ lastConnectedTime: new Date() });
     logger.info("Channel connected");
 
-    sendHandshake(true);
     rpcHidChannel.addEventListener("message", onMessage);
+    sendHandshake(true);
   };
 
   const onClose = () => {
     resetHandshake({ lastConnectedTime: undefined, completed: false });
 
     logger.info("Channel closed");
-    setRpcHidProtocolVersion(null);
+    if (useRTCStore.getState().rpcHidChannel === rpcHidChannel) {
+      setRpcHidProtocolVersion(null);
+      useHidStore.getState().setPasteModeEnabled(false);
+    }
 
     rpcHidChannel.removeEventListener("message", onMessage);
   };
@@ -159,15 +178,11 @@ export function doRpcHidHandshake(
   }
 }
 
-export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
-  const {
-    rpcHidChannel,
-    rpcHidUnreliableChannel,
-    rpcHidUnreliableNonOrderedChannel,
-    setRpcHidProtocolVersion,
-    rpcHidProtocolVersion,
-    hidRpcDisabled,
-  } = useRTCStore();
+export function useHidRpc() {
+  const rpcHidChannel = useRTCStore(s => s.rpcHidChannel);
+  const rpcHidUnreliableChannel = useRTCStore(s => s.rpcHidUnreliableChannel);
+  const rpcHidProtocolVersion = useRTCStore(s => s.rpcHidProtocolVersion);
+  const hidRpcDisabled = useRTCStore(s => s.hidRpcDisabled);
 
   const rpcHidReady = useMemo(() => {
     if (hidRpcDisabled) return false;
@@ -177,12 +192,6 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
   const rpcHidUnreliableReady = useMemo(() => {
     return rpcHidUnreliableChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
   }, [rpcHidProtocolVersion, rpcHidUnreliableChannel?.readyState]);
-
-  const rpcHidUnreliableNonOrderedReady = useMemo(() => {
-    return (
-      rpcHidUnreliableNonOrderedChannel?.readyState === "open" && rpcHidProtocolVersion !== null
-    );
-  }, [rpcHidProtocolVersion, rpcHidUnreliableNonOrderedChannel?.readyState]);
 
   const rpcHidStatus = useMemo(() => {
     if (hidRpcDisabled) return "disabled";
@@ -194,42 +203,26 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
   }, [rpcHidChannel, rpcHidProtocolVersion, rpcHidUnreliableReady, hidRpcDisabled]);
 
   const sendMessage = useCallback(
-    (
-      message: RpcMessage,
-      { ignoreHandshakeState, useUnreliableChannel, requireOrdered = true }: sendMessageParams = {},
-    ) => {
-      if (hidRpcDisabled) return;
-      if (rpcHidChannel?.readyState !== "open") return;
-      if (!rpcHidReady && !ignoreHandshakeState) return;
-
-      let data: Uint8Array | undefined;
+    (message: RpcMessage, motionOnly = false) => {
+      if (
+        !rpcHidReady ||
+        rpcHidChannel?.readyState !== "open" ||
+        useRTCStore.getState().rpcHidChannel !== rpcHidChannel
+      )
+        return false;
+      const channel =
+        motionOnly && rpcHidUnreliableChannel?.readyState === "open"
+          ? rpcHidUnreliableChannel
+          : rpcHidChannel;
       try {
-        data = message.marshal();
-      } catch (e) {
-        logger.error("Failed to marshal message", e);
+        channel.send(message.marshal() as Uint8Array<ArrayBuffer>);
+        return true;
+      } catch (error) {
+        logger.warn("Failed to send HID message", error);
+        return false;
       }
-      if (!data) return;
-
-      if (useUnreliableChannel) {
-        if (requireOrdered && rpcHidUnreliableReady) {
-          rpcHidUnreliableChannel?.send(data as unknown as ArrayBuffer);
-        } else if (!requireOrdered && rpcHidUnreliableNonOrderedReady) {
-          rpcHidUnreliableNonOrderedChannel?.send(data as unknown as ArrayBuffer);
-        }
-        return;
-      }
-
-      rpcHidChannel?.send(data as unknown as ArrayBuffer);
     },
-    [
-      rpcHidChannel,
-      rpcHidUnreliableChannel,
-      hidRpcDisabled,
-      rpcHidUnreliableNonOrderedChannel,
-      rpcHidReady,
-      rpcHidUnreliableReady,
-      rpcHidUnreliableNonOrderedReady,
-    ],
+    [rpcHidReady, rpcHidChannel, rpcHidUnreliableChannel],
   );
 
   const reportKeyboardEvent = useCallback(
@@ -248,9 +241,7 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
 
   const reportAbsMouseEvent = useCallback(
     (x: number, y: number, buttons: number) => {
-      sendMessage(new PointerReportMessage(x, y, buttons), {
-        useUnreliableChannel: true,
-      });
+      sendMessage(new PointerReportMessage(x, y, buttons), true);
     },
     [sendMessage],
   );
@@ -276,44 +267,6 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
   const reportKeypressKeepAlive = useCallback(() => {
     sendMessage(KEEPALIVE_MESSAGE);
   }, [sendMessage]);
-
-  useEffect(() => {
-    if (!rpcHidChannel) return;
-    if (hidRpcDisabled) return;
-
-    const messageHandler = (e: MessageEvent) => {
-      if (typeof e.data === "string") {
-        logger.warn("Received string data in message handler", e.data);
-        return;
-      }
-
-      const message = unmarshalHidRpcMessage(new Uint8Array(e.data));
-      if (!message) {
-        logger.warn("Received invalid message", e.data);
-        return;
-      }
-
-      if (message instanceof HandshakeMessage) return; // handshake message is handled by the doRpcHidHandshake function
-
-      // to remove it from the production build, we need to use the /* @__PURE__ */ comment here
-      // setting `esbuild.pure` doesn't work
-      /* @__PURE__ */ logger.debug("Received message", message);
-
-      onHidRpcMessage?.(message);
-    };
-
-    const errorHandler = (e: Event) => {
-      console.error(`Error on rpcHidChannel '${rpcHidChannel.label}': ${e}`);
-    };
-
-    rpcHidChannel.addEventListener("message", messageHandler);
-    rpcHidChannel.addEventListener("error", errorHandler);
-
-    return () => {
-      rpcHidChannel.removeEventListener("message", messageHandler);
-      rpcHidChannel.removeEventListener("error", errorHandler);
-    };
-  }, [rpcHidChannel, onHidRpcMessage, setRpcHidProtocolVersion, hidRpcDisabled]);
 
   return {
     reportKeyboardEvent,

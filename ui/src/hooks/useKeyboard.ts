@@ -1,11 +1,6 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
-import {
-  KeyboardLedStateMessage,
-  KeyboardMacroStateMessage,
-  KeyboardMacroStep,
-  KeysDownStateMessage,
-} from "@/hooks/hidRpc";
+import { KeyboardMacroStep } from "@/hooks/hidRpc";
 import {
   hidErrorRollOver,
   hidKeyBufferSize,
@@ -34,9 +29,9 @@ export type MacroSteps = MacroStep[];
 
 export default function useKeyboard() {
   const { send } = useJsonRpc();
-  const { rpcDataChannel } = useRTCStore();
-  const { keysDownState, setKeysDownState, setKeyboardLedState, setPasteModeEnabled } =
-    useHidStore();
+  const rpcDataChannel = useRTCStore(s => s.rpcDataChannel);
+  const hidChannel = useRTCStore(s => s.rpcHidChannel);
+  const setKeysDownState = useHidStore(s => s.setKeysDownState);
 
   const abortController = useRef<AbortController | null>(null);
   const setAbortController = useCallback((ac: AbortController | null) => {
@@ -65,22 +60,7 @@ export default function useKeyboard() {
     cancelOngoingKeyboardMacro: cancelOngoingKeyboardMacroHidRpc,
     reportKeypressKeepAlive: sendKeypressKeepAliveHidRpc,
     rpcHidReady,
-  } = useHidRpc(message => {
-    switch (message.constructor) {
-      case KeysDownStateMessage:
-        setKeysDownState((message as KeysDownStateMessage).keysDownState);
-        break;
-      case KeyboardLedStateMessage:
-        setKeyboardLedState((message as KeyboardLedStateMessage).keyboardLedState);
-        break;
-      case KeyboardMacroStateMessage:
-        if (!(message as KeyboardMacroStateMessage).isPaste) break;
-        setPasteModeEnabled((message as KeyboardMacroStateMessage).state);
-        break;
-      default:
-        break;
-    }
-  });
+  } = useHidRpc();
 
   const handleLegacyKeyboardReport = useCallback(
     async (keys: number[], modifier: number) => {
@@ -122,6 +102,8 @@ export default function useKeyboard() {
       keepAliveTimerRef.current = null;
     }
   }, []);
+
+  useEffect(() => cancelKeepAlive, [hidChannel, cancelKeepAlive]);
 
   const scheduleKeepAlive = useCallback(() => {
     // Clears existing keepalive timer
@@ -246,7 +228,11 @@ export default function useKeyboard() {
         // Older backends don't support the hidRpc API, so we need:
         // 1. Calculate the state
         // 2. Send the newly calculated state to the device
-        const downState = simulateDeviceSideKeyHandlingForLegacyDevices(keysDownState, key, press);
+        const downState = simulateDeviceSideKeyHandlingForLegacyDevices(
+          useHidStore.getState().keysDownState,
+          key,
+          press,
+        );
 
         handleLegacyKeyboardReport(downState.keys, downState.modifier);
 
@@ -259,7 +245,6 @@ export default function useKeyboard() {
     [
       rpcDataChannel?.readyState,
       rpcHidReady,
-      keysDownState,
       handleLegacyKeyboardReport,
       resetKeyboardState,
       sendKeypress,

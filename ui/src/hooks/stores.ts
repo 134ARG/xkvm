@@ -164,7 +164,20 @@ export interface RTCState {
 
 export const useRTCStore = create<RTCState>(set => ({
   peerConnection: null,
-  setPeerConnection: (pc: RTCState["peerConnection"]) => set({ peerConnection: pc }),
+  setPeerConnection: (pc: RTCState["peerConnection"]) =>
+    set(state =>
+      state.peerConnection === pc
+        ? state
+        : {
+            peerConnection: pc,
+            hidRpcDisabled: false,
+            rpcHidChannel: null,
+            rpcHidProtocolVersion: null,
+            rpcHidUnreliableChannel: null,
+            rpcHidUnreliableNonOrderedChannel: null,
+            rpcDataChannel: null,
+          },
+    ),
 
   rpcDataChannel: null,
   setRpcDataChannel: channel => set({ rpcDataChannel: channel }),
@@ -176,7 +189,7 @@ export const useRTCStore = create<RTCState>(set => ({
   setRpcHidProtocolVersion: version => set({ rpcHidProtocolVersion: version }),
 
   rpcHidChannel: null,
-  setRpcHidChannel: channel => set({ rpcHidChannel: channel }),
+  setRpcHidChannel: channel => set({ rpcHidChannel: channel, rpcHidProtocolVersion: null }),
 
   rpcHidUnreliableChannel: null,
   setRpcHidUnreliableChannel: channel => set({ rpcHidUnreliableChannel: channel }),
