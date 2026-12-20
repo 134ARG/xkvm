@@ -10,6 +10,7 @@ import {
   KeyboardLedStateMessage,
   KeyboardMacroStateMessage,
   KeysDownStateMessage,
+  WheelReportMessage,
   KeyboardMacroStep,
   KeyboardMacroReportMessage,
   KeyboardReportMessage,
@@ -22,6 +23,9 @@ import {
 } from "./hidRpc";
 
 const KEEPALIVE_MESSAGE = new KeypressKeepAliveMessage();
+
+// Shared by the video surface and input controls, scoped to the reliable channel.
+const lastButtons = new WeakMap<RTCDataChannel, number>();
 
 const HANDSHAKE_TIMEOUT = 30 * 1000; // 30 seconds
 const HANDSHAKE_MAX_ATTEMPTS = 10;
@@ -126,6 +130,7 @@ export function doRpcHidHandshake(
       `Handshake completed in ${timeUsed}ms after ${attempts} attempts (Version: ${message.version} / ${HID_RPC_VERSION})`,
     );
 
+    lastButtons.delete(rpcHidChannel);
     resetHandshake({ completed: true });
   };
 
@@ -241,14 +246,25 @@ export function useHidRpc() {
 
   const reportAbsMouseEvent = useCallback(
     (x: number, y: number, buttons: number) => {
-      sendMessage(new PointerReportMessage(x, y, buttons), true);
+      if (!rpcHidChannel) return;
+      const motionOnly = lastButtons.get(rpcHidChannel) === buttons;
+      if (sendMessage(new PointerReportMessage(x, y, buttons), motionOnly))
+        lastButtons.set(rpcHidChannel, buttons);
     },
-    [sendMessage],
+    [sendMessage, rpcHidChannel],
   );
 
   const reportRelMouseEvent = useCallback(
     (dx: number, dy: number, buttons: number) => {
+      if (rpcHidChannel) lastButtons.delete(rpcHidChannel);
       sendMessage(new MouseReportMessage(dx, dy, buttons));
+    },
+    [sendMessage, rpcHidChannel],
+  );
+
+  const reportWheelEvent = useCallback(
+    (y: number, x: number) => {
+      sendMessage(new WheelReportMessage(y, x));
     },
     [sendMessage],
   );
@@ -273,6 +289,7 @@ export function useHidRpc() {
     reportKeypressEvent,
     reportAbsMouseEvent,
     reportRelMouseEvent,
+    reportWheelEvent,
     reportKeyboardMacroEvent,
     cancelOngoingKeyboardMacro,
     reportKeypressKeepAlive,

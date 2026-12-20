@@ -17,7 +17,7 @@ export const HID_RPC_MESSAGE_TYPES = {
 
 export type HidRpcMessageType = (typeof HID_RPC_MESSAGE_TYPES)[keyof typeof HID_RPC_MESSAGE_TYPES];
 
-export const HID_RPC_VERSION = 0x01;
+export const HID_RPC_VERSION = 0x02;
 
 const withinUint8Range = (value: number) => {
   return value >= 0 && value <= 255;
@@ -387,6 +387,21 @@ export class MouseReportMessage extends RpcMessage {
       fromInt8ToUint8(this.dy),
       this.buttons,
     ]);
+  }
+}
+
+export class WheelReportMessage extends RpcMessage {
+  constructor(y: number, x: number) {
+    super(HID_RPC_MESSAGE_TYPES.WheelReport);
+    this.y = y;
+    this.x = x;
+  }
+
+  readonly y: number;
+  readonly x: number;
+
+  marshal(): Uint8Array {
+    return new Uint8Array([this.messageType, fromInt8ToUint8(this.y), fromInt8ToUint8(this.x)]);
   }
 }
 
