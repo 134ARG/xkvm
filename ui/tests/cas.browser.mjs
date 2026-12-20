@@ -123,6 +123,17 @@ for (const scenario of [
     }
     await page.waitForSelector('body[data-ready] canvas[width="320"]:visible');
     await checkColors(page, 2, 0.5);
+    const status = await page.evaluate(() => window.statusAtReady);
+    assert.equal(status.backend, scenario === "WebGPU" ? "WebGPU" : "WebGL");
+    const reason = {
+      WebGL: "unavailable",
+      configure: "init",
+      validation: "init",
+      submit: "runtime",
+      runtime: "runtime",
+      lost: "runtime",
+    };
+    assert.equal(status.fallback, reason[scenario]);
     if (["WebGL", "WebGPU"].includes(scenario))
       assert.deepEqual(await page.evaluate(() => window.contexts), first);
   });

@@ -9,6 +9,7 @@ export interface CasSettings {
 
 export interface CasRenderer {
   readonly maxSize: number;
+  readonly gpuTimer: boolean | undefined;
   // A repaint has no diagnostics sample and can reuse the current WebGL texture.
   draw(
     video: HTMLVideoElement,

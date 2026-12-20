@@ -154,6 +154,8 @@
     "connection_stats_network_stability_description": "Qué tan constante es el flujo de paquetes de vídeo entrantes a través de la red.",
     "connection_stats_packets_lost": "Paquetes perdidos",
     "connection_stats_packets_lost_description": "Recuento de paquetes de vídeo RTP entrantes perdidos.",
+    "pipeline_gpu_init_failed": "Error de inicialización",
+    "pipeline_gpu_runtime_failed": "Error en ejecución",
     "video_active_codec": "Códec activo",
     "video_scaling_actual": "Tamaño real",
     "video_scaling_description": "Tamaño real da un texto más nítido. Un vídeo más grande se sigue reduciendo para ajustarse.",

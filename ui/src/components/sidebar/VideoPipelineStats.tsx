@@ -49,6 +49,8 @@ function PresentationStats() {
     return watchFrames(video, setFrames);
   }, [video, stream, sharpness, lowLatency]);
   if (!video || !stream || !frames) return null;
+  const backend = frames.casStatus?.backend ?? frames.casBackend;
+  const fallback = frames.casStatus?.fallback;
   const rows = [
     [m.pipeline_present_fps(), (frames.fps?.toFixed(1) ?? "—") + " / " + frames.rafHz.toFixed(1)],
     [m.pipeline_arrival(), timing(frames.arrival)],
@@ -65,12 +67,28 @@ function PresentationStats() {
         <TimingRows
           rows={[
             [
-              (frames.casBackend ? `CAS (${frames.casBackend}) · ` : "CAS · ") +
-                sharpness.toFixed(2),
+              (backend ? `CAS (${backend}) · ` : "CAS · ") + sharpness.toFixed(2),
               frames.casFps != null ? frames.casFps.toFixed(1) + " fps" : "—",
             ],
             [m.pipeline_cas_cpu(), timing(frames.casCpu)],
-            ["CAS GPU", timing(frames.casGpu)],
+            [
+              "CAS GPU",
+              frames.casStatus?.gpuTimer === false
+                ? m.environment_metrics_unsupported()
+                : timing(frames.casGpu),
+            ],
+            ...(fallback
+              ? [
+                  [
+                    "WebGPU",
+                    fallback === "unavailable"
+                      ? m.environment_metrics_unsupported()
+                      : fallback === "init"
+                        ? m.pipeline_gpu_init_failed()
+                        : m.pipeline_gpu_runtime_failed(),
+                  ] as const,
+                ]
+              : []),
           ]}
         />
       )}

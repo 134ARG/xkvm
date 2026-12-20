@@ -7,7 +7,18 @@ export interface Timing {
 
 export type CasBackend = "WebGPU" | "WebGL";
 
+export type CasFallback = "unavailable" | "init" | "runtime";
+export interface CasStatus {
+  backend: CasBackend;
+  fallback?: CasFallback;
+  gpuTimer?: boolean;
+}
+
+// Keep capability diagnostics visible even when there are no new video frames.
+export const casStatus = new WeakMap<HTMLVideoElement, CasStatus>();
+
 export interface FrameStats {
+  casStatus?: CasStatus;
   fps?: number;
   rafHz: number;
   arrival?: Timing;
@@ -128,7 +139,10 @@ export function watchFrames(video: HTMLVideoElement, publish: (stats?: FrameStat
   const interval = window.setInterval(() => {
     const now = performance.now();
     if (!document.hidden && now > started)
-      publish(samples.flush((now - started) / 1000, hasCallback));
+      publish({
+        ...samples.flush((now - started) / 1000, hasCallback),
+        casStatus: casStatus.get(video),
+      });
     started = now;
   }, 1000);
   document.addEventListener("visibilitychange", reset);

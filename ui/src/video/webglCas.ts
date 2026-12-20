@@ -69,6 +69,9 @@ export function createWebGlCas(canvas: HTMLCanvasElement): CasRenderer {
 
   return {
     maxSize,
+    get gpuTimer() {
+      return timer === undefined ? undefined : !!timer;
+    },
     draw(video, params, newFrame, measure) {
       if (measure && timer === undefined) timer = gpuTimer(gl) ?? null;
       if (newFrame && !measure && timer) {

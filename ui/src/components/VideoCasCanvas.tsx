@@ -7,7 +7,7 @@ import {
   type CasRenderer,
   type CasSettings,
 } from "@/video/cas";
-import { frameWindows, type CasBackend } from "@/video/timing";
+import { casStatus, frameWindows, type CasFallback, type CasStatus } from "@/video/timing";
 import { createWebGlCas } from "@/video/webglCas";
 import { createWebGpuCas } from "@/video/webgpuCas";
 
@@ -33,7 +33,10 @@ export default function VideoCasCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const settings = useRef({ width, height, sharpness, saturation, brightness, contrast });
   const repaint = useRef<(() => void) | null>(null);
-  const [backend, setBackend] = useState<CasBackend>(() => (navigator.gpu ? "WebGPU" : "WebGL"));
+  const [fallback, setFallback] = useState<CasFallback | undefined>(() =>
+    navigator.gpu ? undefined : "unavailable",
+  );
+  const backend = fallback ? "WebGL" : "WebGPU";
   const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
@@ -49,10 +52,12 @@ export default function VideoCasCanvas({
     const { signal } = controller;
     let renderer: CasRenderer | undefined;
     let cancel: (() => void) | undefined;
+    const status: CasStatus = { backend, fallback };
     let ready = false;
     const stop = () => {
       if (signal.aborted) return;
       controller.abort();
+      casStatus.delete(video);
       cancel?.();
       repaint.current = null;
       canvas.hidden = true;
@@ -64,11 +69,12 @@ export default function VideoCasCanvas({
       console.warn(`CAS ${backend} unavailable`, error);
       stop();
       // A canvas that acquired a WebGPU context cannot switch to WebGL.
-      if (backend === "WebGPU") setBackend("WebGL");
+      if (backend === "WebGPU") setFallback(ready ? "runtime" : "init");
     };
     const show = () => {
       if (signal.aborted) return;
       ready = true;
+      casStatus.set(video, status);
       canvas.hidden = false;
       onReady();
     };
@@ -128,6 +134,7 @@ export default function VideoCasCanvas({
             params = casParams(video, canvas, current);
           }
           const gpuMs = active.draw(video, params, newFrame, !!samples);
+          status.gpuTimer = active.gpuTimer;
           samples?.draw(performance.now() - started, gpuMs, backend);
           if (!submitted) {
             submitted = true;
@@ -152,7 +159,7 @@ export default function VideoCasCanvas({
       canvas.removeEventListener("webglcontextrestored", restored);
       stop();
     };
-  }, [backend, generation, video, onReady, onUnavailable]);
+  }, [backend, fallback, generation, video, onReady, onUnavailable]);
 
   return (
     <canvas

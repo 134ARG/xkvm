@@ -154,6 +154,8 @@
     "connection_stats_network_stability_description": "Wie gleichmäßig der Fluss eingehender Videopakete im Netzwerk ist.",
     "connection_stats_packets_lost": "Verlorene Pakete",
     "connection_stats_packets_lost_description": "Anzahl der verlorenen eingehenden Video-RTP-Pakete.",
+    "pipeline_gpu_init_failed": "Initialisierung fehlgeschlagen",
+    "pipeline_gpu_runtime_failed": "Laufzeitfehler",
     "video_active_codec": "Aktiver Codec",
     "video_scaling_actual": "Originalgröße",
     "video_scaling_description": "Originalgröße zeigt schärferen Text. Größere Videos werden weiterhin verkleinert.",

@@ -154,6 +154,8 @@
     "connection_stats_network_stability_description": "Hur jämnt flödet av inkommande videopaket är över nätverket.",
     "connection_stats_packets_lost": "Paket förlorade",
     "connection_stats_packets_lost_description": "Antal förlorade inkommande RTP-videopaket.",
+    "pipeline_gpu_init_failed": "Initiering misslyckades",
+    "pipeline_gpu_runtime_failed": "Körfel",
     "video_active_codec": "Aktiv kodek",
     "video_scaling_actual": "Faktisk storlek",
     "video_scaling_description": "Faktisk storlek ger skarpare text. Större video krymps ändå för att få plats.",

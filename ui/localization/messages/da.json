@@ -154,6 +154,8 @@
     "connection_stats_network_stability_description": "Hvor stabil strømmen af indgående videopakker er på tværs af netværket.",
     "connection_stats_packets_lost": "Pakker mistet",
     "connection_stats_packets_lost_description": "Antal mistede indgående video-RTP-pakker.",
+    "pipeline_gpu_init_failed": "Initialisering mislykkedes",
+    "pipeline_gpu_runtime_failed": "Kørselsfejl",
     "video_active_codec": "Aktivt codec",
     "video_scaling_actual": "Faktisk størrelse",
     "video_scaling_description": "Faktisk størrelse giver skarpere tekst. Større video skaleres stadig ned, så den passer.",

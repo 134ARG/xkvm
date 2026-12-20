@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { casStatus } from "../src/video/timing";
 import VideoCasCanvas from "../src/components/VideoCasCanvas";
 
 export async function mount() {
@@ -19,7 +20,10 @@ export async function mount() {
   video.pause(); // No further frames to hide a missing repaint.
 
   const root = createRoot(document.getElementById("root"));
-  const onReady = () => (document.body.dataset.ready = "yes");
+  const onReady = () => {
+    document.body.dataset.ready = "yes";
+    window.statusAtReady = { ...casStatus.get(video) };
+  };
   const onUnavailable = () => delete document.body.dataset.ready;
   const update = (scale, brightness) => {
     root.render(

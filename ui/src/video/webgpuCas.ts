@@ -100,6 +100,7 @@ export async function createWebGpuCas(
 
     return {
       maxSize: device.limits.maxTextureDimension2D,
+      gpuTimer: timestamps,
       async checkFirstFrame() {
         const error = await device.popErrorScope();
         if (error) throw error;
