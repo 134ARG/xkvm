@@ -85,6 +85,7 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 | `gpio_pwr_chip/line/active_high`<br>`gpio_rst_chip/line/active_high`<br>`gpio_pwr_led_chip/line/active_high`<br>`gpio_hdd_led_chip/line/active_high` | GPIO ATX/LED 映射 | `chip` 字符串、`line` 整数（`-1` 禁用）、<br>`active_high` 布尔值 |
 | `sensor_env_chip`<br>`sensor_soc_chip` | hwmon 芯片选择 | hwmon 芯片名 |
 | `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature 选择 | hwmon feature 名 |
+| `host_metrics_transport` | [主机指标传输方式](agents/host/README.md)（设置 → 硬件，重启 XKVM 后生效） | `usb`：USB 优先，保留 TCP 回退；`tcp`：仅 TCP。新配置默认 `usb`，旧配置未设置时保持 `tcp`。 |
 | `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | 主机指标接收器与 VFD 显示支持 | 布尔值、TCP 端口、设备路径；<br>主题为 `numeric`、`smart_trends`、`smart_numeric`、`dense`、`triple_bar`、`cpu` |
 | `vu` | PWM VU 表 | `{enabled,djMode,cpu:{chip,channel,mode,source},ram:{chip,channel,mode,source}}`；<br>`mode` 为 `scale_100` 或 `full_range`，`channel: -1` 禁用该路输出；<br>`source` 为 `cpu`、`ram`、`gpu`、`cpu_temp`、`gpu_temp`、`net_tx` 或 `net_rx` |
 | `serial_port_path` | 串口控制台设备 | 串口设备路径；`""` 禁用串口控制台 |

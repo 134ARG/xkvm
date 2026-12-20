@@ -85,6 +85,7 @@ Missing keys use built-in defaults. Deprecated rows are kept for old config comp
 | `gpio_pwr_chip/line/active_high`<br>`gpio_rst_chip/line/active_high`<br>`gpio_pwr_led_chip/line/active_high`<br>`gpio_hdd_led_chip/line/active_high` | GPIO ATX/LED mappings | `chip` string, `line` integer (`-1` disables),<br>`active_high` boolean |
 | `sensor_env_chip`<br>`sensor_soc_chip` | hwmon chip selectors | hwmon chip names |
 | `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature selectors | hwmon feature names |
+| `host_metrics_transport` | [Host metrics transport](agents/host/README.md) (Settings → Hardware; restart XKVM to apply) | `usb`: prefer USB with TCP fallback; `tcp`: TCP only. New configurations default to `usb`; upgrades without this setting retain `tcp`. |
 | `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | Host metrics receiver and VFD display support | booleans, TCP port, device path;<br>theme: `numeric`, `smart_trends`, `smart_numeric`, `dense`, `triple_bar`, `cpu` |
 | `vu` | PWM VU meters | `{enabled,djMode,cpu:{chip,channel,mode,source},ram:{chip,channel,mode,source}}`;<br>`mode`: `scale_100` or `full_range`; `channel: -1` disables that output;<br>`source`: `cpu`, `ram`, `gpu`, `cpu_temp`, `gpu_temp`, `net_tx` or `net_rx` |
 | `serial_port_path` | Serial console device | serial device path; `""` disables serial console |
