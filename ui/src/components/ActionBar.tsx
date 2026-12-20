@@ -25,7 +25,8 @@ export default function Actionbar({
   requestFullscreen: () => Promise<void>;
 }) {
   const { navigateTo } = useDeviceUiNavigation();
-  const { isVirtualKeyboardEnabled, setVirtualKeyboardEnabled } = useHidStore();
+  const isVirtualKeyboardEnabled = useHidStore(s => s.isVirtualKeyboardEnabled);
+  const setVirtualKeyboardEnabled = useHidStore(s => s.setVirtualKeyboardEnabled);
   const { setDisableVideoFocusTrap, terminalType, setTerminalType, toggleSidebarView } =
     useUiStore();
   const { remoteVirtualMediaState } = useMountMediaStore();

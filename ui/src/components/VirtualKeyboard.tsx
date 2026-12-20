@@ -24,8 +24,14 @@ export const DetachIcon = ({ className }: { className?: string }) => {
 function KeyboardWrapper() {
   const keyboardRef = useRef<HTMLDivElement>(null);
   const { isAttachedVirtualKeyboardVisible, setAttachedVirtualKeyboardVisibility } = useUiStore();
-  const { keyboardLedState, keysDownState, isVirtualKeyboardEnabled, setVirtualKeyboardEnabled } =
-    useHidStore();
+  const isVirtualKeyboardEnabled = useHidStore(s => s.isVirtualKeyboardEnabled);
+  const setVirtualKeyboardEnabled = useHidStore(s => s.setVirtualKeyboardEnabled);
+  const keyboardLedState = useHidStore(s =>
+    isVirtualKeyboardEnabled ? s.keyboardLedState : useHidStore.getInitialState().keyboardLedState,
+  );
+  const keysDownState = useHidStore(s =>
+    isVirtualKeyboardEnabled ? s.keysDownState : useHidStore.getInitialState().keysDownState,
+  );
   const { handleKeyPress, executeMacro } = useKeyboard();
   const { selectedKeyboard } = useKeyboardLayout();
 

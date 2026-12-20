@@ -14,7 +14,6 @@ import { cx } from "@/cva.config";
 import { m } from "@localizations/messages.js";
 
 export default function InfoBar() {
-  const { keysDownState } = useHidStore();
   const { mouseX, mouseY, mouseMove } = useMouseStore();
   const { rpcHidStatus } = useHidRpc();
 
@@ -27,13 +26,15 @@ export default function InfoBar() {
   );
 
   const { debugMode, mouseMode, showPressedKeys } = useSettingsStore();
-  const { isPasteInProgress } = useHidStore();
-  const { keyboardLedState, usbState } = useHidStore();
-  const { isTurnServerInUse } = useRTCStore();
-  const { hdmiState } = useVideoStore();
+  const keysDownState = useHidStore(s => (showPressedKeys ? s.keysDownState : null));
+  const isPasteInProgress = useHidStore(s => s.isPasteInProgress);
+  const keyboardLedState = useHidStore(s => s.keyboardLedState);
+  const usbState = useHidStore(s => s.usbState);
+  const isTurnServerInUse = useRTCStore(s => s.isTurnServerInUse);
+  const hdmiState = useVideoStore(s => s.hdmiState);
 
   const displayKeys = useMemo(() => {
-    if (!showPressedKeys) return "";
+    if (!keysDownState) return "";
 
     const activeModifierMask = keysDownState.modifier || 0;
     const keysDown = keysDownState.keys || [];
@@ -45,7 +46,7 @@ export default function InfoBar() {
       .map(([name]) => name);
 
     return [...modifierNames, ...keyNames].join(", ");
-  }, [keysDownState, showPressedKeys]);
+  }, [keysDownState]);
 
   return (
     <div className="border-t border-t-slate-800/30 bg-white text-slate-800 dark:border-t-slate-300/20 dark:bg-slate-900 dark:text-slate-300">

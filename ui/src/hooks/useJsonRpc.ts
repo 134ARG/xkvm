@@ -49,7 +49,7 @@ const blockedMethodsByReason: Record<string, string[]> = {
 };
 
 export function useJsonRpc(onRequest?: (payload: JsonRpcRequest) => void) {
-  const { rpcDataChannel } = useRTCStore();
+  const rpcDataChannel = useRTCStore(state => state.rpcDataChannel);
   const { isFailsafeMode, reason } = useFailsafeModeStore();
 
   const send = useCallback(

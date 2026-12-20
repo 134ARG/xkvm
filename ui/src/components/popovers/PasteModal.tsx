@@ -22,7 +22,7 @@ const defaultDelay = 20;
 
 export default function PasteModal() {
   const TextAreaRef = useRef<HTMLTextAreaElement>(null);
-  const { isPasteInProgress } = useHidStore();
+  const isPasteInProgress = useHidStore(s => s.isPasteInProgress);
   const { setDisableVideoFocusTrap } = useUiStore();
 
   const { send } = useJsonRpc();
@@ -160,7 +160,6 @@ export default function PasteModal() {
                         const value = e.target.value;
                         const invalidChars = [
                           ...new Set(
-                            // @ts-expect-error TS doesn't recognize Intl.Segmenter in some environments
                             [...new Intl.Segmenter().segment(value)]
                               .map(x => x.segment.normalize("NFC"))
                               .filter(char => !selectedKeyboard.chars[char]),
