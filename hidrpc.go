@@ -128,17 +128,10 @@ func onHidMessage(msg hidQueueMessage, session *Session) {
 
 	t := time.Now()
 
-	r := make(chan interface{})
-	go func() {
-		handleHidRPCMessage(message, session)
-		r <- nil
-	}()
-	select {
-	case <-time.After(1 * time.Second):
-		scopedLogger.Warn().Msg("HID RPC message timed out")
-	case <-r:
-		scopedLogger.Debug().Dur("duration", time.Since(t)).Msg("HID RPC message handled")
-	}
+	// The queues already run independently. Starting a goroutine per
+	// report would let a timed-out write outlive its position in the queue.
+	handleHidRPCMessage(message, session)
+	scopedLogger.Debug().Dur("duration", time.Since(t)).Msg("HID RPC message handled")
 }
 
 // Tunables
