@@ -1,18 +1,24 @@
 import { createRoot } from "react-dom/client";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, RouterProvider, useNavigate, useOutlet } from "react-router";
 import { overwriteGetLocale } from "@localizations/runtime.js";
 import { FocusTrap } from "focus-trap-react";
 import { useRTCStore, useUiStore } from "@hooks/stores";
 import Actionbar from "@components/ActionBar";
+import Modal from "@components/Modal";
 import "../src/index.css";
 import HostEventSettings from "../src/routes/devices.$id.settings.events";
+import SettingsRoute from "../src/routes/devices.$id.settings";
+import SettingsIndex from "../src/routes/devices.$id.settings._index";
+import GeneralSettings from "../src/routes/devices.$id.settings.general._index";
 
 function Toolbar() {
+  const navigate = useNavigate();
+  const outlet = useOutlet();
   const paused = useUiStore(s => s.statusPopoverOpen || s.disableVideoFocusTrap);
   return (
     <>
       <FocusTrap
-        paused={paused}
+        paused={paused || outlet !== null}
         focusTrapOptions={{
           allowOutsideClick: true,
           delayInitialFocus: false,
@@ -28,6 +34,9 @@ function Toolbar() {
         <Actionbar requestFullscreen={async () => {}} />
       </div>
       <div id="video" className="h-96 w-full bg-slate-100 dark:bg-slate-800" />
+      <Modal open={outlet !== null} onClose={() => navigate("/")}>
+        {outlet}
+      </Modal>
     </>
   );
 }
@@ -66,6 +75,8 @@ export function mount(view, lang) {
   channel.send = data => {
     const { method, id, params } = JSON.parse(data);
     const live = {
+      checkBackendUpdate: { currentVersion: "0.2.5", updateAvailable: false },
+      getBackendUpdateStatus: { phase: "" },
       getActiveExtension: "",
       getVirtualMediaState: null,
       getKeyboardLayout: "en-US",
@@ -105,7 +116,20 @@ export function mount(view, lang) {
   };
   useRTCStore.getState().setRpcDataChannel(channel);
   const router = createMemoryRouter([
-    { path: "/", element: view === "settings" ? <HostEventSettings /> : <Toolbar /> },
+    {
+      path: "/",
+      element: view === "settings" ? <HostEventSettings /> : <Toolbar />,
+      children: [
+        {
+          path: "settings",
+          element: <SettingsRoute />,
+          children: [
+            { index: true, loader: SettingsIndex.loader },
+            { path: "general", element: <GeneralSettings /> },
+          ],
+        },
+      ],
+    },
   ]);
   const root = createRoot(document.getElementById("root"));
   root.render(<RouterProvider router={router} />);

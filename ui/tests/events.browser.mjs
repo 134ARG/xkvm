@@ -198,3 +198,39 @@ test("status controls match toolbar buttons and open anchored panels without res
   await page.mouse.click(3, 200);
   await search.waitFor({ state: "detached" });
 });
+
+test("rapid Settings clicks do not leave a blocking backdrop or a paused video trap", async t => {
+  const page = await mount(t, "history");
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  const box = await settings.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const dialog = page.getByRole("dialog");
+  const back = dialog.getByRole("link", { name: "Back to KVM" });
+  const videoFocused = () =>
+    page.waitForFunction(() => document.activeElement.id === "videoFocusTrap");
+  await videoFocused();
+  // Raw clicks at the same point: locator.click() would wait out a stale overlay.
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.click(x, y);
+    await back.waitFor();
+    await page.waitForFunction(() => document.activeElement.closest('[role="dialog"]') !== null);
+    await page.mouse.click(x, y);
+    await videoFocused();
+    assert.ok(
+      await settings.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), {
+        x,
+        y,
+      }),
+    );
+  }
+  // A fast close used to leave a 500 ms timer that paused the trap again.
+  await page.waitForTimeout(550);
+  await page.mouse.down();
+  assert.equal(await page.evaluate(() => document.activeElement.id), "videoFocusTrap");
+  await page.mouse.up();
+  await back.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await videoFocused();
+});

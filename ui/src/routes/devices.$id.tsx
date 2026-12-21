@@ -1,6 +1,5 @@
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Outlet,
   redirect,
   useLoaderData,
   useLocation,
@@ -792,7 +791,8 @@ export default function KvmIdRoute() {
     }
   }, [kvmTerminal, peerConnection, serialConsole]);
 
-  const outlet = useOutlet();
+  // The other-session dialog needs access to setupPeerConnection.
+  const outlet = useOutlet({ setupPeerConnection });
   const onModalClose = useCallback(() => {
     if (location.pathname !== "/other-session") navigateTo("/");
   }, [navigateTo, location.pathname]);
@@ -866,7 +866,7 @@ export default function KvmIdRoute() {
       */}
       <div className="relative h-full">
         <FocusTrap
-          paused={disableVideoFocusTrap || statusPopoverOpen}
+          paused={outlet !== null || disableVideoFocusTrap || statusPopoverOpen}
           focusTrapOptions={{
             allowOutsideClick: true,
             // A delayed refocus after one popover closes can dismiss the next one.
@@ -926,8 +926,7 @@ export default function KvmIdRoute() {
         }}
       >
         <Modal open={outlet !== null} onClose={onModalClose}>
-          {/* The 'used by other session' modal needs to have access to the connectWebRTC function */}
-          <Outlet context={{ setupPeerConnection }} />
+          {outlet}
         </Modal>
       </div>
 

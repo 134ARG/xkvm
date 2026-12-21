@@ -20,7 +20,7 @@ import {
 import { isNative } from "@/main";
 
 import { cx } from "@/cva.config";
-import { useUiStore, useFailsafeModeStore } from "@hooks/stores";
+import { useFailsafeModeStore } from "@hooks/stores";
 import Card from "@components/Card";
 import { FailsafeModeBanner } from "@components/FailSafeModeBanner";
 // Version gate disabled (see Paste text note below). Restore with the <FeatureFlag> wrapper.
@@ -31,7 +31,6 @@ import { m } from "@localizations/messages.js";
 /* TODO: Migrate to using URLs instead of the global state. To simplify the refactoring, we'll keep the global state for now. */
 export default function SettingsRoute() {
   const location = useLocation();
-  const { setDisableVideoFocusTrap } = useUiStore();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [showLeftGradient, setShowLeftGradient] = useState(false);
   const [showRightGradient, setShowRightGradient] = useState(false);
@@ -69,16 +68,6 @@ export default function SettingsRoute() {
       }
     };
   }, [width]);
-
-  useEffect(() => {
-    setTimeout(() => {
-      setDisableVideoFocusTrap(true);
-    }, 500);
-
-    return () => {
-      setDisableVideoFocusTrap(false);
-    };
-  }, [setDisableVideoFocusTrap]);
 
   return (
     <div className="pointer-events-auto relative mx-auto max-w-4xl translate-x-0 transform text-left dark:text-white">

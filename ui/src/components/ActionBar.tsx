@@ -243,10 +243,7 @@ export default function Actionbar({
               theme="light"
               text={m.action_bar_settings()}
               LeadingIcon={LuSettings}
-              onClick={() => {
-                setDisableVideoFocusTrap(true);
-                navigateTo("/settings");
-              }}
+              onClick={() => navigateTo("/settings/general")}
             />
           </div>
 
