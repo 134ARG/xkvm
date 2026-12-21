@@ -127,7 +127,7 @@ export function ATXPowerControlBadge() {
     <StatusPopover
       title={m.extensions_atx_power_control()}
       className="hidden md:block"
-      panelClassName="w-[280px] p-3"
+      panelClassName="w-[280px]"
       label={
         <>
           <LuPower
@@ -144,7 +144,7 @@ export function ATXPowerControlBadge() {
         </>
       }
     >
-      <div className="space-y-3">
+      <div className="space-y-3 p-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
             {m.extensions_atx_power_control()}
@@ -153,7 +153,7 @@ export function ATXPowerControlBadge() {
             {atxStateAvailable ? m.environment_metrics_live() : m.environment_metrics_unsupported()}
           </span>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2 motion-safe:animate-fadeIn">
           <ATXStatusItem
             icon={<LuPower className="h-3.5 w-3.5" strokeWidth={3} />}
             label="PWR"

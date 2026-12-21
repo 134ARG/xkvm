@@ -18,10 +18,10 @@ export function HostEventsPopover({ recovery = false }: { recovery?: boolean }) 
           <span>{recovery ? m.host_events_title() : m.host_events_short()}</span>
         </>
       }
-      panelClassName="flex h-[min(640px,80dvh)] w-[460px] flex-col text-sm text-slate-900 select-text dark:text-slate-100"
+      panelClassName="h-[min(640px,80dvh)] w-[460px] text-sm text-slate-900 select-text dark:text-slate-100"
     >
       <div className="flex items-center justify-between pt-2 pr-2 pl-4">
-        <h2 className="font-semibold">{m.host_events_title()}</h2>
+        <h2 className="text-base font-bold">{m.host_events_title()}</h2>
         <PopoverButton
           aria-label={m.close()}
           className="rounded-sm p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"

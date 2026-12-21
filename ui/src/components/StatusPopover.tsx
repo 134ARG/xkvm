@@ -1,8 +1,10 @@
 import { useLayoutEffect, type ReactNode } from "react";
-import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
+import { Popover, PopoverButton } from "@headlessui/react";
 
 import { cx } from "@/cva.config";
 import { ButtonContent } from "@components/Button";
+import { GridCard } from "@components/Card";
+import { ToolbarPopoverPanel } from "@components/ToolbarPopoverPanel";
 import { useUiStore } from "@hooks/stores";
 
 // Follow the actual open state, not clicks or the panel's exit animation.
@@ -54,18 +56,17 @@ export function StatusPopover({
           >
             <ButtonContent size={size} theme="light" text={label} />
           </PopoverButton>
-          <PopoverPanel
+          <ToolbarPopoverPanel
             ref={focusPanel}
             anchor={{ to: "bottom end", gap: 6, padding: 8 }}
-            transition
-            className={cx(
-              "z-10 origin-top rounded-sm border border-slate-800/20 bg-white shadow-lg outline-hidden dark:border-slate-300/20 dark:bg-slate-900",
-              "transition duration-200 ease-out data-closed:translate-y-2 data-closed:opacity-0",
-              panelClassName,
-            )}
+            className={cx("grid grid-rows-[minmax(0,1fr)]", panelClassName)}
           >
-            {children}
-          </PopoverPanel>
+            <GridCard>
+              <div className="flex h-full flex-col overflow-y-auto overscroll-contain">
+                {children}
+              </div>
+            </GridCard>
+          </ToolbarPopoverPanel>
         </>
       )}
     </Popover>

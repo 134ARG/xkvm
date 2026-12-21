@@ -131,7 +131,7 @@ export function EnvironmentMetricsBadge() {
     <StatusPopover
       title={m.environment_metrics_title()}
       className="hidden md:block"
-      panelClassName="w-[390px] p-4"
+      panelClassName="w-[390px]"
       label={
         <span className={cx("flex items-center gap-x-2 tabular-nums", stale && "opacity-60")}>
           <span className="flex items-center gap-x-1">
@@ -149,7 +149,7 @@ export function EnvironmentMetricsBadge() {
         </span>
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-4 p-4">
         <section className="space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
@@ -163,7 +163,7 @@ export function EnvironmentMetricsBadge() {
                   : m.environment_metrics_live()}
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2 motion-safe:animate-fadeIn">
             <MetricTile
               icon={<LuThermometer className="h-3.5 w-3.5 text-red-500" />}
               label={m.environment_metrics_case()}
@@ -218,7 +218,7 @@ export function EnvironmentMetricsBadge() {
             <UsageBar label="GPU" value={hostMetrics.gpuUtil} tone="violet" />
           </div>
 
-          <div className="grid grid-cols-3 gap-2 pt-1">
+          <div className="grid grid-cols-3 gap-2 pt-1 motion-safe:animate-fadeIn">
             <HostDetail
               icon={<LuThermometer className="h-3.5 w-3.5 text-red-500" />}
               label="CPU"

@@ -14,6 +14,7 @@ import {
 
 import { cx } from "@/cva.config";
 import { Button } from "@components/Button";
+import Card from "@components/Card";
 import { useHostEvents, type HostEvent } from "@hooks/useHostEvents";
 import { m } from "@localizations/messages.js";
 import { getLocale } from "@localizations/runtime.js";
@@ -161,7 +162,7 @@ export default function HostEventTimeline() {
   const hasMore = page && oldest && oldest > page.oldest;
   return (
     <>
-      <div className="space-y-2 border-b border-slate-200 px-4 pt-2 pb-3 dark:border-slate-700">
+      <div className="space-y-2 px-4 pt-2 pb-3">
         <div className="flex items-center gap-2">
           <label className="relative min-w-0 flex-1">
             <LuSearch className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-slate-400" />
@@ -238,7 +239,7 @@ export default function HostEventTimeline() {
           {m.host_events_dropped({ count: page.dropped })}
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
+      <Card className="mx-3 min-h-0 w-auto flex-1 overflow-y-auto overscroll-contain px-3 pb-3 motion-safe:animate-fadeIn">
         {!page && !failed && <p className="py-6 text-center">{m.loading()}</p>}
         {page && !visible.length && !failed && (
           <div className="space-y-2 py-10 text-center">
@@ -261,11 +262,11 @@ export default function HostEventTimeline() {
               {visible[i - 1]?.date !== date && (
                 <h3 className="flex items-center gap-3 pt-4 pb-1 text-xs font-medium text-slate-500 dark:text-slate-400">
                   {date}
-                  <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+                  <span className="h-px flex-1 bg-slate-200 dark:bg-slate-600" />
                 </h3>
               )}
               <details className="group">
-                <summary className="flex cursor-pointer list-none items-start gap-2 rounded-md py-2.5 hover:bg-slate-50 sm:gap-3 dark:hover:bg-slate-800/50">
+                <summary className="flex cursor-pointer list-none items-start gap-2 rounded-md py-2.5 hover:bg-slate-50 sm:gap-3 dark:hover:bg-slate-700/50">
                   <time
                     dateTime={new Date(event.at).toISOString()}
                     className="pt-1 font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400"
@@ -302,7 +303,7 @@ export default function HostEventTimeline() {
                   </div>
                   <LuChevronDown className="mt-1 size-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
                 </summary>
-                <div className="mb-2 space-y-2 rounded-md bg-slate-50 p-3 text-xs sm:ml-20 dark:bg-slate-800">
+                <div className="mb-2 space-y-2 rounded-md bg-slate-50 p-3 text-xs sm:ml-20 dark:bg-slate-900/60">
                   <div className="flex flex-wrap justify-between gap-1 text-slate-500 dark:text-slate-400">
                     <span>{m.host_events_state()}</span>
                     <span className="font-mono">
@@ -338,9 +339,9 @@ export default function HostEventTimeline() {
             />
           </div>
         ) : null}
-      </div>
+      </Card>
       {page && (
-        <div className="flex items-center justify-between gap-2 border-t border-slate-200 px-4 py-2.5 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400">
           <span className="flex items-center gap-1.5">
             <span
               className={cx(
