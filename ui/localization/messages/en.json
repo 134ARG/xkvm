@@ -1019,6 +1019,7 @@
     "vfd_theme": "Display theme",
     "vfd_theme_cpu": "CPU bar (legacy)",
     "vfd_theme_dense": "Dense map (legacy)",
+    "vfd_theme_mika": "MIKA logo",
     "vfd_theme_numeric": "Eight-row numeric",
     "vfd_theme_saved": "Theme saved. A running VFD applies it immediately.",
     "vfd_theme_smart_numeric": "Smart four-group numbers (vertical)",

@@ -52,6 +52,7 @@ static void* render_loop(void* arg) {
             case XKVM_VFD_THEME_DENSE: dense_map_monitor(); break;
             case XKVM_VFD_THEME_TRIPLE_BAR: triple_bar_monitor(); break;
             case XKVM_VFD_THEME_CPU: cpu_monitor(); break;
+            case XKVM_VFD_THEME_MIKA: mika_monitor(); break;
             default: numeric_map_monitor(); break;
         }
 

@@ -87,7 +87,7 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 | `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature 选择 | hwmon feature 名 |
 | `host_event_log` | 主机事件日志，设置保存后立即生效 | `enabled` 默认开启；`maxDays` 为 1–3650 天（默认 30），`maxMiB` 为 1–256 MiB（默认 32）。 |
 | `host_metrics_transport` | [主机指标传输方式](agents/host/README.md)（设置 → 硬件，重启 XKVM 后生效） | `usb`：USB 优先，保留 TCP 回退；`tcp`：仅 TCP。新配置默认 `usb`，旧配置未设置时保持 `tcp`。 |
-| `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | 主机指标接收器与 VFD 显示支持 | 布尔值、TCP 端口、设备路径；<br>主题为 `numeric`、`smart_trends`、`smart_numeric`、`dense`、`triple_bar`、`cpu` |
+| `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | 主机指标接收器与 VFD 显示支持 | 布尔值、TCP 端口、设备路径；<br>主题为 `numeric`、`smart_trends`、`smart_numeric`、`dense`、`triple_bar`、`cpu`、`mika` |
 | `vu` | PWM VU 表 | `{enabled,djMode,cpu:{chip,channel,mode,source},ram:{chip,channel,mode,source}}`；<br>`mode` 为 `scale_100` 或 `full_range`，`channel: -1` 禁用该路输出；<br>`source` 为 `cpu`、`ram`、`gpu`、`cpu_temp`、`gpu_temp`、`net_tx` 或 `net_rx` |
 | `serial_port_path` | 串口控制台设备 | 串口设备路径；`""` 禁用串口控制台 |
 | `wake_on_lan_devices` | 已废弃的 Wake-on-LAN 列表 | 已废弃的 `{name,macAddress}` 数组 |

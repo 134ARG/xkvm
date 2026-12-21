@@ -383,7 +383,7 @@ func rpcSetVFDConfig(vfdConfig VFDConfig) error {
 	}
 	if vfdConfig.Theme != "" {
 		switch vfdConfig.Theme {
-		case "numeric", "smart_trends", "smart_numeric", "dense", "triple_bar", "cpu":
+		case "numeric", "smart_trends", "smart_numeric", "dense", "triple_bar", "cpu", "mika":
 		default:
 			return fmt.Errorf("invalid VFD theme: %q", vfdConfig.Theme)
 		}

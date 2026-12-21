@@ -87,7 +87,7 @@ Missing keys use built-in defaults. Deprecated rows are kept for old config comp
 | `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature selectors | hwmon feature names |
 | `host_event_log` | Host event log, applied on save | `enabled` defaults to true; `maxDays` 1–3650 (default 30), `maxMiB` 1–256 (default 32). |
 | `host_metrics_transport` | [Host metrics transport](agents/host/README.md) (Settings → Hardware; restart XKVM to apply) | `usb`: prefer USB with TCP fallback; `tcp`: TCP only. New configurations default to `usb`; upgrades without this setting retain `tcp`. |
-| `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | Host metrics receiver and VFD display support | booleans, TCP port, device path;<br>theme: `numeric`, `smart_trends`, `smart_numeric`, `dense`, `triple_bar`, `cpu` |
+| `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | Host metrics receiver and VFD display support | booleans, TCP port, device path;<br>theme: `numeric`, `smart_trends`, `smart_numeric`, `dense`, `triple_bar`, `cpu`, `mika` |
 | `vu` | PWM VU meters | `{enabled,djMode,cpu:{chip,channel,mode,source},ram:{chip,channel,mode,source}}`;<br>`mode`: `scale_100` or `full_range`; `channel: -1` disables that output;<br>`source`: `cpu`, `ram`, `gpu`, `cpu_temp`, `gpu_temp`, `net_tx` or `net_rx` |
 | `serial_port_path` | Serial console device | serial device path; `""` disables serial console |
 | `wake_on_lan_devices` | Deprecated Wake-on-LAN list | deprecated array of `{name,macAddress}` |

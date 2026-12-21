@@ -57,6 +57,8 @@ func setTheme(theme string) {
 		value = C.XKVM_VFD_THEME_TRIPLE_BAR
 	case "cpu":
 		value = C.XKVM_VFD_THEME_CPU
+	case "mika":
+		value = C.XKVM_VFD_THEME_MIKA
 	}
 	C.xkvm_vfd_set_theme(C.int(value))
 }

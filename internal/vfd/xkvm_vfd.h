@@ -10,6 +10,7 @@ enum {
     XKVM_VFD_THEME_TRIPLE_BAR,
     XKVM_VFD_THEME_CPU,
     XKVM_VFD_THEME_SMART_NUMERIC,
+    XKVM_VFD_THEME_MIKA,
 };
 
 typedef struct {

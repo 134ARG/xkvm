@@ -35,6 +35,7 @@ export function VFDSetting({ settings }: { settings: HostDisplaySettings }) {
             { label: m.vfd_theme_dense(), value: "dense" },
             { label: m.vfd_theme_triple_bar(), value: "triple_bar" },
             { label: m.vfd_theme_cpu(), value: "cpu" },
+            { label: m.vfd_theme_mika(), value: "mika" },
           ]}
           onChange={e => saveConfig({ theme: e.target.value as typeof config.theme })}
         />
