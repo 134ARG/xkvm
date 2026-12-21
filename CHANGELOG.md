@@ -2,6 +2,23 @@
 
 This document summarizes the major changes made to XKVM during its evolution from the original JetKVM embedded system to a full Linux-based KVM-over-IP solution.
 
+## Version 0.2.6 (2026-12-21)
+
+### Host event log
+- Added a board-side, bounded and recoverable event journal that records ATX, power LED, HDMI, USB, virtual-media and service lifecycle events outside WebRTC sessions or Host Agent availability.
+- Added configurable event recording, retention age and storage limits under **Settings → Host event log**, with automatic pruning of expired and over-budget history.
+- Added a searchable event timeline in the main toolbar with category/warning filters, pagination, state snapshots and JSONL export, without resizing the video area.
+
+### WebUI
+- Unified toolbar popover panels and transitions for metrics, ATX status and host events, including improved narrow-screen scrolling and keyboard focus behavior.
+- Fixed delayed video refocusing from dismissing a newly opened toolbar popover and tied settings focus/backdrop state to the active device route.
+
+### VFD
+- Added a static `mika` dot-matrix theme with custom 5×7 M, I, K and A glyphs on grids 1, 3, 5 and 7, with blank separator grids between letters.
+
+### Backend updates
+- Confirmed the installed package before reporting a terminated update waiter, avoiding false-positive update completion messages.
+
 ## Version 0.2.5 (2026-12-20)
 
 ### Video and rendering
