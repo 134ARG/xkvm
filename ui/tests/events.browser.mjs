@@ -9,7 +9,17 @@ import { resolve } from "node:path";
 
 const [{ output }] = await build({
   configFile: false,
-  plugins: [tailwindcss()],
+  plugins: [
+    tailwindcss(),
+    {
+      // useAppNavigation imports the mode flags from the app entry point.
+      name: "fixture-device-mode",
+      load(id) {
+        if (id === resolve("src/main.tsx"))
+          return "export const isOnDevice = true, isNative = false";
+      },
+    },
+  ],
   logLevel: "error",
   resolve: {
     alias: {
@@ -131,6 +141,16 @@ test("status controls match toolbar buttons and open anchored panels without res
 
   const video = page.locator("#video");
   const before = await video.boundingBox();
+  const transition = locator => locator.evaluate(el => getComputedStyle(el).transitionDuration);
+  await page.getByRole("button", { name: "Paste text" }).click();
+  await page.locator("textarea").waitFor();
+  await page.getByRole("button", { name: "Virtual Media" }).click();
+  await page.getByRole("heading", { name: "Virtual Media" }).waitFor();
+  await page.getByRole("button", { name: "Extension", exact: true }).click();
+  const extension = page.locator("[data-anchor]").filter({ hasText: "Extensions" });
+  await extension.waitFor();
+  const extensionDuration = await transition(extension);
+  assert.notEqual(extensionDuration, "0s");
   await metrics.click();
   await page.getByText("RAM", { exact: true }).waitFor();
   await power.click();
@@ -141,6 +161,7 @@ test("status controls match toolbar buttons and open anchored panels without res
   await search.waitFor();
   assert.deepEqual(await video.boundingBox(), before);
   const panel = page.locator("[data-anchor]").filter({ has: search });
+  assert.equal(await transition(panel), extensionDuration);
   const box = await panel.boundingBox();
   const trigger = await events.boundingBox();
   assert.ok(box.y >= trigger.y + trigger.height && box.x <= trigger.x);
@@ -149,10 +170,15 @@ test("status controls match toolbar buttons and open anchored panels without res
   await search.waitFor({ state: "detached" });
   await page.waitForFunction(() => document.activeElement.id === "videoFocusTrap");
   await page.setViewportSize({ width: 360, height: 600 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await events.click();
   await search.waitFor();
   const narrow = await panel.boundingBox();
   assert.ok(narrow.x >= 0 && narrow.x + narrow.width <= 360);
+  assert.equal(await panel.evaluate(el => getComputedStyle(el).transitionProperty), "none");
+  const top = (await search.boundingBox()).y;
+  await page.getByRole("button", { name: "Load earlier events" }).scrollIntoViewIfNeeded();
+  assert.equal((await search.boundingBox()).y, top);
   await page.keyboard.press("Escape");
   await search.waitFor({ state: "detached" });
   await events.click();
