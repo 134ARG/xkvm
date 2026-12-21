@@ -30,7 +30,7 @@ const themes = {
     // Active states
     "group-active:bg-red-800 dark:group-active:bg-red-800",
     // Focus states
-    "group-focus:ring-red-700 dark:group-focus:ring-red-600",
+    "group-focus-visible:ring-red-700 dark:group-focus-visible:ring-red-600",
   ),
   light: cx(
     // Base styles
@@ -50,7 +50,7 @@ const themes = {
     // Active states
     "group-active:bg-red-100/60",
     // Focus states
-    "group-focus:ring-red-700",
+    "group-focus-visible:ring-red-700",
   ),
   blank: cx(
     // Base styles
@@ -73,7 +73,7 @@ const btnVariants = cva({
     // Text classes
     "text-center font-display leading-tight font-medium",
     // States
-    "group-focus:ring-2 group-focus:ring-blue-700 group-focus:ring-offset-2 group-focus:outline-hidden",
+    "group-focus-visible:ring-2 group-focus-visible:ring-blue-700 group-focus-visible:ring-offset-2 group-focus-visible:outline-hidden",
     "group-disabled:pointer-events-none group-disabled:opacity-50",
   ),
 
