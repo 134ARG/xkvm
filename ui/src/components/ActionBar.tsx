@@ -2,7 +2,7 @@ import { Fragment, useCallback, useRef } from "react";
 import { MdOutlineContentPasteGo } from "react-icons/md";
 import { LuCable, LuHardDrive, LuMaximize, LuSettings, LuSignal } from "react-icons/lu";
 import { FaKeyboard } from "react-icons/fa6";
-import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
+import { Popover, PopoverButton } from "@headlessui/react";
 import { CommandLineIcon } from "@heroicons/react/20/solid";
 
 import { cx } from "@/cva.config";
@@ -10,6 +10,7 @@ import { useHidStore, useMountMediaStore, useUiStore } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { Button } from "@components/Button";
 import Container from "@components/Container";
+import { ToolbarPopoverPanel } from "@components/ToolbarPopoverPanel";
 import PasteModal from "@components/popovers/PasteModal";
 // deprecated: WakeOnLan feature removed from action bar
 // import WakeOnLanModal from "@components/popovers/WakeOnLan/Index";
@@ -77,14 +78,7 @@ export default function Actionbar({
                 }}
               />
             </PopoverButton>
-            <PopoverPanel
-              anchor="bottom start"
-              transition
-              className={cx(
-                "z-10 flex w-[420px] origin-top flex-col overflow-visible!",
-                "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
-              )}
-            >
+            <ToolbarPopoverPanel>
               {({ open }) => {
                 checkIfStateChanged(open);
                 return (
@@ -93,7 +87,7 @@ export default function Actionbar({
                   </div>
                 );
               }}
-            </PopoverPanel>
+            </ToolbarPopoverPanel>
           </Popover>
           <div className="relative">
             <Popover>
@@ -119,14 +113,7 @@ export default function Actionbar({
                   }}
                 />
               </PopoverButton>
-              <PopoverPanel
-                anchor="bottom start"
-                transition
-                className={cx(
-                  "z-10 flex w-[420px] origin-top flex-col overflow-visible!",
-                  "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
-                )}
-              >
+              <ToolbarPopoverPanel>
                 {({ open }) => {
                   checkIfStateChanged(open);
                   return (
@@ -135,7 +122,7 @@ export default function Actionbar({
                     </div>
                   );
                 }}
-              </PopoverPanel>
+              </ToolbarPopoverPanel>
             </Popover>
           </div>
           {/* deprecated: Wake on LAN button removed from action bar
@@ -220,19 +207,12 @@ export default function Actionbar({
                 }}
               />
             </PopoverButton>
-            <PopoverPanel
-              anchor="bottom start"
-              transition
-              className={cx(
-                "z-10 flex w-[420px] flex-col overflow-visible!",
-                "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
-              )}
-            >
+            <ToolbarPopoverPanel>
               {({ open }) => {
                 checkIfStateChanged(open);
                 return <ExtensionPopover />;
               }}
-            </PopoverPanel>
+            </ToolbarPopoverPanel>
           </Popover>
 
           <div className="block lg:hidden">
