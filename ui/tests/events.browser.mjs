@@ -162,6 +162,12 @@ test("status controls match toolbar buttons and open anchored panels without res
     await power.getAttribute("aria-controls"),
     await page.evaluate(() => document.activeElement.id),
   );
+  // Compare the SVGs themselves: PWR is on and HDD is idle in the fixture.
+  const color = icon => icon.evaluate(el => getComputedStyle(el).color);
+  for (const [index, label] of ["PWR", "HDD"].entries()) {
+    const inside = page.getByText(label, { exact: true }).locator("svg");
+    assert.equal(await color(power.locator("svg").nth(index)), await color(inside), label);
+  }
   await events.click();
   const search = page.getByRole("searchbox");
   await search.waitFor();

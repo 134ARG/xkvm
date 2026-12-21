@@ -9,6 +9,7 @@ import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 const LONG_PRESS_DURATION = 3000;
+const inactiveLed = "text-slate-300 dark:text-slate-600";
 
 interface ATXState {
   power: boolean;
@@ -16,33 +17,10 @@ interface ATXState {
   atxStateAvailable: boolean;
 }
 
-function ATXStatusItem({
-  icon,
-  label,
-  active,
-  activeClassName,
-  pulse,
-}: {
-  icon: ReactNode;
-  label: string;
-  active: boolean;
-  activeClassName: string;
-  pulse?: boolean;
-}) {
+function ATXStatusItem({ icon, label }: { icon: ReactNode; label: string }) {
   return (
-    <span
-      className={cx(
-        "flex items-center gap-x-1 rounded-sm border border-slate-800/10 px-2 py-1 text-xs font-medium text-slate-900 dark:border-slate-300/20 dark:text-white",
-      )}
-    >
-      <span
-        className={cx(
-          active ? activeClassName : "text-slate-300 dark:text-slate-600",
-          pulse && active && "animate-pulse",
-        )}
-      >
-        {icon}
-      </span>
+    <span className="flex items-center gap-x-1 rounded-sm border border-slate-800/10 px-2 py-1 text-xs font-medium text-slate-900 dark:border-slate-300/20 dark:text-white">
+      {icon}
       {label}
     </span>
   );
@@ -122,6 +100,18 @@ export function ATXPowerControlBadge() {
   const atxStateAvailable = atxState?.atxStateAvailable ?? false;
   const powerActive = atxStateAvailable && (atxState?.power ?? false);
   const hddActive = atxStateAvailable && (atxState?.hdd ?? false);
+  const powerIcon = (
+    <LuPower
+      className={cx("size-3.5", powerActive ? "text-green-600" : inactiveLed)}
+      strokeWidth={3}
+    />
+  );
+  const hddIcon = (
+    <LuHardDrive
+      className={cx("size-3.5", hddActive ? "animate-pulse text-blue-500" : inactiveLed)}
+      strokeWidth={3}
+    />
+  );
 
   return (
     <StatusPopover
@@ -130,17 +120,8 @@ export function ATXPowerControlBadge() {
       panelClassName="w-[280px]"
       label={
         <>
-          <LuPower
-            className={cx("h-3.5 w-3.5", powerActive ? "text-green-600" : "text-slate-300")}
-            strokeWidth={3}
-          />
-          <LuHardDrive
-            className={cx(
-              "h-3.5 w-3.5",
-              hddActive ? "animate-pulse text-blue-500" : "text-slate-300",
-            )}
-            strokeWidth={3}
-          />
+          {powerIcon}
+          {hddIcon}
         </>
       }
     >
@@ -154,19 +135,8 @@ export function ATXPowerControlBadge() {
           </span>
         </div>
         <div className="grid grid-cols-2 gap-2 motion-safe:animate-fadeIn">
-          <ATXStatusItem
-            icon={<LuPower className="h-3.5 w-3.5" strokeWidth={3} />}
-            label="PWR"
-            active={powerActive}
-            activeClassName="text-green-600"
-          />
-          <ATXStatusItem
-            icon={<LuHardDrive className="h-3.5 w-3.5" strokeWidth={3} />}
-            label="HDD"
-            active={hddActive}
-            activeClassName="text-blue-500"
-            pulse
-          />
+          <ATXStatusItem icon={powerIcon} label="PWR" />
+          <ATXStatusItem icon={hddIcon} label="HDD" />
         </div>
         <div className="h-px bg-slate-800/10 dark:bg-slate-300/20" />
         <div className="flex items-center gap-x-2">
