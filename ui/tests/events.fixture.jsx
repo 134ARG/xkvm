@@ -15,6 +15,7 @@ function Toolbar() {
         paused={paused}
         focusTrapOptions={{
           allowOutsideClick: true,
+          delayInitialFocus: false,
           escapeDeactivates: false,
           fallbackFocus: "#videoFocusTrap",
         }}

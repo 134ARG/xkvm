@@ -869,6 +869,8 @@ export default function KvmIdRoute() {
           paused={disableVideoFocusTrap || statusPopoverOpen}
           focusTrapOptions={{
             allowOutsideClick: true,
+            // A delayed refocus after one popover closes can dismiss the next one.
+            delayInitialFocus: false,
             escapeDeactivates: false,
             fallbackFocus: "#videoFocusTrap",
           }}

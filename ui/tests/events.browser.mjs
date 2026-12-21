@@ -155,7 +155,13 @@ test("status controls match toolbar buttons and open anchored panels without res
   await page.getByText("RAM", { exact: true }).waitFor();
   await power.click();
   await page.getByText("HDD", { exact: true }).waitFor();
-  assert.ok(await page.evaluate(() => document.activeElement.hasAttribute("data-anchor")));
+  // A panel that immediately closes can still be visible during its exit transition.
+  await page.getByText("RAM", { exact: true }).waitFor({ state: "detached" });
+  assert.equal(await power.getAttribute("aria-expanded"), "true");
+  assert.equal(
+    await power.getAttribute("aria-controls"),
+    await page.evaluate(() => document.activeElement.id),
+  );
   await events.click();
   const search = page.getByRole("searchbox");
   await search.waitFor();
