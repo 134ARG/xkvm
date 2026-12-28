@@ -3,7 +3,8 @@ import LoadingSpinner from "@components/LoadingSpinner";
 
 interface SettingsItemProps {
   readonly title: string;
-  readonly description: string | React.ReactNode;
+  readonly description?: React.ReactNode;
+  readonly htmlFor?: string;
   readonly badge?: string;
   readonly badgeTheme?: keyof typeof badgeTheme;
   readonly className?: string;
@@ -22,6 +23,7 @@ export function SettingsItem(props: SettingsItemProps) {
   const {
     title,
     description,
+    htmlFor,
     badge,
     badgeTheme: badgeThemeProp = "danger",
     children,
@@ -29,12 +31,13 @@ export function SettingsItem(props: SettingsItemProps) {
     loading,
   } = props;
   const badgeThemeClass = badgeTheme[badgeThemeProp];
+  // With an explicit target, keep secondary controls outside the label.
+  const Row = htmlFor ? "div" : "label";
+  const Label = htmlFor ? "label" : "div";
 
   return (
-    <label
-      className={cx("flex items-center justify-between gap-x-8 rounded select-none", className)}
-    >
-      <div className="space-y-0.5">
+    <Row className={cx("flex items-center justify-between gap-x-8 rounded select-none", className)}>
+      <Label htmlFor={htmlFor} className={cx("space-y-0.5", htmlFor && "grow basis-36")}>
         <div className="flex items-center gap-x-2">
           <div className="flex items-center text-base font-semibold text-black dark:text-white">
             {title}
@@ -51,9 +54,11 @@ export function SettingsItem(props: SettingsItemProps) {
           </div>
           {loading && <LoadingSpinner className="h-4 w-4 text-blue-500" />}
         </div>
-        <div className="text-sm text-slate-700 dark:text-slate-300">{description}</div>
-      </div>
-      {children ? <div>{children}</div> : null}
-    </label>
+        {description != null && (
+          <div className="text-sm text-slate-700 dark:text-slate-300">{description}</div>
+        )}
+      </Label>
+      {children ? <div className={htmlFor ? "min-w-0" : undefined}>{children}</div> : null}
+    </Row>
   );
 }

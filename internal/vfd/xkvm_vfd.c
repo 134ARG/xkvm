@@ -41,6 +41,7 @@ static void* render_loop(void* arg) {
     clock_gettime(CLOCK_MONOTONIC, &next_frame);
 
     while (atomic_load_explicit(&render_running, memory_order_acquire)) {
+        vfd_apply_brightness();
         int theme = atomic_load_explicit(&active_theme, memory_order_relaxed);
         if (theme != previous_theme) {
             if (theme == XKVM_VFD_THEME_SMART_NUMERIC) smart_numeric_reset();

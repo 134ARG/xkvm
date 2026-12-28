@@ -19,6 +19,7 @@ __pycache__/
 ui/reports
 
 internal/native/cgo/sysroot/
+/arm64-sysroot/
 internal/native/cgo/bin/
 
 .env
@@ -28,3 +29,6 @@ build/
 .codex
 
 third-party/
+
+HANDOFF.md
+

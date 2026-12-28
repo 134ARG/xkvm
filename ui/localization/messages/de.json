@@ -158,6 +158,8 @@
     "mouse_invert_scroll_title": "Scrollrichtung umkehren",
     "pipeline_gpu_init_failed": "Initialisierung fehlgeschlagen",
     "pipeline_gpu_runtime_failed": "Laufzeitfehler",
+    "vfd_brightness": "Helligkeit",
+    "vfd_brightness_reset": "Zurücksetzen",
     "video_active_codec": "Aktiver Codec",
     "video_venc_clock": "VENC-Takt",
     "video_active_retry": "Aktives Limit",

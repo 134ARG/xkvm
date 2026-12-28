@@ -158,6 +158,8 @@
     "mouse_invert_scroll_title": "Inverser le défilement",
     "pipeline_gpu_init_failed": "Échec de l’initialisation",
     "pipeline_gpu_runtime_failed": "Erreur d’exécution",
+    "vfd_brightness": "Luminosité",
+    "vfd_brightness_reset": "Réinitialiser",
     "video_active_codec": "Codec actif",
     "video_venc_clock": "Fréquence VENC",
     "video_active_retry": "Limite active",

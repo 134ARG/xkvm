@@ -1008,6 +1008,8 @@
     "user_avatar_alt": "Avatar",
     "user_interface_language_description": "Select the language to use in the XKVM user interface",
     "user_interface_language_title": "Interface Language",
+    "vfd_brightness": "Display brightness",
+    "vfd_brightness_reset": "Reset to default",
     "vfd_description": "Configure the CH347 driven VFD status display.",
     "vfd_device_path": "Device path",
     "vfd_device_path_description": "Auto-detect CH347 if empty",

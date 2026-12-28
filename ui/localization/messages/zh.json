@@ -1086,6 +1086,8 @@
     "user_avatar_alt": "头像",
     "user_interface_language_description": "选择 XKVM 用户界面的显示语言。",
     "user_interface_language_title": "界面语言",
+    "vfd_brightness": "显示亮度",
+    "vfd_brightness_reset": "恢复默认",
     "vfd_description": "配置 CH347 驱动的 VFD 状态显示。",
     "vfd_device_path": "设备路径",
     "vfd_device_path_description": "留空则自动检测 CH347",

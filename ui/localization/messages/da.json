@@ -158,6 +158,8 @@
     "mouse_invert_scroll_title": "Omvendt rulning",
     "pipeline_gpu_init_failed": "Initialisering mislykkedes",
     "pipeline_gpu_runtime_failed": "Kørselsfejl",
+    "vfd_brightness": "Lysstyrke",
+    "vfd_brightness_reset": "Nulstil",
     "video_active_codec": "Aktivt codec",
     "video_venc_clock": "VENC-frekvens",
     "video_active_retry": "Aktiv grænse",

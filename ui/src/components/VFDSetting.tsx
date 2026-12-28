@@ -1,9 +1,68 @@
+import { useRef, useState } from "react";
+
 import type { HostDisplaySettings } from "@hooks/useHostDisplayConfig";
+import { Button } from "@components/Button";
 import { CheckboxWithLabel } from "@components/Checkbox";
 import { InputFieldWithLabel } from "@components/InputField";
+import { SettingsSlider } from "@components/SettingsSlider";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { m } from "@localizations/messages.js";
+
+const defaultBrightness = 63;
+const maxBrightness = 240;
+
+function VFDBrightness({ settings }: { settings: HostDisplaySettings }) {
+  const { config, saving, saveConfig } = settings;
+  const saved = config.brightness ?? defaultBrightness;
+  const [draft, setDraft] = useState<number | null>(null);
+  const dragging = useRef(false);
+  const level = draft ?? saved;
+  const percent = Math.max(1, Math.round((level * 100) / maxBrightness));
+
+  const commit = () => {
+    if (dragging.current || draft === null) return;
+    setDraft(null);
+    if (draft !== saved) saveConfig({ brightness: draft });
+  };
+
+  return (
+    <SettingsSlider
+      id="vfd-brightness"
+      title={m.vfd_brightness()}
+      valueText={`${percent}%`}
+      valueClassName="w-11"
+      min={1}
+      max={maxBrightness}
+      step={1}
+      value={level}
+      aria-valuetext={`${percent}% (${level}/${maxBrightness})`}
+      disabled={!config.enabled || saving}
+      onChange={e => setDraft(e.currentTarget.valueAsNumber)}
+      onPointerDown={() => {
+        dragging.current = true;
+      }}
+      onPointerUp={() => {
+        dragging.current = false;
+        commit();
+      }}
+      onKeyUp={commit}
+      onBlur={commit}
+      onPointerCancel={() => {
+        dragging.current = false;
+        setDraft(null);
+      }}
+    >
+      <Button
+        size="SM"
+        theme="light"
+        text={m.vfd_brightness_reset()}
+        disabled={!config.enabled || saving || level === defaultBrightness}
+        onClick={() => saveConfig({ brightness: defaultBrightness })}
+      />
+    </SettingsSlider>
+  );
+}
 
 export function VFDSetting({ settings }: { settings: HostDisplaySettings }) {
   const { config, loaded, saving, saveConfig } = settings;
@@ -53,6 +112,7 @@ export function VFDSetting({ settings }: { settings: HostDisplaySettings }) {
             }
           }}
         />
+        {loaded && config.brightness !== undefined && <VFDBrightness settings={settings} />}
       </div>
     </div>
   );

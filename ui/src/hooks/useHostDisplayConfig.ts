@@ -8,6 +8,7 @@ interface HostDisplayConfig {
   enabled: boolean;
   hostMetricsEnabled: boolean;
   devicePath: string;
+  brightness?: number;
   theme: "numeric" | "smart_trends" | "smart_numeric" | "dense" | "triple_bar" | "cpu" | "mika";
   hostMetricsListenPort: number;
   hostMetricsTransport?: "usb" | "tcp";
@@ -43,10 +44,13 @@ export function useHostDisplayConfig(vuEnabled: boolean) {
   ) => {
     const updated = { ...config, ...changes };
     if (updated.enabled || vuEnabled) updated.hostMetricsEnabled = true;
+    // Keep the slider at the released value while the device saves it.
+    if (changes.brightness !== undefined) setConfig(updated);
     setSaving(true);
     send("setVFDConfig", { vfdConfig: updated }, (resp: JsonRpcResponse) => {
       setSaving(false);
       if ("error" in resp) {
+        if (changes.brightness !== undefined) setConfig(config);
         const error = String(resp.error.data || m.unknown_error());
         notifications.error(
           section === "hostMetrics"
@@ -56,6 +60,7 @@ export function useHostDisplayConfig(vuEnabled: boolean) {
         return;
       }
       setConfig(updated);
+      if (changes.brightness !== undefined) return;
       notifications.success(
         section === "hostMetrics"
           ? m.host_metrics_saved_restart()

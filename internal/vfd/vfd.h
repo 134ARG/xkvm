@@ -30,4 +30,6 @@ bool vfd_display_at(uint8_t idx, uint8_t vram_addr);
 bool vfd_display_all_vram(void);
 bool vfd_display_string(uint8_t idx, const char* str);
 
+void vfd_set_brightness(uint8_t level);
+void vfd_apply_brightness(void);
 void vfd_init(void);

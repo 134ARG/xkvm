@@ -8,6 +8,7 @@ package vfd
 #cgo linux,amd64 CFLAGS: -I${SRCDIR}/lib/x64/static
 #cgo linux,amd64 LDFLAGS: ${SRCDIR}/lib/x64/static/libch347.a -lpthread
 #include "xkvm_vfd.h"
+#include "vfd.h"
 #include <stdlib.h>
 */
 import "C"
@@ -42,6 +43,10 @@ func Init(devicePath string) error {
 
 func Shutdown() {
 	C.xkvm_vfd_shutdown()
+}
+
+func setBrightness(level int) {
+	C.vfd_set_brightness(C.uint8_t(level))
 }
 
 func setTheme(theme string) {

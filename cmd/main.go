@@ -21,6 +21,7 @@ import (
 var (
 	subcomponent  string
 	vfdDevicePath string
+	vfdBrightness int
 )
 
 func program() {
@@ -32,7 +33,7 @@ func program() {
 	case "native":
 		native.RunNativeProcess(os.Args[0])
 	case "vfd":
-		vfd.RunVFDProcess(vfdDevicePath)
+		vfd.RunVFDProcess(vfdDevicePath, vfdBrightness)
 	default:
 		kvm.Main()
 	}
@@ -51,6 +52,7 @@ func main() {
 	versionJSONPtr := flag.Bool("version-json", false, "print version as json and exit")
 	flag.StringVar(&subcomponent, "subcomponent", "", "subcomponent to run")
 	flag.StringVar(&vfdDevicePath, "vfd-device", "", "VFD device path")
+	flag.IntVar(&vfdBrightness, "vfd-brightness", vfd.DefaultBrightness, "Initial VFD brightness (1-240)")
 	flag.Parse()
 
 	if *versionPtr || *versionJSONPtr {

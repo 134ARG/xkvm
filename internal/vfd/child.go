@@ -8,9 +8,17 @@ import (
 	"time"
 )
 
+const DefaultBrightness = 0x3f
+
+// The 8-MD-06INKM saturates at 240. Zero would blank the display.
+func ValidBrightness(level int) bool {
+	return level >= 1 && level <= 240
+}
+
 type childMetrics struct {
 	Type        string   `json:"type"`
 	Theme       string   `json:"theme"`
+	Brightness  int      `json:"brightness"`
 	CPUUtil     *float64 `json:"cpuUtil"`
 	RAMUtil     *float64 `json:"ramUtil"`
 	GPUUtil     *float64 `json:"gpuUtil"`
@@ -23,7 +31,11 @@ type childMetrics struct {
 	Connected   bool     `json:"connected"`
 }
 
-func RunVFDProcess(devicePath string) {
+func RunVFDProcess(devicePath string, brightness int) {
+	if !ValidBrightness(brightness) {
+		brightness = DefaultBrightness
+	}
+	setBrightness(brightness)
 	if err := Init(devicePath); err != nil {
 		fmt.Fprintf(os.Stderr, "failed to initialize VFD: %v\n", err)
 		os.Exit(1)
@@ -41,6 +53,9 @@ func RunVFDProcess(devicePath string) {
 		}
 		if metrics.Type == "config" {
 			setTheme(metrics.Theme)
+			if ValidBrightness(metrics.Brightness) {
+				setBrightness(metrics.Brightness)
+			}
 			continue
 		}
 		updateSmartTrends(trends.update(metrics, time.Now()))

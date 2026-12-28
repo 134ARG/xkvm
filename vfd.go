@@ -8,9 +8,12 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/134ARG/xkvm/internal/vfd"
 )
 
 type VFDConfig struct {
@@ -19,6 +22,7 @@ type VFDConfig struct {
 	HostMetricsTransport  string `json:"hostMetricsTransport"`
 	DevicePath            string `json:"devicePath"`
 	Theme                 string `json:"theme"`
+	Brightness            *int   `json:"brightness,omitempty"`
 	HostMetricsListenPort int    `json:"hostMetricsListenPort"`
 }
 
@@ -168,7 +172,11 @@ func startVFDChildAttempt(devicePath string) (func(), bool) {
 		return nil, false
 	}
 
-	cmd := exec.Command(binaryPath, "-subcomponent=vfd", "-vfd-device", devicePath)
+	configLock.Lock()
+	brightness := config.VFDBrightness
+	configLock.Unlock()
+	cmd := exec.Command(binaryPath, "-subcomponent=vfd", "-vfd-device", devicePath,
+		"-vfd-brightness", strconv.Itoa(brightness))
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setpgid:   true,
@@ -325,13 +333,18 @@ func syncVFDChildMetrics() {
 func syncVFDChildConfig() {
 	vfdState.childMu.Lock()
 	defer vfdState.childMu.Unlock()
+	if vfdState.childStdin == nil {
+		return
+	}
 	configLock.Lock()
 	theme := config.VFDTheme
+	brightness := config.VFDBrightness
 	configLock.Unlock()
 	writeVFDChildMessageLocked(struct {
-		Type  string `json:"type"`
-		Theme string `json:"theme"`
-	}{Type: "config", Theme: theme})
+		Type       string `json:"type"`
+		Theme      string `json:"theme"`
+		Brightness int    `json:"brightness"`
+	}{Type: "config", Theme: theme, Brightness: brightness})
 }
 
 // Caller holds childMu so control messages and telemetry cannot interleave.
@@ -367,12 +380,16 @@ func rpcGetVFDConfig() (VFDConfig, error) {
 		HostMetricsEnabled:    config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled,
 		DevicePath:            config.VFDDevicePath,
 		Theme:                 config.VFDTheme,
+		Brightness:            ptr(config.VFDBrightness),
 		HostMetricsListenPort: config.HostMetricsListenPort,
 		HostMetricsTransport:  config.HostMetricsTransport,
 	}, nil
 }
 
 func rpcSetVFDConfig(vfdConfig VFDConfig) error {
+	if vfdConfig.Brightness != nil && !vfd.ValidBrightness(*vfdConfig.Brightness) {
+		return fmt.Errorf("invalid VFD brightness: %d", *vfdConfig.Brightness)
+	}
 	switch vfdConfig.HostMetricsTransport {
 	case "", hostMetricsUSB, hostMetricsTCP:
 	default:
@@ -390,12 +407,16 @@ func rpcSetVFDConfig(vfdConfig VFDConfig) error {
 	}
 
 	configLock.Lock()
+	previous := *config
 	config.VFDEnabled = vfdConfig.Enabled
 	config.HostMetricsEnabled = vfdConfig.HostMetricsEnabled
 	if config.VFDEnabled || config.VU.Enabled {
 		config.HostMetricsEnabled = true
 	}
 	config.VFDDevicePath = vfdConfig.DevicePath
+	if vfdConfig.Brightness != nil {
+		config.VFDBrightness = *vfdConfig.Brightness
+	}
 	if vfdConfig.Theme != "" {
 		config.VFDTheme = vfdConfig.Theme
 	}
@@ -404,10 +425,12 @@ func rpcSetVFDConfig(vfdConfig VFDConfig) error {
 	if vfdConfig.HostMetricsTransport != "" {
 		config.HostMetricsTransport = vfdConfig.HostMetricsTransport
 	}
-	configLock.Unlock()
-	if err := SaveConfig(); err != nil {
+	if err := saveConfigLocked(configPath); err != nil {
+		*config = previous
+		configLock.Unlock()
 		return err
 	}
+	configLock.Unlock()
 	syncVFDChildConfig()
 	return nil
 }

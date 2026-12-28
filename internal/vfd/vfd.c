@@ -1,6 +1,7 @@
 #include "vfd.h"
 
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -158,14 +159,33 @@ bool vfd_display_string(uint8_t idx, const char* str) {
 // VFD init sequence
 // -----------------------
 
+// The control thread only publishes a target. The renderer owns SPI and
+// tracks the last successful write, including during SPI recovery.
+static atomic_uchar target_brightness = 0x3f;
+static uint8_t applied_brightness;
+
+void vfd_set_brightness(uint8_t level) {
+    if (level >= 1 && level <= 240)
+        atomic_store_explicit(&target_brightness, level, memory_order_relaxed);
+}
+
+void vfd_apply_brightness(void) {
+    uint8_t level = atomic_load_explicit(&target_brightness, memory_order_relaxed);
+    if (level == applied_brightness)
+        return;
+
+    uint8_t command[] = {0xe4, level};
+    applied_brightness = spi_write(sizeof(command), command) ? level : 0;
+}
+
 void vfd_init(void) {
     shadow_init = false;
     memset(dc_shadow_valid, 0, sizeof(dc_shadow_valid));
 
     uint8_t dim[] = {0xe0, 0x07};
-    uint8_t lightness[] = {0xe4, 0x3F};
     uint8_t show[] = {0xe8};
     spi_write(sizeof(dim), dim);
-    spi_write(sizeof(lightness), lightness);
+    applied_brightness = 0;
+    vfd_apply_brightness();
     spi_write(sizeof(show), show);
 }

@@ -4,6 +4,7 @@ import { useJsonRpc } from "@hooks/useJsonRpc";
 import Checkbox from "@components/Checkbox";
 import { Button } from "@components/Button";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { SettingsSlider } from "@components/SettingsSlider";
 import { SettingsItem } from "@components/SettingsItem";
 import { m } from "@localizations/messages.js";
 import notifications from "@/notifications";
@@ -91,27 +92,22 @@ export default function VideoTuningControls({
           ]}
         />
       </SettingsItem>
-      <SettingsItem
+      <SettingsSlider
+        id="video-bitrate"
         title={isVbr ? m.video_cap() : m.video_target()}
         description={
           isVbr
             ? m.video_vbr_target({ kbps: Math.floor(cap / 2) })
             : m.video_stream_quality_description()
         }
-      >
-        <div className="flex items-center gap-3">
-          <input
-            type="range"
-            min="1000"
-            max="20000"
-            step="100"
-            value={cap}
-            onChange={e => setDraft({ ...draft, video_quality_factor: Number(e.target.value) })}
-            className="h-2 w-40 cursor-pointer appearance-none rounded-lg bg-gray-200 accent-blue-600 dark:bg-gray-700"
-          />
-          <span className="min-w-[90px] text-sm tabular-nums">{cap} kbps</span>
-        </div>
-      </SettingsItem>
+        min={1000}
+        max={20000}
+        step={100}
+        value={cap}
+        valueText={`${cap} kbps`}
+        valueClassName="min-w-[90px]"
+        onChange={e => setDraft({ ...draft, video_quality_factor: e.currentTarget.valueAsNumber })}
+      />
       <SettingsItem title="GOP" description={m.video_gop_help()}>
         <SelectMenuBasic
           size="SM"

@@ -11,6 +11,7 @@ import (
 	"github.com/134ARG/xkvm/internal/logging"
 	"github.com/134ARG/xkvm/internal/network/types"
 	"github.com/134ARG/xkvm/internal/usbgadget"
+	"github.com/134ARG/xkvm/internal/vfd"
 	"github.com/134ARG/xkvm/internal/videostream"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -133,6 +134,7 @@ type Config struct {
 	VFDEnabled            bool                 `json:"vfd_enabled"`
 	VFDDevicePath         string               `json:"vfd_device_path"`
 	VFDTheme              string               `json:"vfd_theme"`
+	VFDBrightness         int                  `json:"vfd_brightness"`
 	VU                    VUConfig             `json:"vu"`
 	SerialPortPath        string               `json:"serial_port_path"`
 }
@@ -209,6 +211,7 @@ func getDefaultConfig() Config {
 		VFDEnabled:            false,
 		VFDDevicePath:         "",
 		VFDTheme:              "numeric",
+		VFDBrightness:         vfd.DefaultBrightness,
 		VU:                    defaultVUConfig(),
 		SerialPortPath:        "",
 	}
@@ -267,6 +270,10 @@ func LoadConfig() {
 	}
 
 	// merge the user config with the default config
+	if !vfd.ValidBrightness(loadedConfig.VFDBrightness) {
+		loadedConfig.VFDBrightness = vfd.DefaultBrightness
+	}
+
 	if loadedConfig.UsbConfig == nil {
 		loadedConfig.UsbConfig = getDefaultConfig().UsbConfig
 	}

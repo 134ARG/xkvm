@@ -25,6 +25,8 @@ func Shutdown() {}
 
 func UpdateHostMetrics(metrics HostMetrics) {}
 
+func setBrightness(level int) {}
+
 func setTheme(theme string) {}
 
 func updateSmartTrends(trends [4]smartTrend) {}
