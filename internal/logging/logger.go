@@ -36,9 +36,10 @@ func (w *logOutput) Write(p []byte) (n int, err error) {
 
 	// TODO: write to file or syslog
 	if sseServer != nil {
-		// use a goroutine to avoid blocking the Write method
+		// The caller may reuse p as soon as Write returns.
+		message := string(p)
 		go func() {
-			sseServer.Message <- string(p)
+			sseServer.Message <- message
 		}()
 	}
 	return len(p), nil
