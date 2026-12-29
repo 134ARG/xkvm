@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Form, redirect, useActionData } from "react-router";
-import type { ActionFunction, ActionFunctionArgs, LoaderFunction } from "react-router";
+import type { ActionFunction, ActionFunctionArgs } from "react-router";
 import { LuEye, LuEyeOff } from "react-icons/lu";
 
 import LogoBlueIcon from "@assets/logo-blue.png";
@@ -12,29 +12,15 @@ import Fieldset from "@components/Fieldset";
 import GridBackground from "@components/GridBackground";
 import { InputFieldWithLabel } from "@components/InputField";
 import SimpleNavbar from "@components/SimpleNavbar";
-import { DeviceStatus } from "@routes/welcome-local";
-import { DEVICE_API } from "@/ui.config";
 import api from "@/api";
 import { m } from "@localizations/messages.js";
-
-const loader: LoaderFunction = async () => {
-  const res = await api
-    .GET(`${DEVICE_API}/device/status`)
-    .then(res => res.json() as Promise<DeviceStatus>);
-
-  if (!res.isSetup) return redirect("/welcome");
-
-  const deviceRes = await api.GET(`${DEVICE_API}/device`);
-  if (deviceRes.ok) return redirect("/");
-  return null;
-};
 
 const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
   const formData = await request.formData();
   const password = formData.get("password");
 
   try {
-    const response = await api.POST(`${DEVICE_API}/auth/login-local`, {
+    const response = await api.POST("/auth/login-local", {
       password,
     });
 
@@ -134,5 +120,4 @@ export default function LoginLocalRoute() {
   );
 }
 
-LoginLocalRoute.loader = loader;
 LoginLocalRoute.action = action;

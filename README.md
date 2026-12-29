@@ -55,7 +55,6 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 
 | 键 | 简介 | 取值 |
 |---|---|---|
-| `cloud_url` | 已废弃的云/API 基础地址 | 已废弃；保持 `""` |
 | `public_ipv4_endpoint`<br>`public_ipv6_endpoint` | 公网 IP 查询端点 | 返回纯文本 IP 的 URL/域名；<br>`""` 表示禁用该地址族 |
 | `localAuthMode` | 本地认证模式 | `""`, `"password"`, `"noPassword"` |
 | `hashed_password`<br>`local_auth_token` | 本地认证凭据 | 字符串，由本地认证逻辑维护 |

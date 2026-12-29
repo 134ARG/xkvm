@@ -33,7 +33,6 @@ body:
         - Power
         - UI: Screen
         - UI: Application
-        - UI: Cloud
     validations:
       required: false
   - type: textarea

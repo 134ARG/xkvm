@@ -233,11 +233,7 @@ export default function SettingsAdvancedRoute() {
         description={
           <>
             <p>{m.advanced_loopback_warning_description()}</p>
-            <p>{m.advanced_loopback_warning_before()}</p>
-            <ul className="list-disc space-y-1 pl-5 text-xs text-slate-700 dark:text-slate-300">
-              <li>{m.advanced_loopback_warning_ssh()}</li>
-              <li>{m.advanced_loopback_warning_cloud()}</li>
-            </ul>
+            <p>{m.advanced_loopback_warning_ssh()}</p>
           </>
         }
         variant="warning"

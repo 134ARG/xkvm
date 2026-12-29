@@ -17,10 +17,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-const (
-	DefaultAPIURL = ""
-)
-
 // deprecated: Wake on LAN feature
 type WakeOnLanDevice struct {
 	Name       string `json:"name"`
@@ -88,7 +84,6 @@ func (m *KeyboardMacro) Validate() error {
 type Config struct {
 	HostEventLog hostevents.Config `json:"host_event_log"`
 	videostream.Tuning
-	CloudURL              string               `json:"cloud_url"`
 	PublicIPv4Endpoint    string               `json:"public_ipv4_endpoint"`
 	PublicIPv6Endpoint    string               `json:"public_ipv6_endpoint"`
 	JigglerEnabled        bool                 `json:"jiggler_enabled"`
@@ -168,7 +163,6 @@ var (
 func getDefaultConfig() Config {
 	return Config{
 		HostEventLog:       hostevents.Defaults(),
-		CloudURL:           DefaultAPIURL,
 		PublicIPv4Endpoint: "",
 		PublicIPv6Endpoint: "",
 		AutoUpdateEnabled:  true, // Set a default value

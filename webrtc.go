@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -144,15 +143,7 @@ type hidQueueMessage struct {
 	channel string
 }
 
-type SessionConfig struct {
-	ICEServers []string
-	LocalIP    string
-	IsCloud    bool
-	ws         *websocket.Conn
-	Logger     *zerolog.Logger
-}
-
-func negotiateSession(config SessionConfig, offerStr string) (*Session, string, error) {
+func negotiateSession(ws *websocket.Conn, logger *zerolog.Logger, offerStr string) (*Session, string, error) {
 	b, err := base64.StdEncoding.DecodeString(offerStr)
 	if err != nil {
 		return nil, "", err
@@ -165,7 +156,7 @@ func negotiateSession(config SessionConfig, offerStr string) (*Session, string, 
 	if err != nil {
 		return nil, "", err
 	}
-	session, err := newSession(config, codec)
+	session, err := newSession(ws, logger, codec)
 	if err != nil {
 		return nil, "", err
 	}
@@ -331,54 +322,18 @@ func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, chan
 	}
 }
 
-func newSession(config SessionConfig, videoCodec int32) (*Session, error) {
+func newSession(ws *websocket.Conn, logger *zerolog.Logger, videoCodec int32) (*Session, error) {
 	webrtcSettingEngine := webrtc.SettingEngine{
 		LoggerFactory: logging.GetPionDefaultLoggerFactory(),
 	}
-	iceServer := webrtc.ICEServer{}
 
-	var scopedLogger *zerolog.Logger
-	if config.Logger != nil {
-		l := config.Logger.With().Str("component", "webrtc").Logger()
-		scopedLogger = &l
-	} else {
-		scopedLogger = webrtcLogger
-	}
-
-	if config.IsCloud {
-		if config.ICEServers == nil {
-			scopedLogger.Info().Msg("ICE Servers not provided by cloud")
-		} else {
-			iceServer.URLs = config.ICEServers
-			scopedLogger.Info().Interface("iceServers", iceServer.URLs).Msg("Using ICE Servers provided by cloud")
-		}
-
-		if config.LocalIP == "" || net.ParseIP(config.LocalIP) == nil {
-			scopedLogger.Info().Str("localIP", config.LocalIP).Msg("Local IP address not provided or invalid, won't set ICE address rewrite rules")
-		} else {
-			err := webrtcSettingEngine.SetICEAddressRewriteRules(
-				webrtc.ICEAddressRewriteRule{
-					External:        []string{config.LocalIP},
-					AsCandidateType: webrtc.ICECandidateTypeSrflx,
-					Mode:            webrtc.ICEAddressRewriteAppend,
-				},
-			)
-			if err != nil {
-				scopedLogger.Warn().Err(err).Msg("Failed to set ICE address rewrite rules")
-			} else {
-				scopedLogger.Info().Str("localIP", config.LocalIP).Msg("Setting ICE address rewrite rules")
-			}
-		}
-	}
-
+	scopedLogger := logger.With().Str("component", "webrtc").Logger()
 	mediaEngine, err := videostream.MediaEngine()
 	if err != nil {
 		return nil, err
 	}
 	api := webrtc.NewAPI(webrtc.WithSettingEngine(webrtcSettingEngine), webrtc.WithMediaEngine(mediaEngine))
-	peerConnection, err := api.NewPeerConnection(webrtc.Configuration{
-		ICEServers: []webrtc.ICEServer{iceServer},
-	})
+	peerConnection, err := api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to create PeerConnection")
 		return nil, err
@@ -417,12 +372,12 @@ func newSession(config SessionConfig, videoCodec int32) (*Session, error) {
 		switch d.Label() {
 		case "hidrpc":
 			session.HidChannel.Store(d)
-			d.OnMessage(getOnHidMessageHandler(session, scopedLogger, "hidrpc"))
+			d.OnMessage(getOnHidMessageHandler(session, &scopedLogger, "hidrpc"))
 		// we won't send anything over the unreliable channels
 		case "hidrpc-unreliable-ordered":
-			d.OnMessage(getOnHidMessageHandler(session, scopedLogger, "hidrpc-unreliable-ordered"))
+			d.OnMessage(getOnHidMessageHandler(session, &scopedLogger, "hidrpc-unreliable-ordered"))
 		case "hidrpc-unreliable-nonordered":
-			d.OnMessage(getOnHidMessageHandler(session, scopedLogger, "hidrpc-unreliable-nonordered"))
+			d.OnMessage(getOnHidMessageHandler(session, &scopedLogger, "hidrpc-unreliable-nonordered"))
 		case "rpc":
 			session.RPCChannel.Store(d)
 			d.OnMessage(func(msg webrtc.DataChannelMessage) {
@@ -495,8 +450,8 @@ func newSession(config SessionConfig, videoCodec int32) (*Session, error) {
 
 	peerConnection.OnICECandidate(func(candidate *webrtc.ICECandidate) {
 		scopedLogger.Info().Interface("candidate", candidate).Msg("WebRTC peerConnection has a new ICE candidate")
-		if candidate != nil && config.ws != nil {
-			err := wsjson.Write(context.Background(), config.ws, gin.H{"type": "new-ice-candidate", "data": candidate.ToJSON()})
+		if candidate != nil {
+			err := wsjson.Write(context.Background(), ws, gin.H{"type": "new-ice-candidate", "data": candidate.ToJSON()})
 			if err != nil {
 				scopedLogger.Warn().Err(err).Msg("failed to write new-ice-candidate to WebRTC signaling channel")
 			}

@@ -175,20 +175,6 @@ export async function getNetworkState() {
   return response.result;
 }
 
-export interface VersionInfo {
-  appVersion: string;
-  systemVersion: string;
-}
-
-export async function getLocalVersion(options?: Partial<JsonRpcCallOptions>): Promise<VersionInfo> {
-  const response = await callJsonRpc<VersionInfo>({
-    method: "getLocalVersion",
-    ...options,
-  });
-  if (response.error) throw response.error;
-  return response.result;
-}
-
 export interface BackendUpdateInfo {
   currentVersion: string;
   latestVersion: string;

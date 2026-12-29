@@ -1,7 +1,5 @@
-import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { redirect, useLoaderData, useLocation, useOutlet, useParams } from "react-router";
-import type { LoaderFunction, LoaderFunctionArgs, Params } from "react-router";
-import { useInterval } from "usehooks-ts";
+import { lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { useLoaderData, useLocation, useNavigate, useOutlet } from "react-router";
 import { FocusTrap } from "focus-trap-react";
 import { motion, AnimatePresence } from "framer-motion";
 import useWebSocket from "react-use-websocket";
@@ -9,9 +7,7 @@ import useWebSocket from "react-use-websocket";
 import { cx } from "@/cva.config";
 import { addRemoteCandidate, applyRemoteDescription } from "@/utils/remoteIce";
 import { applyBufferTarget } from "@/video/buffer";
-import { CLOUD_API, getDeviceAPI } from "@/ui.config";
-import api from "@/api";
-import { checkAuth, isInCloud, isOnDevice, isNative } from "@/main";
+import api, { type Device } from "@/api";
 import {
   KeyboardLedState,
   KeysDownState,
@@ -19,7 +15,6 @@ import {
   USBStates,
   useHidStore,
   useNetworkStateStore,
-  User,
   useRTCStore,
   useSettingsStore,
   useUiStore,
@@ -28,10 +23,8 @@ import {
   useFailsafeModeStore,
 } from "@hooks/stores";
 import { JsonRpcRequest, JsonRpcResponse, RpcMethodNotFound, useJsonRpc } from "@hooks/useJsonRpc";
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { useVersion } from "@hooks/useVersion";
 import WebRTCVideo from "@components/WebRTCVideo";
-import DashboardNavbar from "@components/Header";
+import Header from "@components/Header";
 const ConnectionStatsSidebar = lazy(() => import("@components/sidebar/connectionStats"));
 const Terminal = lazy(() => import("@components/Terminal"));
 import Modal from "@components/Modal";
@@ -46,72 +39,9 @@ import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
 import useKeyboard from "@hooks/useKeyboard";
 import { registerTestHandlers, cleanupTestHooks } from "@/test/testHooks";
 
-export type AuthMode = "password" | "noPassword" | null;
-
-interface LocalLoaderResp {
-  authMode: AuthMode;
-}
-
-interface CloudLoaderResp {
-  deviceName: string;
-  user: User | null;
-  iceConfig: {
-    iceServers: { credential?: string; urls: string | string[]; username?: string };
-  } | null;
-}
-
-export interface LocalDevice {
-  authMode: AuthMode;
-  deviceId: string;
-}
-
-const deviceLoader = async () => {
-  const device = await checkAuth();
-
-  // Check if this is first-run (no backend configured)
-  if ("needsSetup" in device && device.needsSetup) {
-    throw redirect("/setup");
-  }
-
-  return { authMode: device.authMode } as LocalLoaderResp;
-};
-
-const cloudLoader = async (params: Params<string>): Promise<CloudLoaderResp> => {
-  const user = await checkAuth();
-  const iceResp = await api.POST(`${CLOUD_API}/webrtc/ice_config`);
-  const iceConfig = await iceResp.json();
-  const deviceResp = await api.GET(`${CLOUD_API}/devices/${params.id}`);
-
-  if (!deviceResp.ok) {
-    if (deviceResp.status === 404) {
-      throw new Response("Device not found", { status: 404 });
-    }
-
-    throw new Error("Error fetching device");
-  }
-
-  const { device } = (await deviceResp.json()) as {
-    device: { id: string; name: string; user: { googleId: string } };
-  };
-
-  return { user, iceConfig, deviceName: device.name || device.id } as CloudLoaderResp;
-};
-
-const loader: LoaderFunction = ({ params }: LoaderFunctionArgs) => {
-  return isOnDevice || isNative ? deviceLoader() : cloudLoader(params);
-};
-
-export default function KvmIdRoute() {
-  const loaderResp = useLoaderData();
-  // Depending on the mode, we set the appropriate variables
-  const user = "user" in loaderResp ? loaderResp.user : null;
-  const deviceName = "deviceName" in loaderResp ? loaderResp.deviceName : null;
-  const iceConfig = "iceConfig" in loaderResp ? loaderResp.iceConfig : null;
-  const authMode = "authMode" in loaderResp ? loaderResp.authMode : null;
-
-  const params = useParams() as { id: string };
+export default function DeviceRoute() {
+  const { authMode } = useLoaderData<Device>();
   const { sidebarView, setSidebarView, disableVideoFocusTrap, statusPopoverOpen } = useUiStore();
-  // const [] = useSearchParams();
 
   const {
     peerConnection,
@@ -120,8 +50,6 @@ export default function KvmIdRoute() {
     setPeerConnectionState,
     setMediaStream,
     setRpcDataChannel,
-    isTurnServerInUse,
-    setTurnServerInUse,
     rpcDataChannel,
     transceiver,
     setTransceiver,
@@ -205,65 +133,56 @@ export default function KvmIdRoute() {
     [cleanupAndStopReconnecting],
   );
 
-  const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-
   const reconnectInterval = (attempt: number) => {
     // Exponential backoff with a max of 10 seconds between attempts
     return Math.min(500 * 2 ** attempt, 10000);
   };
 
-  const { sendMessage } = useWebSocket(
-    isNative
-      ? `${getDeviceAPI().replace("http", "ws")}/webrtc/signaling/client`
-      : isOnDevice
-        ? `${wsProtocol}//${window.location.host}/webrtc/signaling/client`
-        : `${CLOUD_API.replace("http", "ws")}/webrtc/signaling/client?id=${params.id}`,
-    {
-      heartbeat: true,
-      retryOnError: true,
-      shouldReconnect: () => true,
-      reconnectAttempts: 2000,
-      reconnectInterval,
-      onReconnectStop: (numAttempts: number) => {
-        console.debug("Reconnect stopped after ", numAttempts, "attempts");
-        cleanupAndStopReconnecting();
-      },
-
-      onClose(event: WebSocketEventMap["close"]) {
-        console.debug("[Websocket] onClose", event);
-        // We don't want to close everything down, we wait for the reconnect to stop instead
-      },
-
-      onError(event: WebSocketEventMap["error"]) {
-        console.error("[Websocket] onError", event);
-        // We don't want to close everything down, we wait for the reconnect to stop instead
-      },
-
-      onOpen() {
-        console.debug("[Websocket] onOpen");
-      },
-      onMessage(event: WebSocketEventMap["message"]) {
-        if (event.data === "pong") return;
-
-        const parsedMessage = JSON.parse(event.data);
-        // Each connection, including a reconnect, starts with device metadata.
-        if (parsedMessage.type === "device-metadata") {
-          void setupPeerConnection();
-          return;
-        }
-
-        // A fast answer can arrive before React renders the new peer.
-        const pc = useRTCStore.getState().peerConnection;
-        if (!pc || pc.signalingState === "closed") return;
-
-        if (parsedMessage.type === "answer") {
-          void setRemoteSessionDescription(pc, JSON.parse(atob(parsedMessage.data)));
-        } else if (parsedMessage.type === "new-ice-candidate") {
-          addRemoteCandidate(pc, parsedMessage.data);
-        }
-      },
+  const { sendMessage } = useWebSocket(api.signalingUrl(), {
+    heartbeat: true,
+    retryOnError: true,
+    shouldReconnect: () => true,
+    reconnectAttempts: 2000,
+    reconnectInterval,
+    onReconnectStop: (numAttempts: number) => {
+      console.debug("Reconnect stopped after ", numAttempts, "attempts");
+      cleanupAndStopReconnecting();
     },
-  );
+
+    onClose(event: WebSocketEventMap["close"]) {
+      console.debug("[Websocket] onClose", event);
+      // We don't want to close everything down, we wait for the reconnect to stop instead
+    },
+
+    onError(event: WebSocketEventMap["error"]) {
+      console.error("[Websocket] onError", event);
+      // We don't want to close everything down, we wait for the reconnect to stop instead
+    },
+
+    onOpen() {
+      console.debug("[Websocket] onOpen");
+    },
+    onMessage(event: WebSocketEventMap["message"]) {
+      if (event.data === "pong") return;
+
+      const parsedMessage = JSON.parse(event.data);
+      // Each connection, including a reconnect, starts with device metadata.
+      if (parsedMessage.type === "device-metadata") {
+        void setupPeerConnection();
+        return;
+      }
+
+      // A fast answer can arrive before React renders the new peer.
+      const pc = useRTCStore.getState().peerConnection;
+      if (!pc || pc.signalingState === "closed") return;
+
+      if (parsedMessage.type === "answer") {
+        void setRemoteSessionDescription(pc, JSON.parse(atob(parsedMessage.data)));
+      } else if (parsedMessage.type === "new-ice-candidate") {
+        addRemoteCandidate(pc, parsedMessage.data);
+      }
+    },
+  });
 
   const sendWebRTCSignal = useCallback(
     (type: string, data: unknown) => {
@@ -283,10 +202,7 @@ export default function KvmIdRoute() {
     try {
       console.debug("[setupPeerConnection] Creating peer connection");
       setLoadingMessage(m.creating_peer_connection());
-      pc = new RTCPeerConnection({
-        // We only use STUN or TURN servers if we're in the cloud
-        ...(isInCloud && iceConfig?.iceServers ? { iceServers: [iceConfig?.iceServers] } : {}),
-      });
+      pc = new RTCPeerConnection();
 
       setPeerConnectionState(pc.connectionState);
       console.debug("[setupPeerConnection] Peer connection created", pc);
@@ -395,7 +311,6 @@ export default function KvmIdRoute() {
     setPeerConnection(pc);
   }, [
     cleanupAndStopReconnecting,
-    iceConfig?.iceServers,
     sendWebRTCSignal,
     setMediaStream,
     setPeerConnection,
@@ -441,59 +356,6 @@ export default function KvmIdRoute() {
     setRpcDataChannel,
   ]);
 
-  // TURN server usage detection
-  useEffect(() => {
-    if (peerConnectionState !== "connected") return;
-    const { localCandidateStats, remoteCandidateStats } = useRTCStore.getState();
-
-    const lastLocalStat = Array.from(localCandidateStats).pop();
-    if (!lastLocalStat?.length) return;
-    const localCandidateIsUsingTurn = lastLocalStat[1].candidateType === "relay"; // [0] is the timestamp, which we don't care about here
-
-    const lastRemoteStat = Array.from(remoteCandidateStats).pop();
-    if (!lastRemoteStat?.length) return;
-    const remoteCandidateIsUsingTurn = lastRemoteStat[1].candidateType === "relay"; // [0] is the timestamp, which we don't care about here
-
-    setTurnServerInUse(localCandidateIsUsingTurn || remoteCandidateIsUsingTurn);
-  }, [peerConnectionState, setTurnServerInUse]);
-
-  // TURN server usage reporting
-  const lastBytesReceived = useRef<number>(0);
-  const lastBytesSent = useRef<number>(0);
-
-  useInterval(() => {
-    // Don't report usage if we're not using the turn server
-    if (!isTurnServerInUse) return;
-    const { candidatePairStats } = useRTCStore.getState();
-
-    const lastCandidatePair = Array.from(candidatePairStats).pop();
-    const report = lastCandidatePair?.[1];
-    if (!report) return;
-
-    let bytesReceivedDelta = 0;
-    let bytesSentDelta = 0;
-
-    if (report.bytesReceived) {
-      bytesReceivedDelta = report.bytesReceived - lastBytesReceived.current;
-      lastBytesReceived.current = report.bytesReceived;
-    }
-
-    if (report.bytesSent) {
-      bytesSentDelta = report.bytesSent - lastBytesSent.current;
-      lastBytesSent.current = report.bytesSent;
-    }
-
-    // Fire and forget
-    api
-      .POST(`${CLOUD_API}/webrtc/turn_activity`, {
-        bytesReceived: bytesReceivedDelta,
-        bytesSent: bytesSentDelta,
-      })
-      .catch(() => {
-        // we don't care about errors here, but we don't want unhandled promise rejections
-      });
-  }, 10000);
-
   const { setNetworkState } = useNetworkStateStore();
   const { setHdmiState } = useVideoStore();
   const setKeyboardLedState = useHidStore(s => s.setKeyboardLedState);
@@ -508,11 +370,11 @@ export default function KvmIdRoute() {
   // Mouse handler for E2E tests
   const { reportAbsMouseEvent, rpcHidReady } = useHidRpc();
 
-  const { navigateTo } = useDeviceUiNavigation();
+  const navigate = useNavigate();
 
   function onJsonRpcRequest(resp: JsonRpcRequest) {
     if (resp.method === "otherSessionConnected") {
-      navigateTo("/other-session");
+      navigate("/other-session");
     }
 
     if (resp.method === "usbState") {
@@ -651,16 +513,8 @@ export default function KvmIdRoute() {
   // The other-session dialog needs access to setupPeerConnection.
   const outlet = useOutlet({ setupPeerConnection });
   const onModalClose = useCallback(() => {
-    if (location.pathname !== "/other-session") navigateTo("/");
-  }, [navigateTo, location.pathname]);
-
-  const { appVersion, getLocalVersion } = useVersion();
-
-  useEffect(() => {
-    if (appVersion) return;
-
-    getLocalVersion();
-  }, [appVersion, getLocalVersion]);
+    if (location.pathname !== "/other-session") navigate("/");
+  }, [navigate, location.pathname]);
 
   const { isFailsafeMode, reason: failsafeReason } = useFailsafeModeStore();
 
@@ -723,16 +577,7 @@ export default function KvmIdRoute() {
         </FocusTrap>
 
         <div className="grid h-full grid-rows-(--grid-headerBody) select-none">
-          <DashboardNavbar
-            primaryLinks={
-              isOnDevice || isNative ? [] : [{ title: m.cloud_devices(), to: "/devices" }]
-            }
-            showConnectionStatus={true}
-            isLoggedIn={authMode === "password" || !!user}
-            userEmail={user?.email}
-            picture={user?.picture}
-            kvmName={deviceName ?? m.xkvm_device()}
-          />
+          <Header isLoggedIn={authMode === "password"} />
 
           <div className="relative flex h-full w-full overflow-hidden">
             {isFailsafeMode && failsafeReason === "video" ? null : (
@@ -764,7 +609,7 @@ export default function KvmIdRoute() {
         onKeyUp={e => e.stopPropagation()}
         onKeyDown={e => {
           e.stopPropagation();
-          if (e.key === "Escape") navigateTo("/");
+          if (e.key === "Escape") navigate("/");
         }}
       >
         <Modal open={outlet !== null} onClose={onModalClose}>
@@ -816,5 +661,3 @@ function SidebarContainer(props: SidebarContainerProps) {
     </div>
   );
 }
-
-KvmIdRoute.loader = loader;

@@ -39,17 +39,6 @@ const appendStatToMap = <T extends { timestamp: number }>(
 export type AvailableSidebarViews = "connection-stats";
 export type AvailableTerminalTypes = "kvm" | "serial" | "none";
 
-export interface User {
-  sub: string;
-  email?: string;
-  picture?: string;
-}
-
-export interface UserState {
-  user: User | null;
-  setUser: (user: User | null) => void;
-}
-
 export interface UIState {
   sidebarView: AvailableSidebarViews | null;
   setSidebarView: (view: AvailableSidebarViews | null) => void;
@@ -128,9 +117,6 @@ export interface RTCState {
   appendVideoStreamStats: (stats: RTCInboundRtpStreamStats) => void;
   videoStreamStatsHistory: Map<number, RTCInboundRtpStreamStats>;
 
-  isTurnServerInUse: boolean;
-  setTurnServerInUse: (inUse: boolean) => void;
-
   inboundRtpStats: Map<number, RTCInboundRtpStreamStats>;
   appendInboundRtpStats: (stats: RTCInboundRtpStreamStats) => void;
   clearInboundRtpStats: () => void;
@@ -138,13 +124,6 @@ export interface RTCState {
   candidatePairStats: Map<number, RTCIceCandidatePairStats>;
   appendCandidatePairStats: (stats: RTCIceCandidatePairStats) => void;
   clearCandidatePairStats: () => void;
-
-  // Remote ICE candidates stat type doesn't exist as of today
-  localCandidateStats: Map<number, RTCIceCandidateStats>;
-  appendLocalCandidateStats: (stats: RTCIceCandidateStats) => void;
-
-  remoteCandidateStats: Map<number, RTCIceCandidateStats>;
-  appendRemoteCandidateStats: (stats: RTCIceCandidateStats) => void;
 
   // Disk data channel stats type doesn't exist as of today
   diskDataChannelStats: Map<number, RTCDataChannelStats>;
@@ -204,9 +183,6 @@ export const useRTCStore = create<RTCState>(set => ({
   appendVideoStreamStats: stats => set({ videoStreamStats: stats }),
   videoStreamStatsHistory: new Map(),
 
-  isTurnServerInUse: false,
-  setTurnServerInUse: inUse => set({ isTurnServerInUse: inUse }),
-
   inboundRtpStats: new Map(),
   appendInboundRtpStats: stats => {
     set(prevState => ({
@@ -222,20 +198,6 @@ export const useRTCStore = create<RTCState>(set => ({
     }));
   },
   clearCandidatePairStats: () => set({ candidatePairStats: new Map() }),
-
-  localCandidateStats: new Map(),
-  appendLocalCandidateStats: stats => {
-    set(prevState => ({
-      localCandidateStats: appendStatToMap(stats, prevState.localCandidateStats),
-    }));
-  },
-
-  remoteCandidateStats: new Map(),
-  appendRemoteCandidateStats: stats => {
-    set(prevState => ({
-      remoteCandidateStats: appendStatToMap(stats, prevState.remoteCandidateStats),
-    }));
-  },
 
   diskDataChannelStats: new Map(),
   appendDiskDataChannelStats: stats => {
@@ -520,11 +482,6 @@ export const useHidStore = create<HidState>(set => ({
   setUsbState: (state: USBStates) => set({ usbState: state }),
 }));
 
-export const useUserStore = create<UserState>(set => ({
-  user: null,
-  setUser: user => set({ user }),
-}));
-
 export type UsbConfigModalViews = "updateUsbConfig" | "updateUsbConfigSuccess";
 
 export interface UsbConfigModalState {
@@ -565,22 +522,6 @@ export interface LocalAuthModalState {
 export const useLocalAuthModalStore = create<LocalAuthModalState>(set => ({
   modalView: "createPassword",
   setModalView: (view: LocalAuthModalViews) => set({ modalView: view }),
-}));
-
-export interface DeviceState {
-  appVersion: string | null;
-  systemVersion: string | null;
-
-  setAppVersion: (version: string) => void;
-  setSystemVersion: (version: string) => void;
-}
-
-export const useDeviceStore = create<DeviceState>(set => ({
-  appVersion: null,
-  systemVersion: null,
-
-  setAppVersion: (version: string) => set({ appVersion: version }),
-  setSystemVersion: (version: string) => set({ systemVersion: version }),
 }));
 
 export interface DhcpLease {

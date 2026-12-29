@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import { redirect } from "react-router";
-import type { LoaderFunction } from "react-router";
 import { cx } from "cva";
 
 import LogoBlueIcon from "@assets/logo-blue.png";
@@ -10,22 +8,7 @@ import LogoMark from "@assets/logo-mark.png";
 import Container from "@components/Container";
 import GridBackground from "@components/GridBackground";
 import { LinkButton } from "@components/Button";
-import api from "@/api";
-import { DEVICE_API } from "@/ui.config";
 import { m } from "@localizations/messages.js";
-
-export interface DeviceStatus {
-  isSetup: boolean;
-}
-
-const loader: LoaderFunction = async () => {
-  const res = await api
-    .GET(`${DEVICE_API}/device/status`)
-    .then(res => res.json() as Promise<DeviceStatus>);
-
-  if (res.isSetup) return redirect("/login-local");
-  return null;
-};
 
 const LogoLeadingIcon = ({ className }: { className?: string }) => (
   <img src={LogoMark} className={cx(className, "mr-1.5 h-5!")} alt={m.xkvm_logo()} />
@@ -103,5 +86,3 @@ export default function WelcomeRoute() {
     </>
   );
 }
-
-WelcomeRoute.loader = loader;

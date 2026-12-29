@@ -15,7 +15,7 @@ The XKVM Native App is a cross-platform desktop application built with Tauri tha
 ## Architecture
 
 ### Frontend (TypeScript/React)
-- **Mode Detection**: `isNative` flag distinguishes native app from web/device modes
+- **Mode Detection**: `isNative` flag distinguishes native app from the browser UI
 - **Configuration Store**: Zustand store (`nativeConfigStore.ts`) manages backend connections
 - **Dynamic Backend URL**: Backend URL loaded from configuration at runtime
 - **Settings UI**: Native-only settings page for connection management
@@ -137,8 +137,8 @@ The sync script (`ui/scripts/sync-version.cjs`) updates:
 - `ui/src-tauri/src/config.rs` - Configuration management (Rust)
 - `ui/src/stores/nativeConfigStore.ts` - Configuration store (TypeScript)
 - `ui/src/routes/settings.connections.tsx` - Connection settings UI
-- `ui/src/main.tsx` - Mode detection and routing
-- `ui/src/ui.config.ts` - Dynamic backend URL configuration
+- `ui/src/main.tsx` - Device initialization, authentication and routing
+- `ui/src/api.ts` - HTTP and WebSocket URLs for the active device
 
 ### Build Scripts
 - `ui/scripts/sync-version.cjs` - Version synchronization

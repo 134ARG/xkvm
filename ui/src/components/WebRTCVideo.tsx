@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useResizeObserver } from "usehooks-ts";
 
+import { isNative } from "@/api";
 import { cx } from "@/cva.config";
 import { isWindows } from "@/utils";
 import { videoFrameSize } from "@/video/layout";
@@ -22,8 +23,7 @@ import { keys } from "@/keyboardMappings";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
-const isNativeMode = import.meta.env.MODE === "tauri";
-const isPointerLockAvailable = isNativeMode || window.isSecureContext;
+const isPointerLockAvailable = isNative || window.isSecureContext;
 
 export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssues: boolean }) {
   // Video and stream related refs and states
@@ -194,7 +194,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
   }, []);
 
   const setNativeCursorLock = useCallback(async (active: boolean, reason: string) => {
-    if (!isNativeMode) return false;
+    if (!isNative) return false;
 
     const setNativePointerLockState = (locked: boolean) => {
       nativePointerLockActiveRef.current = locked;
@@ -268,7 +268,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
         console.warn("Pointer lock target unavailable");
         return;
       }
-      if (isNativeMode) {
+      if (isNative) {
         await setNativeCursorLock(true, reason);
         return;
       }

@@ -13,8 +13,6 @@ declare const process: {
 };
 
 export default defineConfig(({ mode, command }) => {
-  const isCloud = mode.indexOf("cloud") !== -1;
-  const onDevice = mode === "device" || mode === "tauri";
   const isTauri = mode === "tauri";
   const { XKVM_PROXY_URL, USE_SSL } = process.env;
   const useSSL = USE_SSL === "true";
@@ -46,7 +44,7 @@ export default defineConfig(({ mode, command }) => {
     },
     assetsInclude: ["**/*.woff2"],
     build: {
-      outDir: isCloud ? "dist" : (isTauri ? "dist" : "../static"),
+      outDir: isTauri ? "dist" : "../static",
       rollupOptions: {
         output: {
           manualChunks: (id) => {
@@ -66,16 +64,14 @@ export default defineConfig(({ mode, command }) => {
       https: useSSL,
       proxy: XKVM_PROXY_URL
         ? {
-          "/me": XKVM_PROXY_URL,
           "/device": XKVM_PROXY_URL,
           "/webrtc": XKVM_PROXY_URL,
           "/auth": XKVM_PROXY_URL,
           "/storage": XKVM_PROXY_URL,
-          "/cloud": XKVM_PROXY_URL,
           "/developer": XKVM_PROXY_URL,
         }
         : undefined,
     },
-    base: onDevice && command === "build" && !isTauri ? "/static" : "/",
+    base: command === "build" && !isTauri ? "/static" : "/",
   };
 });

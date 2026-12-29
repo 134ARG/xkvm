@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { Form, redirect, useActionData } from "react-router";
-import type { ActionFunction, ActionFunctionArgs, LoaderFunction } from "react-router";
+import type { ActionFunction, ActionFunctionArgs } from "react-router";
 import { LuEye, LuEyeOff } from "react-icons/lu";
 
 import LogoBlueIcon from "@assets/logo-blue.png";
@@ -10,20 +10,8 @@ import Container from "@components/Container";
 import Fieldset from "@components/Fieldset";
 import { InputFieldWithLabel } from "@components/InputField";
 import { Button } from "@components/Button";
-import { DEVICE_API } from "@/ui.config";
 import api from "@/api";
 import { m } from "@localizations/messages.js";
-
-import { DeviceStatus } from "./welcome-local";
-
-const loader: LoaderFunction = async () => {
-  const res = await api
-    .GET(`${DEVICE_API}/device/status`)
-    .then(res => res.json() as Promise<DeviceStatus>);
-
-  if (res.isSetup) return redirect("/login-local");
-  return null;
-};
 
 const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
   const formData = await request.formData();
@@ -35,7 +23,7 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
   }
 
   try {
-    const response = await api.POST(`${DEVICE_API}/device/setup`, {
+    const response = await api.POST("/device/setup", {
       localAuthMode: "password",
       password,
     });
@@ -165,5 +153,4 @@ export default function WelcomeLocalPasswordRoute() {
   );
 }
 
-WelcomeLocalPasswordRoute.loader = loader;
 WelcomeLocalPasswordRoute.action = action;

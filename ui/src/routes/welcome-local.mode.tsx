@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Form, redirect, useActionData } from "react-router";
-import type { ActionFunction, ActionFunctionArgs, LoaderFunction } from "react-router";
+import type { ActionFunction, ActionFunctionArgs } from "react-router";
 
 import { cx } from "@/cva.config";
 import LogoBlueIcon from "@assets/logo-blue.png";
@@ -9,20 +9,8 @@ import { Button } from "@components/Button";
 import Container from "@components/Container";
 import GridBackground from "@components/GridBackground";
 import { GridCard } from "@components/Card";
-import { DEVICE_API } from "@/ui.config";
 import api from "@/api";
 import { m } from "@localizations/messages.js";
-
-import { DeviceStatus } from "./welcome-local";
-
-const loader: LoaderFunction = async () => {
-  const res = await api
-    .GET(`${DEVICE_API}/device/status`)
-    .then(res => res.json() as Promise<DeviceStatus>);
-
-  if (res.isSetup) return redirect("/login-local");
-  return null;
-};
 
 const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
   const formData = await request.formData();
@@ -35,9 +23,8 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
 
   if (localAuthMode === "noPassword") {
     try {
-      await api.POST(`${DEVICE_API}/device/setup`, {
-        localAuthMode,
-      });
+      const response = await api.POST("/device/setup", { localAuthMode });
+      if (!response.ok) return { error: m.auth_authentication_mode_error() };
       return redirect("/");
     } catch (error) {
       console.error("Error setting authentication mode:", error);
@@ -161,5 +148,4 @@ export default function WelcomeLocalModeRoute() {
   );
 }
 
-WelcomeLocalModeRoute.loader = loader;
 WelcomeLocalModeRoute.action = action;

@@ -1,11 +1,7 @@
 package kvm
 
 import (
-	"bytes"
-	"context"
 	"embed"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -14,16 +10,11 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/134ARG/xkvm/internal/logging"
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 	gin_logger "github.com/gin-contrib/logger"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/pion/webrtc/v4"
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/rs/zerolog"
 	"github.com/vearutop/statigz"
@@ -33,13 +24,6 @@ import (
 //nolint:typecheck
 //go:embed all:static
 var staticFiles embed.FS
-
-type WebRTCSessionRequest struct {
-	Sd         string   `json:"sd"`
-	OidcGoogle string   `json:"OidcGoogle,omitempty"`
-	IP         string   `json:"ip,omitempty"`
-	ICEServers []string `json:"iceServers,omitempty"`
-}
 
 type SetPasswordRequest struct {
 	Password string `json:"password"`
@@ -177,7 +161,7 @@ func setupRouter() *gin.Engine {
 	protected := r.Group("/")
 	protected.Use(protectedMiddleware())
 	{
-		protected.GET("/webrtc/signaling/client", handleLocalWebRTCSignal)
+		protected.GET("/webrtc/signaling/client", handleWebRTCSignal)
 		protected.GET("/device", handleDevice)
 		protected.POST("/auth/logout", handleLogout)
 
@@ -206,211 +190,6 @@ var currentSessionPtr atomic.Pointer[Session]
 // Callers must capture the result into a local before use to avoid TOCTOU races
 // with session replacement/teardown.
 func getCurrentSession() *Session { return currentSessionPtr.Load() }
-
-var (
-	pingMessage = []byte("ping")
-	pongMessage = []byte("pong")
-)
-
-func handleLocalWebRTCSignal(c *gin.Context) {
-	// get the source from the request
-	source := c.ClientIP()
-	connectionID := uuid.New().String()
-
-	scopedLogger := websocketLogger.With().
-		Str("component", "websocket").
-		Str("source", source).
-		Str("sourceType", "local").
-		Logger()
-
-	scopedLogger.Info().Msg("new websocket connection established")
-
-	// Create WebSocket options with InsecureSkipVerify to bypass origin check
-	wsOptions := &websocket.AcceptOptions{
-		InsecureSkipVerify: true, // Allow connections from any origin
-		OnPingReceived: func(ctx context.Context, payload []byte) bool {
-			scopedLogger.Debug().Bytes("payload", payload).Msg("ping frame received")
-
-			metricConnectionTotalPingReceivedCount.WithLabelValues("local", source).Inc()
-			metricConnectionLastPingReceivedTimestamp.WithLabelValues("local", source).SetToCurrentTime()
-
-			return true
-		},
-	}
-
-	wsCon, err := websocket.Accept(c.Writer, c.Request, wsOptions)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	// Now use conn for websocket operations
-	defer wsCon.Close(websocket.StatusNormalClosure, "")
-
-	err = wsjson.Write(context.Background(), wsCon, gin.H{"type": "device-metadata", "data": gin.H{"deviceVersion": builtAppVersion}})
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, &scopedLogger)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-}
-
-func handleWebRTCSignalWsMessages(
-	wsCon *websocket.Conn,
-	isCloudConnection bool,
-	source string,
-	connectionID string,
-	scopedLogger *zerolog.Logger,
-) error {
-	runCtx, cancelRun := context.WithCancel(context.Background())
-	defer func() {
-		cancelRun()
-	}()
-
-	// connection type
-	var sourceType string
-	if isCloudConnection {
-		sourceType = "cloud"
-	} else {
-		sourceType = "local"
-	}
-
-	l := scopedLogger.With().
-		Str("source", source).
-		Str("sourceType", sourceType).
-		Str("connectionID", connectionID).
-		Logger()
-
-	l.Info().Msg("new websocket connection established")
-
-	go func() {
-		for {
-			time.Sleep(WebsocketPingInterval)
-
-			if ctxErr := runCtx.Err(); ctxErr != nil {
-				if !errors.Is(ctxErr, context.Canceled) {
-					l.Warn().Str("error", ctxErr.Error()).Msg("websocket connection closed")
-				} else {
-					l.Trace().Str("error", ctxErr.Error()).Msg("websocket connection closed as the context was canceled")
-				}
-				return
-			}
-
-			// set the timer for the ping duration
-			timer := prometheus.NewTimer(prometheus.ObserverFunc(func(v float64) {
-				metricConnectionLastPingDuration.WithLabelValues(sourceType, source).Set(v)
-				metricConnectionPingDuration.WithLabelValues(sourceType, source).Observe(v)
-			}))
-
-			l.Trace().Msg("sending ping frame")
-			err := wsCon.Ping(runCtx)
-			if err != nil {
-				l.Warn().Str("error", err.Error()).Msg("websocket ping error")
-				cancelRun()
-				return
-			}
-
-			// dont use `defer` here because we want to observe the duration of the ping
-			duration := timer.ObserveDuration()
-
-			metricConnectionTotalPingSentCount.WithLabelValues(sourceType, source).Inc()
-			metricConnectionLastPingTimestamp.WithLabelValues(sourceType, source).SetToCurrentTime()
-
-			l.Trace().Str("duration", duration.String()).Msg("received pong frame")
-		}
-	}()
-
-	for {
-		typ, msg, err := wsCon.Read(runCtx)
-		if err != nil {
-			l.Warn().Str("error", err.Error()).Msg("websocket read error")
-			return err
-		}
-		if typ != websocket.MessageText {
-			// ignore non-text messages
-			continue
-		}
-
-		var message struct {
-			Type string          `json:"type"`
-			Data json.RawMessage `json:"data"`
-		}
-
-		if bytes.Equal(msg, pingMessage) {
-			l.Info().Str("message", string(msg)).Msg("ping message received")
-			err = wsCon.Write(context.Background(), websocket.MessageText, pongMessage)
-			if err != nil {
-				l.Warn().Str("error", err.Error()).Msg("unable to write pong message")
-				return err
-			}
-
-			metricConnectionTotalPingReceivedCount.WithLabelValues(sourceType, source).Inc()
-			metricConnectionLastPingReceivedTimestamp.WithLabelValues(sourceType, source).SetToCurrentTime()
-
-			continue
-		}
-
-		err = json.Unmarshal(msg, &message)
-		if err != nil {
-			l.Warn().Str("error", err.Error()).Msg("unable to parse ws message")
-			continue
-		}
-
-		if message.Type == "offer" {
-			l.Info().Msg("new session request received")
-			var req WebRTCSessionRequest
-			err = json.Unmarshal(message.Data, &req)
-			if err != nil {
-				l.Warn().Str("error", err.Error()).Msg("unable to parse session request data")
-				continue
-			}
-
-			if req.OidcGoogle != "" {
-				l.Info().Str("oidcGoogle", req.OidcGoogle).Msg("new session request with OIDC Google")
-			}
-
-			metricConnectionSessionRequestCount.WithLabelValues(sourceType, source).Inc()
-			metricConnectionLastSessionRequestTimestamp.WithLabelValues(sourceType, source).SetToCurrentTime()
-			err = handleSessionRequest(runCtx, wsCon, req, isCloudConnection, source, &l)
-			if err != nil {
-				l.Warn().Str("error", err.Error()).Msg("error starting new session")
-				continue
-			}
-		} else if message.Type == "new-ice-candidate" {
-			l.Info().Str("data", string(message.Data)).Msg("The client sent us a new ICE candidate")
-			var candidate webrtc.ICECandidateInit
-
-			// Attempt to unmarshal as a ICECandidateInit
-			if err := json.Unmarshal(message.Data, &candidate); err != nil {
-				l.Warn().Str("error", err.Error()).Msg("unable to parse incoming ICE candidate data")
-				continue
-			}
-
-			if candidate.Candidate == "" {
-				l.Warn().Msg("empty incoming ICE candidate, skipping")
-				continue
-			}
-
-			l.Info().Str("data", fmt.Sprintf("%v", candidate)).Msg("unmarshalled incoming ICE candidate")
-
-			cs := getCurrentSession()
-			if cs == nil {
-				l.Warn().Msg("no current session, skipping incoming ICE candidate")
-				continue
-			}
-
-			l.Info().Str("data", fmt.Sprintf("%v", candidate)).Msg("adding incoming ICE candidate to current session")
-			if err = cs.peerConnection.AddICECandidate(candidate); err != nil {
-				l.Warn().Str("error", err.Error()).Msg("failed to add incoming ICE candidate to our peer connection")
-			}
-		}
-	}
-}
 
 func handleLogin(c *gin.Context) {
 	if config.LocalAuthMode == "noPassword" {

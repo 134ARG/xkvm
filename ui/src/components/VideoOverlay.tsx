@@ -9,11 +9,6 @@ import { m } from "@localizations/messages.js";
 import { Button, LinkButton } from "@components/Button";
 import LoadingSpinner from "@components/LoadingSpinner";
 import Card, { GridCard } from "@components/Card";
-// import { useRTCStore } from "@/hooks/stores";
-// import LogoBlue from "@/assets/logo-blue.svg";
-// import LogoWhite from "@/assets/logo-white.svg";
-// import { isOnDevice } from "@/main";
-// import { sleep } from "@/utils";
 
 interface OverlayContentProps {
   readonly children: React.ReactNode;

@@ -1,8 +1,7 @@
 import { useState, useEffect } from "react";
-import { useLocation, useRevalidator } from "react-router";
+import { useNavigate, useLocation, useRevalidator } from "react-router";
 
 import { useLocalAuthModalStore } from "@hooks/stores";
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { Button } from "@components/Button";
 import { InputFieldWithLabel } from "@/components/InputField";
 import api from "@/api";
@@ -10,19 +9,19 @@ import { m } from "@localizations/messages.js";
 
 export default function SecurityAccessLocalAuthRoute() {
   const { setModalView } = useLocalAuthModalStore();
-  const { navigateTo } = useDeviceUiNavigation();
+  const navigate = useNavigate();
   const location = useLocation();
   const init = location.state?.init;
 
   useEffect(() => {
     if (!init) {
-      navigateTo("..");
+      navigate("..");
     } else {
       setModalView(init);
     }
-  }, [init, navigateTo, setModalView]);
+  }, [init, navigate, setModalView]);
 
-  return <Dialog onClose={() => navigateTo("..")} />;
+  return <Dialog onClose={() => navigate("..")} />;
 }
 
 export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {

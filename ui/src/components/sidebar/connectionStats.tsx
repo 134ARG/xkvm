@@ -24,8 +24,6 @@ export default function ConnectionStatsSidebar() {
     appendInboundRtpStats: appendInboundVideoRtpStats,
     candidatePairStats: iceCandidatePairStats,
     appendCandidatePairStats,
-    appendLocalCandidateStats,
-    appendRemoteCandidateStats,
     appendDiskDataChannelStats,
   } = useRTCStore();
 
@@ -68,10 +66,7 @@ export default function ConnectionStatsSidebar() {
             );
         if (pair) {
           appendCandidatePairStats(pair);
-          const local = stats.get(pair.localCandidateId);
           const remote = stats.get(pair.remoteCandidateId);
-          if (local) appendLocalCandidateStats(local);
-          if (remote) appendRemoteCandidateStats(remote);
           setRemoteIPAddress(remote?.address ?? null);
         }
         const inbound = reports.find(

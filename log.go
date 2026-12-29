@@ -14,7 +14,6 @@ var (
 	failsafeLogger  = logging.GetSubsystemLogger("failsafe")
 	networkLogger   = logging.GetSubsystemLogger("network")
 	websocketLogger = logging.GetSubsystemLogger("websocket")
-	webrtcLogger    = logging.GetSubsystemLogger("webrtc")
 	nativeLogger    = logging.GetSubsystemLogger("native")
 	nbdLogger       = logging.GetSubsystemLogger("nbd")
 	jsonRpcLogger   = logging.GetSubsystemLogger("jsonrpc")

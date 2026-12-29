@@ -41,17 +41,6 @@ export default function useKeyboard() {
   // Keepalive timer management
   const keepAliveTimerRef = useRef<number | null>(null);
 
-  // INTRODUCTION: The earlier version of the XKVM device shipped with all keyboard state
-  // being tracked on the browser/client-side. When adding the keyPressReport API to the
-  // device-side code, we have to still support the situation where the browser/client-side code
-  // is running on the cloud against a device that has not been updated yet and thus does not
-  // support the keyPressReport API. In that case, we need to handle the key presses locally
-  // and send the full state to the device, so it can behave like a real USB HID keyboard.
-  // This flag indicates whether the keyPressReport API is available on the device which is
-  // dynamically set when the device responds to the first key press event or reports its
-  // keysDownState when queried since the keyPressReport was introduced together with the
-  // getKeysDownState API.
-
   // HidRPC is a binary format for exchanging keyboard and mouse events
   const {
     reportKeyboardEvent: sendKeyboardEventHidRpc,

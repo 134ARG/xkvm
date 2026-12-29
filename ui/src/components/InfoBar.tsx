@@ -3,7 +3,6 @@ import { useMemo } from "react";
 import {
   useHidStore,
   useMouseStore,
-  useRTCStore,
   useSettingsStore,
   useVideoStore,
   VideoState,
@@ -30,7 +29,6 @@ export default function InfoBar() {
   const isPasteInProgress = useHidStore(s => s.isPasteInProgress);
   const keyboardLedState = useHidStore(s => s.keyboardLedState);
   const usbState = useHidStore(s => s.usbState);
-  const isTurnServerInUse = useRTCStore(s => s.isTurnServerInUse);
   const hdmiState = useVideoStore(s => s.hdmiState);
 
   const displayKeys = useMemo(() => {
@@ -125,12 +123,6 @@ export default function InfoBar() {
         </div>
 
         <div className="first:divide-l flex items-center divide-x divide-slate-800/20 dark:divide-slate-300/20">
-          {isTurnServerInUse && (
-            <div className="shrink-0 p-1 px-1.5 text-xs text-black dark:text-white">
-              {m.info_relayed_by_cloudflare()}
-            </div>
-          )}
-
           <div
             className={cx(
               "shrink-0 p-1 px-1.5 text-xs",

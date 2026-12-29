@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { useLoaderData, type LoaderFunction } from "react-router";
+import { useNavigate, useRouteLoaderData } from "react-router";
 
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
@@ -10,13 +9,9 @@ import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
 import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
 import { TextAreaWithLabel } from "@components/TextArea";
-import api from "@/api";
+import type { Device } from "@/api";
 import notifications from "@/notifications";
-import { getDeviceAPI } from "@/ui.config";
-import { isOnDevice, isNative } from "@/main";
 import { m } from "@localizations/messages.js";
-
-import { LocalDevice } from "./devices.$id";
 
 export interface TLSState {
   mode: "self-signed" | "custom" | "disabled";
@@ -24,22 +19,9 @@ export interface TLSState {
   privateKey?: string;
 }
 
-const loader: LoaderFunction = async () => {
-  // On-device serves /device at the same origin; native (Tauri) reaches it via the
-  // configured connection URL. getDeviceAPI() returns "" on-device and that URL in native.
-  if (isOnDevice || isNative) {
-    const status = await api
-      .GET(`${getDeviceAPI()}/device`)
-      .then(res => res.json() as Promise<LocalDevice>);
-    return status;
-  }
-  return null;
-};
-
 export default function SettingsAccessIndexRoute() {
-  const loaderData = useLoaderData() as LocalDevice | null;
-
-  const { navigateTo } = useDeviceUiNavigation();
+  const device = useRouteLoaderData<Device>("device");
+  const navigate = useNavigate();
 
   const { send } = useJsonRpc();
 
@@ -113,7 +95,7 @@ export default function SettingsAccessIndexRoute() {
     <div className="space-y-4">
       <SettingsPageHeader title={m.access_title()} description={m.access_description()} />
 
-      {loaderData?.authMode && (
+      {device?.authMode && (
         <>
           <div className="space-y-4">
             <SettingsSectionHeader
@@ -174,18 +156,18 @@ export default function SettingsAccessIndexRoute() {
               <SettingsItem
                 title={m.access_authentication_mode_title()}
                 description={
-                  loaderData.authMode === "password"
+                  device.authMode === "password"
                     ? m.access_auth_mode_password()
                     : m.access_auth_mode_no_password()
                 }
               >
-                {loaderData.authMode === "password" ? (
+                {device.authMode === "password" ? (
                   <Button
                     size="SM"
                     theme="light"
                     text={m.access_disable_protection()}
                     onClick={() => {
-                      navigateTo("./local-auth", { state: { init: "deletePassword" } });
+                      navigate("./local-auth", { state: { init: "deletePassword" } });
                     }}
                   />
                 ) : (
@@ -194,14 +176,14 @@ export default function SettingsAccessIndexRoute() {
                     theme="light"
                     text={m.access_enable_password()}
                     onClick={() => {
-                      navigateTo("./local-auth", { state: { init: "createPassword" } });
+                      navigate("./local-auth", { state: { init: "createPassword" } });
                     }}
                   />
                 )}
               </SettingsItem>
             </>
 
-            {loaderData.authMode === "password" && (
+            {device.authMode === "password" && (
               <SettingsItem
                 title={m.access_change_password_title()}
                 description={m.access_change_password_description()}
@@ -211,7 +193,7 @@ export default function SettingsAccessIndexRoute() {
                   theme="light"
                   text={m.access_change_password_button()}
                   onClick={() => {
-                    navigateTo("./local-auth", { state: { init: "updatePassword" } });
+                    navigate("./local-auth", { state: { init: "updatePassword" } });
                   }}
                 />
               </SettingsItem>
@@ -222,5 +204,3 @@ export default function SettingsAccessIndexRoute() {
     </div>
   );
 }
-
-SettingsAccessIndexRoute.loader = loader;

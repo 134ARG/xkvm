@@ -20,8 +20,7 @@ import Card, { GridCard } from "@components/Card";
 import Fieldset from "@components/Fieldset";
 import { InputFieldWithLabel } from "@/components/InputField";
 import { formatters } from "@/utils";
-import { DEVICE_API } from "@/ui.config";
-import { isOnDevice } from "@/main";
+import { isNative } from "@/api";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
@@ -915,7 +914,7 @@ function UploadFileView({
   }
 
   async function handleHttpUpload(file: File, alreadyUploadedBytes: number, dataChannel: string) {
-    const uploadUrl = `${DEVICE_API}/storage/upload?uploadId=${dataChannel}`;
+    const uploadUrl = `/storage/upload?uploadId=${dataChannel}`;
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", uploadUrl, true);
@@ -1019,7 +1018,7 @@ function UploadFileView({
             `Already uploaded bytes: ${alreadyUploadedBytes}, Data channel: ${dataChannel}`,
           );
 
-          if (isOnDevice) {
+          if (!isNative) {
             handleHttpUpload(file, alreadyUploadedBytes, dataChannel);
           } else {
             handleWebRTCUpload(file, alreadyUploadedBytes, dataChannel);

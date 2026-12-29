@@ -55,7 +55,6 @@ Missing keys use built-in defaults. Deprecated rows are kept for old config comp
 
 | Key | Description | Values |
 |---|---|---|
-| `cloud_url` | Deprecated cloud/API base URL | deprecated; leave `""` |
 | `public_ipv4_endpoint`<br>`public_ipv6_endpoint` | Public IP lookup endpoints | URL/domain returning plain IP text;<br>`""` disables that family |
 | `localAuthMode` | Local authentication mode | `""`, `"password"`, `"noPassword"` |
 | `hashed_password`<br>`local_auth_token` | Local auth credentials | strings managed by local auth |

@@ -2,7 +2,7 @@ import { PlusCircleIcon } from "@heroicons/react/20/solid";
 import { forwardRef, useEffect, useCallback } from "react";
 import { LuLink, LuPlus, LuRadioReceiver } from "react-icons/lu";
 import { useClose } from "@headlessui/react";
-import { useLocation } from "react-router";
+import { useNavigate, useLocation } from "react-router";
 
 import { m } from "@localizations/messages.js";
 import { Button } from "@components/Button";
@@ -11,7 +11,6 @@ import { formatters } from "@/utils";
 import { RemoteVirtualMediaState, useMountMediaStore } from "@hooks/stores";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import notifications from "@/notifications";
 
 const MountPopopover = forwardRef<HTMLDivElement, object>((_props, ref) => {
@@ -124,7 +123,7 @@ const MountPopopover = forwardRef<HTMLDivElement, object>((_props, ref) => {
     syncRemoteVirtualMediaState();
   }, [syncRemoteVirtualMediaState, location.pathname]);
 
-  const { navigateTo } = useDeviceUiNavigation();
+  const navigate = useNavigate();
 
   return (
     <GridCard>
@@ -232,7 +231,7 @@ const MountPopopover = forwardRef<HTMLDivElement, object>((_props, ref) => {
               text={m.mount_add_new_media()}
               onClick={() => {
                 setModalView("mode");
-                navigateTo("/mount");
+                navigate("/mount");
               }}
               LeadingIcon={LuPlus}
             />

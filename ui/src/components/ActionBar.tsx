@@ -4,10 +4,10 @@ import { LuCable, LuHardDrive, LuMaximize, LuSettings, LuSignal } from "react-ic
 import { FaKeyboard } from "react-icons/fa6";
 import { Popover, PopoverButton } from "@headlessui/react";
 import { CommandLineIcon } from "@heroicons/react/20/solid";
+import { useNavigate } from "react-router";
 
 import { cx } from "@/cva.config";
 import { useHidStore, useMountMediaStore, useUiStore } from "@hooks/stores";
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { Button } from "@components/Button";
 import Container from "@components/Container";
 import { ToolbarPopoverPanel } from "@components/ToolbarPopoverPanel";
@@ -24,7 +24,7 @@ export default function Actionbar({
 }: {
   requestFullscreen: () => Promise<void>;
 }) {
-  const { navigateTo } = useDeviceUiNavigation();
+  const navigate = useNavigate();
   const isVirtualKeyboardEnabled = useHidStore(s => s.isVirtualKeyboardEnabled);
   const setVirtualKeyboardEnabled = useHidStore(s => s.setVirtualKeyboardEnabled);
   const { setDisableVideoFocusTrap, terminalType, setTerminalType, toggleSidebarView } =
@@ -187,7 +187,7 @@ export default function Actionbar({
               theme="light"
               text={m.action_bar_settings()}
               LeadingIcon={LuSettings}
-              onClick={() => navigateTo("/settings/general")}
+              onClick={() => navigate("/settings/general")}
             />
           </div>
 

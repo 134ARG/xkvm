@@ -9,7 +9,7 @@ import Pill, { PillTheme } from "@components/Pill";
 import LoadingSpinner from "@components/LoadingSpinner";
 import { useRTCStore } from "@/hooks/stores";
 import { useJsonRpc, type JsonRpcRequest } from "@/hooks/useJsonRpc";
-import { isNative } from "@/main";
+import { isNative } from "@/api";
 import {
   BackendUpdateInfo,
   BackendUpdateStatus,

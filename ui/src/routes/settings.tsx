@@ -17,7 +17,7 @@ import {
   LuHistory,
 } from "react-icons/lu";
 
-import { isNative } from "@/main";
+import { isNative } from "@/api";
 
 import { cx } from "@/cva.config";
 import { useFailsafeModeStore } from "@hooks/stores";

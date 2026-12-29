@@ -1,11 +1,4 @@
 import { lazy } from "react";
-
-declare global {
-  interface Window {
-    __configReady?: boolean;
-    __configError?: unknown;
-  }
-}
 import ReactDOM from "react-dom/client";
 import {
   createBrowserRouter,
@@ -19,318 +12,147 @@ import "./index.css";
 import { ExclamationTriangleIcon } from "@heroicons/react/16/solid";
 
 import { initTestHooks } from "@/test/testHooks";
-import { CLOUD_API, getDeviceAPI } from "@/ui.config";
-import api from "@/api";
-import Root from "@/root";
+import api, { isNative, type Device } from "@/api";
+import { useNativeConfig } from "@/stores/nativeConfigStore";
 import { m } from "@localizations/messages.js";
 import Card from "@components/Card";
 import EmptyCard from "@components/EmptyCard";
 import NotFoundPage from "@components/NotFoundPage";
-import DeviceRoute, { LocalDevice } from "@routes/devices.$id";
-import WelcomeRoute, { DeviceStatus } from "@routes/welcome-local";
+import DeviceRoute from "@routes/device";
+import WelcomeRoute from "@routes/welcome-local";
 import LoginLocalRoute from "@routes/login-local";
 import WelcomeLocalModeRoute from "@routes/welcome-local.mode";
 import WelcomeLocalPasswordRoute from "@routes/welcome-local.password";
-import SetupRoute from "@routes/devices.$id.setup";
-import DeviceIdRename from "@routes/devices.$id.rename";
-import DevicesRoute from "@routes/devices";
-import SettingsIndexRoute from "@routes/devices.$id.settings._index";
-import SettingsAccessIndexRoute from "@routes/devices.$id.settings.access._index";
+import SettingsAccessIndexRoute from "@routes/settings.access._index";
 import Notifications from "@/notifications";
-const SignupRoute = lazy(() => import("@routes/signup"));
-const LoginRoute = lazy(() => import("@routes/login"));
-const OtherSessionRoute = lazy(() => import("@routes/devices.$id.other-session"));
-const MountRoute = lazy(() => import("@routes/devices.$id.mount"));
-const SettingsRoute = lazy(() => import("@routes/devices.$id.settings"));
-const SettingsMouseRoute = lazy(() => import("@routes/devices.$id.settings.mouse"));
-const SettingsKeyboardRoute = lazy(() => import("@routes/devices.$id.settings.keyboard"));
-const SettingsAdvancedRoute = lazy(() => import("@routes/devices.$id.settings.advanced"));
-const SettingsVideoRoute = lazy(() => import("@routes/devices.$id.settings.video"));
-const SettingsAppearanceRoute = lazy(() => import("@routes/devices.$id.settings.appearance"));
-const SettingsGeneralIndexRoute = lazy(() => import("@routes/devices.$id.settings.general._index"));
-const SettingsNetworkRoute = lazy(() => import("@routes/devices.$id.settings.network"));
-const SettingsHostEventsRoute = lazy(() => import("@routes/devices.$id.settings.events"));
-const SettingsHardwareRoute = lazy(() => import("@routes/devices.$id.settings.hardware"));
-const SecurityAccessLocalAuthRoute = lazy(
-  () => import("@routes/devices.$id.settings.access.local-auth"),
-);
-const SettingsMacrosRoute = lazy(() => import("@routes/devices.$id.settings.macros"));
-const SettingsMacrosAddRoute = lazy(() => import("@routes/devices.$id.settings.macros.add"));
-const SettingsMacrosEditRoute = lazy(() => import("@routes/devices.$id.settings.macros.edit"));
+
+const OtherSessionRoute = lazy(() => import("@routes/other-session"));
+const MountRoute = lazy(() => import("@routes/mount"));
+const SettingsRoute = lazy(() => import("@routes/settings"));
+const SettingsMouseRoute = lazy(() => import("@routes/settings.mouse"));
+const SettingsKeyboardRoute = lazy(() => import("@routes/settings.keyboard"));
+const SettingsAdvancedRoute = lazy(() => import("@routes/settings.advanced"));
+const SettingsVideoRoute = lazy(() => import("@routes/settings.video"));
+const SettingsAppearanceRoute = lazy(() => import("@routes/settings.appearance"));
+const SettingsGeneralIndexRoute = lazy(() => import("@routes/settings.general._index"));
+const SettingsNetworkRoute = lazy(() => import("@routes/settings.network"));
+const SettingsHostEventsRoute = lazy(() => import("@routes/settings.events"));
+const SettingsHardwareRoute = lazy(() => import("@routes/settings.hardware"));
+const SecurityAccessLocalAuthRoute = lazy(() => import("@routes/settings.access.local-auth"));
+const SettingsMacrosRoute = lazy(() => import("@routes/settings.macros"));
+const SettingsMacrosAddRoute = lazy(() => import("@routes/settings.macros.add"));
+const SettingsMacrosEditRoute = lazy(() => import("@routes/settings.macros.edit"));
 const SettingsConnectionsRoute = lazy(() => import("@routes/settings.connections"));
 const NativeSetupRoute = lazy(() => import("@routes/native-setup"));
 
-export const isOnDevice = import.meta.env.MODE === "device";
-export const isNative = import.meta.env.MODE === "tauri";
-export const isInCloud = !isOnDevice && !isNative;
-
-// Initialize E2E test hooks (safe to call in all environments)
 initTestHooks();
 
-// Initialize native config if in Tauri mode
-if (isNative) {
-  (async () => {
-    try {
-      const { useNativeConfig } = await import("@/stores/nativeConfigStore");
-      await useNativeConfig.getState().loadConfig();
-      window.__configReady = true;
-    } catch (error) {
-      console.error("Failed to load config on startup:", error);
-      window.__configReady = false;
-      window.__configError = error;
-    }
-  })();
-}
-
-export async function checkCloudAuth() {
-  const res = await fetch(`${CLOUD_API}/me`, {
-    mode: "cors",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-  });
-
-  if (res.status === 401) {
-    throw redirect(`/login?returnTo=${window.location.href}`);
-  }
-
-  return await res.json();
-}
-
-export async function checkDeviceAuth() {
-  // Wait for config to load in native mode
+async function isDeviceSetup() {
   if (isNative) {
-    // Wait up to 5 seconds for config to be ready
-    let attempts = 0;
-    while (!window.__configReady && attempts < 50) {
-      await new Promise(resolve => setTimeout(resolve, 100));
-      attempts++;
-    }
+    const store = useNativeConfig.getState();
+    if (!store.config) await store.loadConfig();
+    if (!useNativeConfig.getState().currentConnection) throw redirect("/setup");
   }
 
-  const deviceAPI = getDeviceAPI();
-
-  // If no backend configured yet in native mode, return a special state
-  if (isNative && !deviceAPI) {
-    return { authMode: null, needsSetup: true };
-  }
-
-  const res = await api
-    .GET(`${deviceAPI}/device/status`)
-    .then(res => res.json() as Promise<DeviceStatus>);
-
-  if (!res.isSetup) throw redirect("/welcome");
-
-  const deviceRes = await api.GET(`${deviceAPI}/device`);
-  if (deviceRes.status === 401) throw redirect("/login-local");
-  if (deviceRes.ok) {
-    const device = (await deviceRes.json()) as LocalDevice;
-    return { authMode: device.authMode };
-  }
-
-  throw new Error("Error fetching device");
+  const response = await api.GET("/device/status");
+  if (!response.ok) throw response;
+  const status: { isSetup: boolean } = await response.json();
+  return status.isSetup;
 }
 
-export async function checkAuth() {
-  return isOnDevice || isNative ? checkDeviceAuth() : checkCloudAuth();
+async function welcomeLoader() {
+  if (await isDeviceSetup()) throw redirect("/");
+  return null;
 }
 
-let router: ReturnType<typeof createBrowserRouter>;
+async function loadDevice() {
+  if (!(await isDeviceSetup())) throw redirect("/welcome");
+  const response = await api.GET("/device");
+  if (response.status === 401) return null;
+  if (!response.ok) throw response;
+  return response.json() as Promise<Device>;
+}
 
-const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject => {
-  const settingsChildren: RouteObject[] = [
-    {
-      index: true,
-      loader: SettingsIndexRoute.loader,
-    },
-    {
-      path: "general",
-      children: [
-        {
-          index: true,
-          element: <SettingsGeneralIndexRoute />,
-        },
-      ],
-    },
-    {
-      path: "mouse",
-      element: <SettingsMouseRoute />,
-    },
-    {
-      path: "keyboard",
-      element: <SettingsKeyboardRoute />,
-    },
-    {
-      path: "advanced",
-      element: <SettingsAdvancedRoute />,
-    },
-    {
-      path: "network",
-      element: <SettingsNetworkRoute />,
-    },
-    {
-      path: "events",
-      element: <SettingsHostEventsRoute />,
-    },
-    {
-      path: "hardware",
-      element: <SettingsHardwareRoute />,
-    },
-    {
-      path: "access",
-      children: [
-        {
-          index: true,
-          element: <SettingsAccessIndexRoute />,
-          loader: SettingsAccessIndexRoute.loader,
-        },
-        {
-          path: "local-auth",
-          element: <SecurityAccessLocalAuthRoute />,
-        },
-      ],
-    },
-    {
-      path: "video",
-      element: <SettingsVideoRoute />,
-    },
-    {
-      path: "appearance",
-      element: <SettingsAppearanceRoute />,
-    },
-    {
-      path: "macros",
-      children: [
-        {
-          index: true,
-          element: <SettingsMacrosRoute />,
-        },
-        {
-          path: "add",
-          element: <SettingsMacrosAddRoute />,
-        },
-        {
-          path: ":macroId/edit",
-          element: <SettingsMacrosEditRoute />,
-        },
-      ],
-    },
-  ];
-
-  // Add connections route only for native mode
-  if (isNative) {
-    settingsChildren.push({
-      path: "connections",
-      element: <SettingsConnectionsRoute />,
-    });
-  }
-
-  return {
-    element: <DeviceRoute />,
-    loader: DeviceRoute.loader,
-    ...r,
+const settings: RouteObject[] = [
+  { index: true, loader: () => redirect("/settings/general") },
+  { path: "general", element: <SettingsGeneralIndexRoute /> },
+  { path: "mouse", element: <SettingsMouseRoute /> },
+  { path: "keyboard", element: <SettingsKeyboardRoute /> },
+  { path: "advanced", element: <SettingsAdvancedRoute /> },
+  { path: "network", element: <SettingsNetworkRoute /> },
+  { path: "events", element: <SettingsHostEventsRoute /> },
+  { path: "hardware", element: <SettingsHardwareRoute /> },
+  {
+    path: "access",
     children: [
+      { index: true, element: <SettingsAccessIndexRoute /> },
+      { path: "local-auth", element: <SecurityAccessLocalAuthRoute /> },
+    ],
+  },
+  { path: "video", element: <SettingsVideoRoute /> },
+  { path: "appearance", element: <SettingsAppearanceRoute /> },
+  {
+    path: "macros",
+    children: [
+      { index: true, element: <SettingsMacrosRoute /> },
+      { path: "add", element: <SettingsMacrosAddRoute /> },
+      { path: ":macroId/edit", element: <SettingsMacrosEditRoute /> },
+    ],
+  },
+];
+
+const routes: RouteObject[] = [
+  {
+    path: "/welcome",
+    loader: welcomeLoader,
+    children: [
+      { index: true, element: <WelcomeRoute /> },
+      { path: "mode", element: <WelcomeLocalModeRoute />, action: WelcomeLocalModeRoute.action },
       {
-        path: "other-session",
-        element: <OtherSessionRoute />,
-      },
-      {
-        path: "mount",
-        element: <MountRoute />,
-      },
-      {
-        path: "settings",
-        element: <SettingsRoute />,
-        children: settingsChildren,
+        path: "password",
+        element: <WelcomeLocalPasswordRoute />,
+        action: WelcomeLocalPasswordRoute.action,
       },
     ],
-  };
-};
+  },
+  {
+    path: "/login-local",
+    element: <LoginLocalRoute />,
+    action: LoginLocalRoute.action,
+    loader: async () => {
+      if (await loadDevice()) throw redirect("/");
+      return null;
+    },
+  },
+  {
+    id: "device",
+    path: "/",
+    element: <DeviceRoute />,
+    loader: async () => {
+      const device = await loadDevice();
+      if (!device) throw redirect("/login-local");
+      return device;
+    },
+    children: [
+      { path: "other-session", element: <OtherSessionRoute /> },
+      { path: "mount", element: <MountRoute /> },
+      { path: "settings", element: <SettingsRoute />, children: settings },
+    ],
+  },
+];
 
-if (isOnDevice || isNative) {
-  const routes: RouteObject[] = [
-    {
-      path: "/welcome/mode",
-      element: <WelcomeLocalModeRoute />,
-      action: WelcomeLocalModeRoute.action,
-    },
-    {
-      path: "/welcome/password",
-      element: <WelcomeLocalPasswordRoute />,
-      action: WelcomeLocalPasswordRoute.action,
-    },
-    {
-      path: "/welcome",
-      element: <WelcomeRoute />,
-      loader: WelcomeRoute.loader,
-    },
-    {
-      path: "/login-local",
-      element: <LoginLocalRoute />,
-      action: LoginLocalRoute.action,
-      loader: LoginLocalRoute.loader,
-    },
-    getDeviceRoute({
-      path: "/",
-      errorElement: <ErrorBoundary />,
-      HydrateFallback: () => <div className="p-4">{m.loading()}</div>,
-    }),
-  ];
-
-  // Add native setup route for first-run
-  if (isNative) {
-    routes.unshift({
-      path: "/setup",
-      element: <NativeSetupRoute />,
-    });
-  }
-
-  router = createBrowserRouter(routes);
-} else {
-  const routeObjects: RouteObject[] = [
-    {
-      errorElement: <ErrorBoundary />,
-      children: [
-        { path: "signup", element: <SignupRoute /> },
-        { path: "login", element: <LoginRoute /> },
-        {
-          path: "/",
-          element: <Root />,
-          children: [
-            {
-              index: true,
-              loader: async () => {
-                await checkAuth();
-                return redirect(`/devices`);
-              },
-            },
-            {
-              path: "devices/:id/setup",
-              element: <SetupRoute />,
-              action: SetupRoute.action,
-              loader: SetupRoute.loader,
-            },
-            getDeviceRoute({
-              path: "devices/:id",
-            }),
-            {
-              path: "devices/:id/rename",
-              element: <DeviceIdRename />,
-              loader: DeviceIdRename.loader,
-              action: DeviceIdRename.action,
-            },
-            {
-              path: "devices",
-              element: <DevicesRoute />,
-              loader: DevicesRoute.loader,
-            },
-          ],
-        },
-      ],
-    },
-  ];
-
-  router = createBrowserRouter(routeObjects, { basename: import.meta.env.BASE_URL });
+if (isNative) {
+  routes.push({ path: "/setup", element: <NativeSetupRoute /> });
+  settings.push({ path: "connections", element: <SettingsConnectionsRoute /> });
 }
+
+const router = createBrowserRouter([
+  {
+    errorElement: <ErrorBoundary />,
+    HydrateFallback: () => <div className="p-4">{m.loading()}</div>,
+    children: routes,
+  },
+]);
 
 document.addEventListener("DOMContentLoaded", () => {
   ReactDOM.createRoot(document.getElementById("root")!).render(

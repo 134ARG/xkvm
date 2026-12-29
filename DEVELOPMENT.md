@@ -237,7 +237,7 @@ Development environment variables:
 
 ```bash
 # Enable trace logging
-export LOG_TRACE_SCOPES="xkvm,cloud,websocket,native,jsonrpc"
+export LOG_TRACE_SCOPES="xkvm,websocket,native,jsonrpc"
 
 # Frontend proxy URL
 export XKVM_PROXY_URL="ws://<device-ip>"
