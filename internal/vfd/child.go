@@ -40,6 +40,7 @@ func RunVFDProcess(devicePath string, brightness int) {
 		fmt.Fprintf(os.Stderr, "failed to initialize VFD: %v\n", err)
 		os.Exit(1)
 	}
+	defer Shutdown()
 	fmt.Fprintln(os.Stdout, "READY")
 
 	var trends smartTrends

@@ -73,7 +73,6 @@ Debian 包将示例放在 `/usr/share/doc/xkvm/kvm_config.example.json`，不会
 | `video.pacing_ms` | RTP 帧内调度窗口 | 0（默认，立即发送）、2、4 或 8 ms |
 | `video.playout_max_ms` | RTP 播放延迟上限提示 | 0 ms（默认）、10、20、50 ms 或 `null`（自动，不发送）；未协商时回退到自动，已有配置保持不变 |
 | `video.codec` | 视频编码器 | `-1` = 自动（按客户端 SDP 顺序），`0` = H.264，`1` = H.265 |
-| `video.sleep_after_sec` | HDMI 睡眠超时 | `0` = 默认 60 秒，正数为秒数，负数禁用 |
 | `native_max_restart_attempts` | native helper 重启上限 | 无符号整数 |
 | `keyboard.layout` | 键盘映射 | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
 | `keyboard.macros` | 保存的键盘宏 | `{id,name,sort_order,steps}` 数组；<br>最多 25 个宏、每个宏 10 步、每步 10 个按键 |
@@ -112,7 +111,7 @@ VFD 主题可在硬件设置中即时切换，默认仍为八行数字 `numeric`
 
 点击主界面工具栏的「事件日志」，可在按钮下方的浮层查看时间线，不改变视频区域大小。点击浮层外部或按 Esc 可收起。点击事件可查看当时的电源指示灯、HDMI 和 USB 状态。可按类别或异常筛选，搜索已加载的记录，加载更早的事件，或将当前筛选结果导出为 JSONL。
 
-事件由 XKVM 在设备端记录，不依赖 WebRTC 会话或主机 Agent。记录范围包括 ATX 按键请求、电源指示灯、HDMI 信号与模式、USB 状态与重配置、虚拟媒体和 XKVM 服务生命周期。不记录键鼠输入、主机遥测或远程镜像 URL。指示灯状态不是操作系统状态，采集休眠期间不会推断 HDMI 掉线。
+事件由 XKVM 在设备端记录，不依赖 WebRTC 会话或主机 Agent。记录范围包括 ATX 按键请求、电源指示灯、HDMI 信号与模式、USB 状态与重配置、虚拟媒体和 XKVM 服务生命周期。不记录键鼠输入、主机遥测或远程镜像 URL。指示灯状态不是操作系统状态。最后一个会话断开后停止视频采集和编码，仍会监测 HDMI 信号变化。
 
 在「设置 → 主机事件日志」调整开关、最长保存时间和容量。记录保存在 `$XKVM_DATA_DIR/events/`（默认 `/var/lib/xkvm/events/`）。超期记录和超出容量的最旧分段会被清理；关闭记录后，已有历史仍按这两个限制轮转。
 

@@ -145,7 +145,7 @@ test("passwordless hardware settings keep meters, host receiver and display inde
       if (label !== "rpc") return create.call(this, label, options);
       const rpc = new EventTarget();
       rpc.readyState = "open";
-      const { sleep_after_sec, edid, ...tuning } = config.video;
+      const { edid, ...tuning } = config.video;
       const results = {
         getGPIOChips: [{ path: "gpiochip2", info: "test" }],
         getGPIOChipLines: 4,

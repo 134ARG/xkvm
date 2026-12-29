@@ -1,13 +1,5 @@
 package native
 
-import (
-	"fmt"
-	"os"
-	"time"
-)
-
-const sleepModeFile = "/sys/devices/platform/ff470000.i2c/i2c-4/4-000f/sleep_mode"
-
 // DefaultEDID is the default EDID for the video stream.
 const DefaultEDID = "00ffffffffffff0052620188008888881c150103800000780a0dc9a05747982712484c00000001010101010101010101010101010101023a801871382d40582c4500c48e2100001e011d007251d01e206e285500c48e2100001e000000fc00543734392d6648443732300a20000000fd00147801ff1d000a202020202020017b"
 
@@ -19,95 +11,6 @@ type VideoState struct {
 	Width          int                  `json:"width"`
 	Height         int                  `json:"height"`
 	FramePerSecond float64              `json:"fps"`
-}
-
-func isSleepModeSupported() bool {
-	_, err := os.Stat(sleepModeFile)
-	return err == nil
-}
-
-const sleepModeWaitTimeout = 3 * time.Second
-
-func (n *Native) waitForVideoStreamingStatus(status VideoStreamingStatus) error {
-	timeout := time.After(sleepModeWaitTimeout)
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-
-	for {
-		if videoGetStreamingStatus() == status {
-			return nil
-		}
-		select {
-		case <-timeout:
-			return fmt.Errorf("timed out waiting for video streaming status to be %s", status.String())
-		case <-ticker.C:
-		}
-	}
-}
-
-// before calling this function, make sure to lock n.videoLock
-func (n *Native) setSleepMode(enabled bool) error {
-	if !n.sleepModeSupported {
-		return nil
-	}
-
-	bEnabled := "0"
-	shouldWait := false
-	if enabled {
-		bEnabled = "1"
-
-		switch videoGetStreamingStatus() {
-		case VideoStreamingStatusActive:
-			n.l.Info().Msg("stopping video stream to enable sleep mode")
-			videoStop()
-			shouldWait = true
-		case VideoStreamingStatusStopping:
-			n.l.Info().Msg("video stream is stopping, will enable sleep mode in a few seconds")
-			shouldWait = true
-		}
-	}
-
-	if shouldWait {
-		if err := n.waitForVideoStreamingStatus(VideoStreamingStatusInactive); err != nil {
-			return err
-		}
-	}
-
-	return os.WriteFile(sleepModeFile, []byte(bEnabled), 0644)
-}
-
-func (n *Native) getSleepMode() (bool, error) {
-	if !n.sleepModeSupported {
-		return false, nil
-	}
-
-	data, err := os.ReadFile(sleepModeFile)
-	if err == nil {
-		return string(data) == "1", nil
-	}
-
-	return false, nil
-}
-
-// VideoSetSleepMode sets the sleep mode for the video stream.
-func (n *Native) VideoSetSleepMode(enabled bool) error {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	return n.setSleepMode(enabled)
-}
-
-// VideoGetSleepMode gets the sleep mode for the video stream.
-func (n *Native) VideoGetSleepMode() (bool, error) {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	return n.getSleepMode()
-}
-
-// VideoSleepModeSupported checks if the sleep mode is supported.
-func (n *Native) VideoSleepModeSupported() bool {
-	return n.sleepModeSupported
 }
 
 // VideoSetRateControl updates all VENC rate parameters with at most one restart.
@@ -184,19 +87,8 @@ func (n *Native) VideoStart() error {
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
 
-	// disable sleep mode before starting video
-	_ = n.setSleepMode(false)
-
 	videoStart()
 	return nil
-}
-
-// VideoGetStreamingStatus gets the streaming status of the video.
-func (n *Native) VideoGetStreamingStatus() VideoStreamingStatus {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	return videoGetStreamingStatus()
 }
 
 func (n *Native) VideoRequestIDR() error {

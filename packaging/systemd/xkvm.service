@@ -6,6 +6,8 @@ After=network.target
 [Service]
 Type=simple
 ExecStart=/usr/bin/xkvm
+# The supervisor forwards TERM to the app, which stops its own helpers.
+KillMode=mixed
 Restart=on-failure
 RestartSec=5s
 Environment="LD_LIBRARY_PATH=/usr/lib/xkvm"

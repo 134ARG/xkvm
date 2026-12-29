@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -25,7 +26,10 @@ func setProcTitle(status string) {
 func Main() {
 	setProcTitle("starting")
 
-	logger.Log().Msg("XKVM Starting Up")
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	LoadConfig()
 
 	checkFailsafeReason()
 	if failsafeModeActive {
@@ -33,7 +37,6 @@ func Main() {
 		logger.Warn().Str("reason", failsafeModeReason).Msg("failsafe mode activated")
 	}
 
-	LoadConfig()
 	startEventLog()
 	if err := encoderClock.Recover(); err != nil {
 		nativeLogger.Warn().Err(err).Msg("could not recover previous VENC frequency floor")
@@ -47,14 +50,14 @@ func Main() {
 	logger.Info().
 		Interface("system_version", systemVersionLocal).
 		Interface("app_version", appVersionLocal).
-		Msg("starting XKVM")
+		Msg("XKVM Starting Up")
 
 	// initialize usb gadget
 	setProcTitle("initUsbGadget")
 	initUsbGadget()
 
 	setProcTitle("initNative")
-	initNative()
+	waitNative := initNative(ctx)
 
 	http.DefaultClient.Timeout = 1 * time.Minute
 
@@ -93,12 +96,9 @@ func Main() {
 	}
 	initJiggler()
 
-	// start video sleep mode timer
-	startVideoSleepModeTicker()
-
 	initSerialPort()
 	initHostMetricsListener()
-	initVFD()
+	waitVFD := initVFD(ctx)
 	initVU()
 
 	go RunWebServer()
@@ -106,11 +106,10 @@ func Main() {
 
 	setProcTitle("ready")
 
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-	<-sigs
-
-	logger.Log().Msg("XKVM Shutting Down")
+	<-ctx.Done()
+	logger.Info().Msg("XKVM Shutting Down")
+	waitNative()
+	waitVFD()
 	if err := encoderClock.Close(); err != nil {
 		nativeLogger.Warn().Err(err).Msg("could not restore VENC frequency floor")
 	}

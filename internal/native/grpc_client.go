@@ -5,17 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/status"
 
 	pb "github.com/134ARG/xkvm/internal/native/proto"
+	"github.com/134ARG/xkvm/internal/supervisor"
 )
 
 // GRPCClient wraps the gRPC client for the native service
@@ -27,15 +24,8 @@ type GRPCClient struct {
 	client pb.NativeServiceClient
 	logger *zerolog.Logger
 
-	eventStream pb.NativeService_StreamEventsClient
-	eventM      sync.RWMutex
-	eventCh     chan *pb.Event
-	eventDone   chan struct{}
-
-	onVideoStateChange func(state VideoState)
-
-	closed bool
-	closeM sync.Mutex
+	eventCh            chan *pb.Event
+	onVideoStateChange func(VideoState)
 }
 
 type grpcClientOptions struct {
@@ -45,7 +35,7 @@ type grpcClientOptions struct {
 }
 
 // NewGRPCClient creates a new gRPC client connected to the native service
-func NewGRPCClient(opts grpcClientOptions) (*GRPCClient, error) {
+func NewGRPCClient(parent context.Context, opts grpcClientOptions) (*GRPCClient, error) {
 	// Connect to the Unix domain socket
 	conn, err := grpc.NewClient(
 		fmt.Sprintf("unix-abstract:%v", opts.SocketPath),
@@ -57,7 +47,7 @@ func NewGRPCClient(opts grpcClientOptions) (*GRPCClient, error) {
 
 	client := pb.NewNativeServiceClient(conn)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parent)
 
 	grpcClient := &GRPCClient{
 		ctx:                ctx,
@@ -66,7 +56,6 @@ func NewGRPCClient(opts grpcClientOptions) (*GRPCClient, error) {
 		client:             client,
 		logger:             opts.Logger,
 		eventCh:            make(chan *pb.Event, 100),
-		eventDone:          make(chan struct{}),
 		onVideoStateChange: opts.OnVideoStateChange,
 	}
 
@@ -79,7 +68,7 @@ func NewGRPCClient(opts grpcClientOptions) (*GRPCClient, error) {
 			select {
 			case event := <-grpcClient.eventCh:
 				grpcClient.handleEvent(event)
-			case <-grpcClient.eventDone:
+			case <-ctx.Done():
 				return
 			}
 		}
@@ -89,131 +78,54 @@ func NewGRPCClient(opts grpcClientOptions) (*GRPCClient, error) {
 }
 
 func (c *GRPCClient) handleEventStream(stream pb.NativeService_StreamEventsClient) {
-	c.eventM.Lock()
-	c.eventStream = stream
-	defer func() {
-		c.eventStream = nil
-		c.eventM.Unlock()
-	}()
-
 	for {
-		logger := c.logger.With().Interface("stream", stream).Logger()
-		if stream == nil {
-			logger.Error().Msg("event stream is nil")
-			break
-		}
-
 		event, err := stream.Recv()
-
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				logger.Debug().Msg("event stream closed")
-			} else {
-				logger.Warn().Err(err).Msg("event stream error")
+			if c.ctx.Err() == nil && !errors.Is(err, io.EOF) {
+				c.logger.Warn().Err(err).Msg("event stream error")
 			}
-			break
+			return
 		}
-
-		// enrich the logger with the event type and data, if debug mode is enabled
-		if c.logger.GetLevel() <= zerolog.DebugLevel {
-			logger = logger.With().
-				Str("type", event.Type).
-				Interface("data", event.Data).
-				Logger()
-		}
-		logger.Trace().Msg("received event")
-
+		c.logger.Trace().Str("type", event.Type).Msg("received event")
 		select {
+		case <-c.ctx.Done():
+			return
 		case c.eventCh <- event:
 		default:
-			logger.Warn().Msg("event channel full, dropping event")
+			c.logger.Warn().Msg("event channel full, dropping event")
 		}
 	}
 }
 
 func (c *GRPCClient) startEventStream() {
-	for {
-		// check if the client is closed
-		c.closeM.Lock()
-		if c.closed {
-			c.closeM.Unlock()
-			return
-		}
-		c.closeM.Unlock()
-
-		// check if the context is done
-		select {
-		case <-c.ctx.Done():
-			c.logger.Info().Msg("event stream context done, closing")
-			return
-		default:
-		}
-
+	for c.ctx.Err() == nil {
 		stream, err := c.client.StreamEvents(c.ctx, &pb.Empty{})
-		if err != nil {
+		delay := time.Second
+		if err == nil {
+			c.handleEventStream(stream)
+		} else if c.ctx.Err() == nil {
 			c.logger.Warn().Err(err).Msg("failed to start event stream, retrying ...")
-			time.Sleep(5 * time.Second)
-			continue
+			delay = 5 * time.Second
 		}
-
-		c.handleEventStream(stream)
-
-		// Wait before retrying
-		time.Sleep(1 * time.Second)
+		if !supervisor.WaitForRetry(c.ctx, delay) {
+			return
+		}
 	}
 }
 
-func (c *GRPCClient) checkIsReady(ctx context.Context) error {
-	c.logger.Trace().Msg("connection is idle, connecting ...")
-
-	resp, err := c.client.IsReady(ctx, &pb.IsReadyRequest{})
-	if err != nil {
-		if errors.Is(err, status.Error(codes.Unavailable, "")) {
-			return fmt.Errorf("timeout waiting for ready: %w", err)
-		}
-		return fmt.Errorf("failed to check if ready: %w", err)
-	}
-	if resp.Ready {
-		return nil
-	}
-	return nil
-}
-
-// WaitReady waits for the gRPC connection to be ready
+// The child's handshake precedes this RPC. Let gRPC wait for the transport
+// instead of polling its connection state separately from the ready check.
 func (c *GRPCClient) WaitReady() error {
 	ctx, cancel := context.WithTimeout(c.ctx, 60*time.Second)
 	defer cancel()
-
-	prevState := connectivity.Idle
-	for {
-		state := c.conn.GetState()
-		c.logger.
-			With().
-			Str("state", state.String()).
-			Int("prev_state", int(prevState)).
-			Logger()
-
-		prevState = state
-		if state == connectivity.Idle || state == connectivity.Ready {
-			if err := c.checkIsReady(ctx); err != nil {
-				time.Sleep(1 * time.Second)
-				continue
-			}
-		}
-
-		c.logger.Info().Msg("waiting for connection to be ready")
-
-		if state == connectivity.Ready {
-			return nil
-		}
-		if state == connectivity.Shutdown {
-			return fmt.Errorf("connection failed: %v", state)
-		}
-
-		if !c.conn.WaitForStateChange(ctx, state) {
-			return ctx.Err()
-		}
+	resp, err := c.client.IsReady(ctx, &pb.IsReadyRequest{}, grpc.WaitForReady(true))
+	if err != nil {
+		return err
 	}
+	if !resp.Ready {
+		return fmt.Errorf("native not ready: %s", resp.Error)
+	}
+	return nil
 }
 
 func (c *GRPCClient) handleEvent(event *pb.Event) {
@@ -238,26 +150,7 @@ func (c *GRPCClient) handleEvent(event *pb.Event) {
 
 // Close closes the gRPC client
 func (c *GRPCClient) Close() error {
-	c.closeM.Lock()
-	defer c.closeM.Unlock()
-	if c.closed {
-		return nil
-	}
-	c.closed = true
-
-	// cancel all ongoing operations
 	c.cancel()
-
-	close(c.eventDone)
-
-	c.eventM.Lock()
-	if c.eventStream != nil {
-		if err := c.eventStream.CloseSend(); err != nil {
-			c.logger.Warn().Err(err).Msg("failed to close event stream")
-		}
-	}
-	c.eventM.Unlock()
-
 	return c.conn.Close()
 }
 

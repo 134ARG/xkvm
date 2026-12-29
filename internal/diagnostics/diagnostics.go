@@ -65,8 +65,6 @@ func (d *Diagnostics) LogAll(phase string) {
 	d.logger.Error().Str("phase", phase).Msg("=== DIAGNOSTICS ===")
 
 	d.LogSystemInfo()
-	d.LogInputDevices()
-	d.LogI2CInfo()
 	d.LogDeviceFiles()
 	d.LogUSBGadget()
 	d.LogNetworking()

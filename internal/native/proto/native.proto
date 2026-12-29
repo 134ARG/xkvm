@@ -10,9 +10,6 @@ service NativeService {
   rpc IsReady(IsReadyRequest) returns (IsReadyResponse);
 
   // Video methods
-  rpc VideoSetSleepMode(VideoSetSleepModeRequest) returns (Empty);
-  rpc VideoGetSleepMode(Empty) returns (VideoGetSleepModeResponse);
-  rpc VideoSleepModeSupported(Empty) returns (VideoSleepModeSupportedResponse);
   rpc VideoSetRateControl(VideoSetRateControlRequest) returns (Empty);
   rpc VideoGetBitrateKbps(Empty) returns (VideoGetBitrateKbpsResponse);
   rpc VideoSetEncoder(VideoSetEncoderRequest) returns (Empty);
@@ -49,18 +46,6 @@ message VideoState {
   int32 width = 3;
   int32 height = 4;
   double frame_per_second = 5;
-}
-
-message VideoSetSleepModeRequest {
-  bool enabled = 1;
-}
-
-message VideoGetSleepModeResponse {
-  bool enabled = 1;
-}
-
-message VideoSleepModeSupportedResponse {
-  bool supported = 1;
 }
 
 message VideoSetRateControlRequest {

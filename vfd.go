@@ -2,16 +2,16 @@ package kvm
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/134ARG/xkvm/internal/supervisor"
 	"github.com/134ARG/xkvm/internal/vfd"
 )
 
@@ -34,82 +34,73 @@ const (
 	vfdChildMaxBackoff   = 30 * time.Second
 )
 
-func initVFD() {
-	config := currentConfig()
-	if !config.VFD.Enabled {
-		return
+func initVFD(ctx context.Context) func() {
+	var workers sync.WaitGroup
+	cfg := currentConfig().VFD
+	if !cfg.Enabled {
+		return workers.Wait
 	}
-
-	go func() {
-		for range metricsChanged {
-			syncVFDChildMetrics()
-		}
-	}()
-	go superviseVFDChild(config.VFD.DevicePath)
-	logger.Info().Msg("VFD renderer supervisor started")
-}
-
-// superviseVFDChild keeps the VFD renderer subprocess alive: it (re)starts the
-// child whenever it exits or fails to start, so a transient renderer crash or a
-// broken stdin pipe no longer leaves the display permanently dark. Start
-// failures back off exponentially; a child that ran successfully resets the
-// backoff before being restarted.
-func superviseVFDChild(devicePath string) {
-	backoff := vfdChildRestartDelay
-	for {
-		waitExit, ok := startVFDChildAttempt(devicePath)
-		if ok {
-			backoff = vfdChildRestartDelay
-			waitExit() // blocks until the child exits
-			logger.Warn().Dur("restart_delay", vfdChildRestartDelay).Msg("VFD renderer exited; restarting")
-			time.Sleep(vfdChildRestartDelay)
-			continue
-		}
-
-		logger.Warn().Dur("backoff", backoff).Msg("VFD renderer failed to start; retrying")
-		time.Sleep(backoff)
-		backoff *= 2
-		if backoff > vfdChildMaxBackoff {
-			backoff = vfdChildMaxBackoff
-		}
-	}
-}
-
-// startVFDChildAttempt starts the renderer subprocess and waits for its READY
-// handshake. On success it returns a waitExit function that blocks until the
-// child exits (cleaning up the stdin handle) and ok=true; on any failure it
-// returns nil, false.
-func startVFDChildAttempt(devicePath string) (func(), bool) {
 	binaryPath, err := os.Executable()
 	if err != nil {
-		logger.Warn().Err(err).Msg("failed to resolve executable for VFD renderer process")
-		return nil, false
+		logger.Error().Err(err).Msg("failed to resolve VFD renderer binary")
+		return workers.Wait
 	}
+	workers.Add(2)
+	go func() {
+		defer workers.Done()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-metricsChanged:
+				syncVFDChildMetrics()
+			}
+		}
+	}()
+	go func() {
+		defer workers.Done()
+		superviseVFDChild(ctx, binaryPath, cfg.DevicePath)
+	}()
+	logger.Info().Msg("VFD renderer supervisor started")
+	return workers.Wait
+}
 
-	config := currentConfig()
-	brightness := config.VFD.Brightness
-	cmd := exec.Command(binaryPath, "-subcomponent=vfd", "-vfd-device", devicePath,
+func superviseVFDChild(ctx context.Context, binaryPath, devicePath string) {
+	backoff := vfdChildRestartDelay
+	for ctx.Err() == nil {
+		ready, err := runVFDChild(ctx, binaryPath, devicePath)
+		if ready {
+			backoff = vfdChildRestartDelay
+		}
+		if !supervisor.WaitForRetry(ctx, backoff) {
+			return
+		}
+		logger.Warn().Err(err).Bool("ready", ready).Dur("delay", backoff).Msg("VFD renderer exited; restarting")
+		if !ready {
+			backoff = min(2*backoff, vfdChildMaxBackoff)
+		}
+	}
+}
+
+// A closed stdin lets the renderer shut down the display. WaitDelay bounds
+// shutdown if it is stuck in a hardware call instead of reading commands.
+func runVFDChild(ctx context.Context, binaryPath, devicePath string) (bool, error) {
+	brightness := currentConfig().VFD.Brightness
+	cmd := supervisor.ChildCommand(ctx, binaryPath, "-subcomponent=vfd", "-vfd-device", devicePath,
 		"-vfd-brightness", strconv.Itoa(brightness))
 	cmd.Stderr = os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setpgid:   true,
-		Pdeathsig: syscall.SIGTERM,
-	}
-
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		logger.Warn().Err(err).Msg("failed to open VFD renderer stdout")
-		return nil, false
+		return false, err
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		logger.Warn().Err(err).Msg("failed to open VFD renderer stdin")
-		return nil, false
+		_ = stdout.Close()
+		return false, err
 	}
+	cmd.Cancel = stdin.Close
 	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		logger.Warn().Err(err).Msg("failed to start VFD renderer process")
-		return nil, false
+		return false, err
 	}
 
 	ready := make(chan bool, 1)
@@ -133,42 +124,30 @@ func startVFDChildAttempt(devicePath string) (func(), bool) {
 	select {
 	case ok := <-ready:
 		if !ok {
-			_ = stdin.Close()
+			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
-			logger.Warn().Msg("VFD renderer exited before ready")
-			return nil, false
+			return false, fmt.Errorf("VFD renderer exited before ready")
 		}
+	case <-ctx.Done():
+		return false, cmd.Wait()
 	case <-time.After(vfdChildReadyTimeout):
-		_ = stdin.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-		logger.Warn().Dur("timeout", vfdChildReadyTimeout).Msg("VFD renderer ready timeout")
-		return nil, false
+		return false, fmt.Errorf("VFD renderer ready timeout after %v", vfdChildReadyTimeout)
 	}
 
 	vfdState.childMu.Lock()
 	vfdState.childStdin = stdin
 	vfdState.childMu.Unlock()
+	defer func() {
+		vfdState.childMu.Lock()
+		vfdState.childStdin = nil
+		vfdState.childMu.Unlock()
+	}()
 	syncVFDChildConfig()
 	syncVFDChildMetrics()
-
 	logger.Info().Int("pid", cmd.Process.Pid).Msg("VFD renderer started")
-
-	waitExit := func() {
-		waitErr := cmd.Wait()
-		vfdState.childMu.Lock()
-		if vfdState.childStdin == stdin {
-			vfdState.childStdin = nil
-		}
-		vfdState.childMu.Unlock()
-		_ = stdin.Close()
-		if waitErr != nil {
-			logger.Warn().Err(waitErr).Msg("VFD renderer exited")
-		} else {
-			logger.Info().Msg("VFD renderer exited")
-		}
-	}
-	return waitExit, true
+	return true, cmd.Wait()
 }
 
 func syncVFDChildMetrics() {

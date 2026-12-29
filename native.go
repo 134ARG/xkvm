@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"context"
 	"errors"
 	"os"
 
@@ -39,17 +40,16 @@ func restoreNativeVideo() {
 	}
 }
 
-func initNative() {
+func initNative(ctx context.Context) func() {
 	config := currentConfig()
 	if failsafeModeActive {
 		nativeInstance = &native.EmptyNativeInterface{}
 		nativeLogger.Warn().Msg("failsafe mode active, using empty native interface")
-		return
+		return func() {}
 	}
 
 	nativeLogger.Info().Msg("initializing native proxy")
-	var err error
-	nativeInstance, err = native.NewNativeProxy(native.NativeOptions{
+	proxy, err := native.NewNativeProxy(native.NativeOptions{
 		DefaultBitrateKbps: config.Video.BitrateKbps,
 		MaxRestartAttempts: config.NativeMaxRestart,
 		OnNativeRestart:    restoreNativeVideo,
@@ -101,7 +101,11 @@ func initNative() {
 		nativeLogger.Fatal().Err(err).Msg("failed to create native proxy")
 	}
 
-	if err := nativeInstance.Start(); err != nil {
+	nativeInstance = proxy
+	if err := proxy.Start(ctx); err != nil {
+		if ctx.Err() != nil {
+			return func() {}
+		}
 		nativeLogger.Fatal().Err(err).Msg("failed to start native proxy")
 	}
 	go func() {
@@ -113,4 +117,5 @@ func initNative() {
 	if os.Getenv("XKVM_CRASH_TESTING") == "1" {
 		nativeInstance.DoNotUseThisIsForCrashTestingOnly()
 	}
+	return proxy.Wait
 }

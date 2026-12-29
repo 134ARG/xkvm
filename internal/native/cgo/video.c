@@ -64,7 +64,6 @@
 
 #define VIDEO_DEV "/dev/video-camera0"
 #define SUB_DEV "/dev/v4l-subdev3"
-#define SLEEP_MODE_FILE "/sys/devices/platform/ff470000.i2c/i2c-4/4-000f/sleep_mode"
 
 #define RK_ALIGN(x, a) (((x) + (a)-1) & ~((a)-1))
 #define RK_ALIGN_2(x) RK_ALIGN(x, 2)
@@ -81,7 +80,6 @@ int sub_dev_fd = -1;
 #define VENC_CHANNEL 0
 MB_POOL memPool = MB_INVALID_POOLID;
 
-bool sleep_mode_available = false;
 static atomic_bool should_exit;
 static int32_t bitrate_kbps = 5000; // Store bitrate in kbps (1000-20000)
 int32_t rk_encoder = 0; // 0=H.264, 1=H.265
@@ -198,45 +196,6 @@ RK_U64 get_us()
     struct timespec time = {0, 0};
     clock_gettime(CLOCK_MONOTONIC, &time);
     return (RK_U64)time.tv_sec * 1000000 + (RK_U64)time.tv_nsec / 1000; /* microseconds */
-}
-
-static void ensure_sleep_mode_disabled()
-{
-    if (!sleep_mode_available)
-    {
-        return;
-    }
-
-    int fd = open(SLEEP_MODE_FILE, O_RDWR);
-    if (fd < 0)
-    {
-        log_error("Failed to open sleep mode file: %s", strerror(errno));
-        return;
-    }
-    lseek(fd, 0, SEEK_SET);
-    char buffer[1];
-    read(fd, buffer, 1);
-    if (buffer[0] == '0') {
-        close(fd);
-        return;
-    }
-    log_warn("HDMI sleep mode is not disabled, disabling it");
-    lseek(fd, 0, SEEK_SET);
-    write(fd, "0", 1);
-    close(fd);
-
-    usleep(1000); // give some time to the system to disable the sleep mode
-    return;
-}
-
-static void detect_sleep_mode()
-{
-    if (access(SLEEP_MODE_FILE, F_OK) != 0) {
-        sleep_mode_available = false;
-        return;
-    }
-    sleep_mode_available = true;
-    ensure_sleep_mode_disabled();
 }
 
 static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 fps, RK_U32 width,
@@ -525,8 +484,6 @@ pthread_t *format_thread = NULL;
 
 int video_init(int32_t kbps)
 {
-    detect_sleep_mode();
-
     if (kbps < 1000 || kbps > 20000) {
         bitrate_kbps = 5000; // Default to 5000 kbps
     } else {
@@ -873,7 +830,6 @@ void *run_video_stream(void *arg)
             if (r == 0)
             {
                 log_info("select timeout");
-                ensure_sleep_mode_disabled();
                 break;
             }
             if (r == -1)
@@ -1106,8 +1062,6 @@ void *run_detect_format(void *arg)
 
     while (!should_exit)
     {
-        ensure_sleep_mode_disabled();
-
         memset(&dv_timings, 0, sizeof(dv_timings));
         if (ioctl(sub_dev_fd, VIDIOC_QUERY_DV_TIMINGS, &dv_timings) != 0)
         {

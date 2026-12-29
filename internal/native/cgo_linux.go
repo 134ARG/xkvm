@@ -129,15 +129,6 @@ func videoStop() {
 	C.xkvm_video_stop()
 }
 
-func videoGetStreamingStatus() VideoStreamingStatus {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
-	isStreaming := C.xkvm_video_get_streaming_status()
-
-	return VideoStreamingStatus(isStreaming)
-}
-
 func videoLogStatus() string {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()

@@ -942,8 +942,6 @@ var rpcHandlers = map[string]RPCHandler{
 	"getEDID":           {Func: rpcGetEDID},
 	"setEDID":           {Func: rpcSetEDID, Params: []string{"edid"}},
 	"getVideoLogStatus": {Func: rpcGetVideoLogStatus},
-	"getVideoSleepMode": {Func: rpcGetVideoSleepMode},
-	"setVideoSleepMode": {Func: rpcSetVideoSleepMode, Params: []string{"duration"}},
 
 	"getLocalVersion":        {Func: rpcGetLocalVersion},
 	"checkBackendUpdate":     {Func: rpcCheckBackendUpdate},

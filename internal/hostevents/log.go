@@ -28,7 +28,7 @@ func (c Config) Validate() error {
 }
 
 // Snapshot contains only signals available on the KVM. Empty means the
-// source has not been observed (or is asleep), never that the host is off.
+// source has not been observed, never that the host is off.
 type Snapshot struct {
 	Power string `json:"power,omitempty"`
 	USB   string `json:"usb,omitempty"`

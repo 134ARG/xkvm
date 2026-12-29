@@ -47,11 +47,6 @@ func videoSetEncoder(encoder int32) error {
 	return nil
 }
 
-func videoGetStreamingStatus() VideoStreamingStatus {
-	panicPlatformNotSupported()
-	return VideoStreamingStatusInactive
-}
-
 func crash() {
 	panicPlatformNotSupported()
 }

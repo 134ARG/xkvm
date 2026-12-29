@@ -15,7 +15,6 @@
     "gop": 30,
     "pacing_ms": 0,
     "playout_max_ms": 0,
-    "sleep_after_sec": 0,
     "edid": ""
   },
   "usb": {

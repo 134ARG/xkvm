@@ -513,12 +513,10 @@ func onFirstSessionConnected() {
 	}
 	notifyFailsafeMode(getCurrentSession())
 	startSessionVideo()
-	stopVideoSleepModeTicker()
 }
 
 // Called with videoSessionMu held, including on native process restart.
 func startSessionVideo() {
-	events.VideoSleep(false)
 	syncEncoderClock()
 	if err := nativeInstance.VideoStart(); err != nil {
 		nativeLogger.Warn().Err(err).Msg("could not start video")
@@ -536,5 +534,4 @@ func onLastSessionDisconnected() {
 	}
 	syncEncoderClock()
 	_ = nativeInstance.VideoStop()
-	startVideoSleepModeTicker()
 }

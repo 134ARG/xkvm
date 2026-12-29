@@ -38,7 +38,6 @@ int xkvm_video_init(int32_t kbps);
 void xkvm_video_shutdown();
 void xkvm_video_start();
 void xkvm_video_stop();
-uint8_t xkvm_video_get_streaming_status();
 int xkvm_video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reencode);
 int32_t xkvm_video_get_bitrate_kbps(void);
 void xkvm_video_set_encoder(int32_t encoder);

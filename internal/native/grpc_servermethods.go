@@ -12,25 +12,6 @@ import (
 // Below are generated methods, do not edit manually
 
 // Video methods
-func (s *grpcServer) VideoSetSleepMode(ctx context.Context, req *pb.VideoSetSleepModeRequest) (*pb.Empty, error) {
-	if err := s.native.VideoSetSleepMode(req.Enabled); err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
-	}
-	return &pb.Empty{}, nil
-}
-
-func (s *grpcServer) VideoGetSleepMode(ctx context.Context, req *pb.Empty) (*pb.VideoGetSleepModeResponse, error) {
-	enabled, err := s.native.VideoGetSleepMode()
-	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
-	}
-	return &pb.VideoGetSleepModeResponse{Enabled: enabled}, nil
-}
-
-func (s *grpcServer) VideoSleepModeSupported(ctx context.Context, req *pb.Empty) (*pb.VideoSleepModeSupportedResponse, error) {
-	return &pb.VideoSleepModeSupportedResponse{Supported: s.native.VideoSleepModeSupported()}, nil
-}
-
 func (s *grpcServer) VideoSetRateControl(ctx context.Context, req *pb.VideoSetRateControlRequest) (*pb.Empty, error) {
 	if err := s.native.VideoSetRateControl(req.BitrateKbps, req.Cbr, req.Gop, req.MaxReencode); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

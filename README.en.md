@@ -73,7 +73,6 @@ Dots below denote nesting: `video.bitrate_kbps` is a field of the `video` object
 | `video.pacing_ms` | Intra-frame RTP scheduling window | 0 (default, immediate), 2, 4 or 8 ms |
 | `video.playout_max_ms` | RTP playout delay hint | 0 ms (default), 10, 20, 50 ms or `null` (Auto, no hint). Unnegotiated sessions fall back to Auto. Saved preferences are preserved |
 | `video.codec` | Video encoder | `-1` = Auto (client SDP order), `0` = H.264, `1` = H.265 |
-| `video.sleep_after_sec` | HDMI sleep timeout | `0` = default 60s, positive seconds, negative disables |
 | `native_max_restart_attempts` | Native helper restart limit | unsigned integer |
 | `keyboard.layout` | Keyboard mapping | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
 | `keyboard.macros` | Saved keyboard macros | array of `{id,name,sort_order,steps}`;<br>max 25 macros, 10 steps, 10 keys per step |
@@ -110,7 +109,7 @@ The original numeric theme and smart numeric share vertical digit rolls. Only ch
 
 Click **Events** on the main toolbar to view the timeline in a popover without resizing the video. Click outside or press Esc to close it. Expand a row for the power LED, HDMI and USB state at that point. Filter by category or warnings, search loaded records, page back through history, or export the visible results as JSONL.
 
-XKVM records ATX requests, power LED changes, HDMI signal and mode changes, USB state and reconfiguration, virtual media and service lifecycle events even without a WebRTC session or Host Agent. The log does not collect keyboard or mouse input, host telemetry or remote image URLs. A power LED is not an OS state, and capture sleep does not imply HDMI loss.
+XKVM records ATX requests, power LED changes, HDMI signal and mode changes, USB state and reconfiguration, virtual media and service lifecycle events even without a WebRTC session or Host Agent. The log does not collect keyboard or mouse input, host telemetry or remote image URLs. A power LED is not an OS state. After the last viewer disconnects, capture and encoding stop, but HDMI signal monitoring continues.
 
 **Settings → Host event log** controls recording, maximum age and storage. Files live under `$XKVM_DATA_DIR/events/` (default `/var/lib/xkvm/events/`). Expired records and the oldest over-budget segments are pruned even while recording is off.
 

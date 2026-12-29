@@ -3,16 +3,6 @@ package native
 type EmptyNativeInterface struct {
 }
 
-func (e *EmptyNativeInterface) Start() error { return nil }
-
-func (e *EmptyNativeInterface) VideoSetSleepMode(enabled bool) error { return nil }
-
-func (e *EmptyNativeInterface) VideoGetSleepMode() (bool, error) { return false, nil }
-
-func (e *EmptyNativeInterface) VideoSleepModeSupported() bool {
-	return false
-}
-
 func (e *EmptyNativeInterface) VideoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
 	return nil
 }

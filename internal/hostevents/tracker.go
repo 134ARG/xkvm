@@ -13,7 +13,6 @@ type Tracker struct {
 	state          Snapshot
 	powerCandidate string
 	powerSamples   int
-	videoAsleep    bool
 	lostSince      time.Time
 	usbChanges     int
 	usbSettle      time.Time
@@ -121,23 +120,9 @@ func (t *Tracker) USB(state string) {
 	t.emit(Event{Kind: "usb." + next})
 }
 
-// Capture sleep is a blind interval, not a physical HDMI disconnection.
-func (t *Tracker) VideoSleep(asleep bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.videoAsleep = asleep
-	if asleep {
-		t.state.HDMI = ""
-		t.lostSince = time.Time{}
-	}
-}
-
 func (t *Tracker) HDMI(ready bool, reason string, width, height int, fps float64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.videoAsleep {
-		return
-	}
 	previous := t.state.HDMI
 	if !ready {
 		switch reason {

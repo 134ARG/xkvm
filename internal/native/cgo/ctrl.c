@@ -131,10 +131,6 @@ void xkvm_video_stop() {
     video_stop_streaming();
 }
 
-uint8_t xkvm_video_get_streaming_status() {
-    return video_get_streaming_status();
-}
-
 int xkvm_video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reencode) {
     return video_set_rate_control(kbps, cbr, gop, max_reencode);
 }

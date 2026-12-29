@@ -120,21 +120,24 @@ func supervise() error {
 	// Use io.MultiWriter to write to both the original streams and our buffers
 	cmd.Stdout = io.MultiWriter(os.Stdout, logFile)
 	cmd.Stderr = io.MultiWriter(os.Stderr, logFile)
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(sigChan)
 	if startErr := cmd.Start(); startErr != nil {
 		return fmt.Errorf("failed to start command: %w", startErr)
 	}
 
 	setProcTitle(fmt.Sprintf("started (pid=%d)", cmd.Process.Pid))
 
-	go func() {
-		sigChan := make(chan os.Signal, 1)
-		signal.Notify(sigChan, syscall.SIGTERM)
-
-		sig := <-sigChan
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var cmdErr error
+	select {
+	case sig := <-sigChan:
 		_ = cmd.Process.Signal(sig)
-	}()
-
-	cmdErr := cmd.Wait()
+		cmdErr = <-done
+	case cmdErr = <-done:
+	}
 	if cmdErr == nil {
 		return nil
 	}

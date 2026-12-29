@@ -91,8 +91,7 @@ type WebConfig struct {
 
 type VideoConfig struct {
 	videostream.Tuning
-	SleepAfterSec int    `json:"sleep_after_sec"`
-	EDID          string `json:"edid"`
+	EDID string `json:"edid"`
 }
 
 type USBConfig struct {
@@ -220,21 +219,16 @@ func LoadConfig() {
 	data, err := os.ReadFile(configPath)
 	switch {
 	case os.IsNotExist(err):
-		logger.Debug().Msg("no config file, using defaults")
+		err = nil // first start
 	case err != nil:
 		logger.Warn().Err(err).Msg("could not read config, using defaults")
-		configSuccess.Set(0)
-		liveConfig.Store(&cfg)
-		return
 	default:
 		// Never energize default PWM routes from an enabled flag alone.
 		cfg.VU = VUConfig{}
-		if err := json.Unmarshal(data, &cfg); err != nil {
+		if err = json.Unmarshal(data, &cfg); err != nil {
 			logger.Warn().Err(err).Msg("config file JSON parsing failed")
 			cfg = getDefaultConfig() // Discard even partially decoded nested fields.
-			configSuccess.Set(0)
-			liveConfig.Store(&cfg)
-			return
+			break
 		}
 		if !vfd.ValidBrightness(cfg.VFD.Brightness) {
 			cfg.VFD.Brightness = vfd.DefaultBrightness
@@ -262,9 +256,13 @@ func LoadConfig() {
 			logger.Warn().Err(err).Msg("invalid metrics receiver; using defaults")
 			cfg.HostMetrics = getDefaultConfig().HostMetrics
 		}
-		logging.GetRootLogger().UpdateLogLevel(cfg.DefaultLogLevel)
 	}
+	logging.GetRootLogger().UpdateLogLevel(cfg.DefaultLogLevel)
 	liveConfig.Store(&cfg)
+	if err != nil {
+		configSuccess.Set(0)
+		return
+	}
 	configSuccess.Set(1)
 	configSuccessTime.SetToCurrentTime()
 	logger.Info().Str("path", configPath).Msg("config loaded")

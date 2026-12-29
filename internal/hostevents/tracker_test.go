@@ -49,14 +49,9 @@ func TestHardwareObservations(t *testing.T) {
 	}
 }
 
-func TestMaintenanceNotAnOutage(t *testing.T) {
+func TestUSBMaintenanceNotAnOutage(t *testing.T) {
 	var events []Event
 	tr := NewTracker(func(e Event) { events = append(events, e) })
-	tr.HDMI(true, "", 1920, 1080, 60)
-	tr.VideoSleep(true)
-	tr.HDMI(false, "no_signal", 0, 0, 0)
-	tr.VideoSleep(false)
-	tr.HDMI(true, "", 1920, 1080, 60)
 	tr.USB("configured")
 	err := tr.USBChange("usb.reconfigured", func() error { tr.USB("not attached"); return nil })
 	tr.USB("not attached")

@@ -1,6 +1,7 @@
 package usbgadget
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,26 +33,10 @@ func (u *UsbGadget) cleanupStaleGadget() error {
 
 	u.detachMetrics()
 
-	// Remove all symlinks in the config directory
-	if err := u.removeConfigSymlinks(); err != nil {
-		u.log.Warn().Err(err).Msg("failed to remove config symlinks")
-	}
-
-	// Remove function directories
-	if err := u.removeFunctionDirs(); err != nil {
-		u.log.Warn().Err(err).Msg("failed to remove function directories")
-	}
-
-	// Remove config directories
-	configsPath := filepath.Join(u.kvmGadgetPath, "configs")
-	if err := os.RemoveAll(configsPath); err != nil && !os.IsNotExist(err) {
-		u.log.Warn().Err(err).Msg("failed to remove configs directory")
-	}
-
-	// Remove strings directories
-	stringsPath := filepath.Join(u.kvmGadgetPath, "strings")
-	if err := os.RemoveAll(stringsPath); err != nil && !os.IsNotExist(err) {
-		u.log.Warn().Err(err).Msg("failed to remove strings directory")
+	// configfs owns the groups and their attribute files. Remove only
+	// user-created links and directories, in the reverse order of creation.
+	if err := removeGadgetEntries(u.kvmGadgetPath); err != nil {
+		u.log.Warn().Err(err).Msg("failed to remove USB gadget entries")
 	}
 
 	// Finally, remove the gadget directory itself
@@ -84,69 +69,47 @@ func (u *UsbGadget) unbindStaleGadgetUDC() error {
 	return nil
 }
 
-// removeConfigSymlinks removes all symlinks in the config directory
-func (u *UsbGadget) removeConfigSymlinks() error {
-	if _, err := os.Stat(u.configC1Path); os.IsNotExist(err) {
-		return nil
-	}
-
-	entries, err := os.ReadDir(u.configC1Path)
-	if err != nil {
-		return fmt.Errorf("failed to read config directory: %w", err)
-	}
-
-	for _, entry := range entries {
-		// Skip strings directory
-		if entry.Name() == "strings" {
-			continue
+// Only configuration directories contain function links and a strings
+// group. The kernel removes the groups themselves with their parent.
+func removeGadgetEntries(root string) error {
+	var errs []error
+	remove := func(path string) {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			errs = append(errs, err)
 		}
-
-		entryPath := filepath.Join(u.configC1Path, entry.Name())
-
-		// Check if it's a symlink
-		info, err := os.Lstat(entryPath)
-		if err != nil {
-			u.log.Warn().Err(err).Str("path", entryPath).Msg("failed to stat entry")
-			continue
+	}
+	entries := func(path string) []os.DirEntry {
+		list, err := os.ReadDir(path)
+		if err != nil && !os.IsNotExist(err) {
+			errs = append(errs, err)
 		}
-
-		if info.Mode()&os.ModeSymlink != 0 {
-			u.log.Debug().Str("path", entryPath).Msg("removing symlink")
-			if err := os.Remove(entryPath); err != nil {
-				u.log.Warn().Err(err).Str("path", entryPath).Msg("failed to remove symlink")
+		return list
+	}
+	removeChildren := func(path string) {
+		for _, entry := range entries(path) {
+			if entry.IsDir() {
+				remove(filepath.Join(path, entry.Name()))
 			}
 		}
 	}
 
-	return nil
-}
-
-// removeFunctionDirs removes function directories (functions/*)
-func (u *UsbGadget) removeFunctionDirs() error {
-	functionsPath := filepath.Join(u.kvmGadgetPath, "functions")
-	if _, err := os.Stat(functionsPath); os.IsNotExist(err) {
-		return nil
-	}
-
-	entries, err := os.ReadDir(functionsPath)
-	if err != nil {
-		return fmt.Errorf("failed to read functions directory: %w", err)
-	}
-
-	for _, entry := range entries {
-		if !entry.IsDir() {
+	configs := filepath.Join(root, "configs")
+	for _, cfg := range entries(configs) {
+		if !cfg.IsDir() {
 			continue
 		}
-
-		entryPath := filepath.Join(functionsPath, entry.Name())
-		u.log.Debug().Str("path", entryPath).Msg("removing function directory")
-
-		if err := os.RemoveAll(entryPath); err != nil {
-			u.log.Warn().Err(err).Str("path", entryPath).Msg("failed to remove function directory")
+		dir := filepath.Join(configs, cfg.Name())
+		for _, entry := range entries(dir) {
+			if entry.Type()&os.ModeSymlink != 0 {
+				remove(filepath.Join(dir, entry.Name()))
+			}
 		}
+		removeChildren(filepath.Join(dir, "strings"))
+		remove(dir)
 	}
-
-	return nil
+	removeChildren(filepath.Join(root, "functions"))
+	removeChildren(filepath.Join(root, "strings"))
+	return errors.Join(errs...)
 }
 
 // IsInitialized reports whether Init() has successfully built and bound the

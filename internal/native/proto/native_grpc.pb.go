@@ -20,9 +20,6 @@ const _ = grpc.SupportPackageIsVersion7
 
 const (
 	NativeService_IsReady_FullMethodName                           = "/native.NativeService/IsReady"
-	NativeService_VideoSetSleepMode_FullMethodName                 = "/native.NativeService/VideoSetSleepMode"
-	NativeService_VideoGetSleepMode_FullMethodName                 = "/native.NativeService/VideoGetSleepMode"
-	NativeService_VideoSleepModeSupported_FullMethodName           = "/native.NativeService/VideoSleepModeSupported"
 	NativeService_VideoSetRateControl_FullMethodName               = "/native.NativeService/VideoSetRateControl"
 	NativeService_VideoGetBitrateKbps_FullMethodName               = "/native.NativeService/VideoGetBitrateKbps"
 	NativeService_VideoSetEncoder_FullMethodName                   = "/native.NativeService/VideoSetEncoder"
@@ -44,9 +41,6 @@ type NativeServiceClient interface {
 	// Ready check
 	IsReady(ctx context.Context, in *IsReadyRequest, opts ...grpc.CallOption) (*IsReadyResponse, error)
 	// Video methods
-	VideoSetSleepMode(ctx context.Context, in *VideoSetSleepModeRequest, opts ...grpc.CallOption) (*Empty, error)
-	VideoGetSleepMode(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetSleepModeResponse, error)
-	VideoSleepModeSupported(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoSleepModeSupportedResponse, error)
 	VideoSetRateControl(ctx context.Context, in *VideoSetRateControlRequest, opts ...grpc.CallOption) (*Empty, error)
 	VideoGetBitrateKbps(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetBitrateKbpsResponse, error)
 	VideoSetEncoder(ctx context.Context, in *VideoSetEncoderRequest, opts ...grpc.CallOption) (*Empty, error)
@@ -74,33 +68,6 @@ func NewNativeServiceClient(cc grpc.ClientConnInterface) NativeServiceClient {
 func (c *nativeServiceClient) IsReady(ctx context.Context, in *IsReadyRequest, opts ...grpc.CallOption) (*IsReadyResponse, error) {
 	out := new(IsReadyResponse)
 	err := c.cc.Invoke(ctx, NativeService_IsReady_FullMethodName, in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *nativeServiceClient) VideoSetSleepMode(ctx context.Context, in *VideoSetSleepModeRequest, opts ...grpc.CallOption) (*Empty, error) {
-	out := new(Empty)
-	err := c.cc.Invoke(ctx, NativeService_VideoSetSleepMode_FullMethodName, in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *nativeServiceClient) VideoGetSleepMode(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetSleepModeResponse, error) {
-	out := new(VideoGetSleepModeResponse)
-	err := c.cc.Invoke(ctx, NativeService_VideoGetSleepMode_FullMethodName, in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *nativeServiceClient) VideoSleepModeSupported(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoSleepModeSupportedResponse, error) {
-	out := new(VideoSleepModeSupportedResponse)
-	err := c.cc.Invoke(ctx, NativeService_VideoSleepModeSupported_FullMethodName, in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -245,9 +212,6 @@ type NativeServiceServer interface {
 	// Ready check
 	IsReady(context.Context, *IsReadyRequest) (*IsReadyResponse, error)
 	// Video methods
-	VideoSetSleepMode(context.Context, *VideoSetSleepModeRequest) (*Empty, error)
-	VideoGetSleepMode(context.Context, *Empty) (*VideoGetSleepModeResponse, error)
-	VideoSleepModeSupported(context.Context, *Empty) (*VideoSleepModeSupportedResponse, error)
 	VideoSetRateControl(context.Context, *VideoSetRateControlRequest) (*Empty, error)
 	VideoGetBitrateKbps(context.Context, *Empty) (*VideoGetBitrateKbpsResponse, error)
 	VideoSetEncoder(context.Context, *VideoSetEncoderRequest) (*Empty, error)
@@ -271,15 +235,6 @@ type UnimplementedNativeServiceServer struct {
 
 func (UnimplementedNativeServiceServer) IsReady(context.Context, *IsReadyRequest) (*IsReadyResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method IsReady not implemented")
-}
-func (UnimplementedNativeServiceServer) VideoSetSleepMode(context.Context, *VideoSetSleepModeRequest) (*Empty, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method VideoSetSleepMode not implemented")
-}
-func (UnimplementedNativeServiceServer) VideoGetSleepMode(context.Context, *Empty) (*VideoGetSleepModeResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method VideoGetSleepMode not implemented")
-}
-func (UnimplementedNativeServiceServer) VideoSleepModeSupported(context.Context, *Empty) (*VideoSleepModeSupportedResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method VideoSleepModeSupported not implemented")
 }
 func (UnimplementedNativeServiceServer) VideoSetRateControl(context.Context, *VideoSetRateControlRequest) (*Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method VideoSetRateControl not implemented")
@@ -344,60 +299,6 @@ func _NativeService_IsReady_Handler(srv interface{}, ctx context.Context, dec fu
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(NativeServiceServer).IsReady(ctx, req.(*IsReadyRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _NativeService_VideoSetSleepMode_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(VideoSetSleepModeRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(NativeServiceServer).VideoSetSleepMode(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: NativeService_VideoSetSleepMode_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(NativeServiceServer).VideoSetSleepMode(ctx, req.(*VideoSetSleepModeRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _NativeService_VideoGetSleepMode_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(Empty)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(NativeServiceServer).VideoGetSleepMode(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: NativeService_VideoGetSleepMode_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(NativeServiceServer).VideoGetSleepMode(ctx, req.(*Empty))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _NativeService_VideoSleepModeSupported_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(Empty)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(NativeServiceServer).VideoSleepModeSupported(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: NativeService_VideoSleepModeSupported_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(NativeServiceServer).VideoSleepModeSupported(ctx, req.(*Empty))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -631,18 +532,6 @@ var NativeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "IsReady",
 			Handler:    _NativeService_IsReady_Handler,
-		},
-		{
-			MethodName: "VideoSetSleepMode",
-			Handler:    _NativeService_VideoSetSleepMode_Handler,
-		},
-		{
-			MethodName: "VideoGetSleepMode",
-			Handler:    _NativeService_VideoGetSleepMode_Handler,
-		},
-		{
-			MethodName: "VideoSleepModeSupported",
-			Handler:    _NativeService_VideoSleepModeSupported_Handler,
 		},
 		{
 			MethodName: "VideoSetRateControl",

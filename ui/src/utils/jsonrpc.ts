@@ -33,8 +33,6 @@ const videoMethods = new Set([
   "getEDID",
   "setEDID",
   "getVideoLogStatus",
-  "getVideoSleepMode",
-  "setVideoSleepMode",
   "getVideoState",
 ]);
 

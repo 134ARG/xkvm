@@ -4,15 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/134ARG/xkvm/internal/diagnostics"
@@ -70,56 +69,19 @@ func (n *NativeOptions) toProxyOptions() *nativeProxyOptions {
 	}
 }
 
-// cmdWrapper wraps exec.Cmd to implement processCmd interface
-type cmdWrapper struct {
-	*exec.Cmd
-	stdoutHandler *nativeProxyStdoutHandler
-}
-
-func (c *cmdWrapper) GetProcess() interface {
-	Kill() error
-	Signal(sig interface{}) error
-} {
-	return &processWrapper{Process: c.Process}
-}
-
-type processWrapper struct {
-	*os.Process
-}
-
-func (p *processWrapper) Signal(sig interface{}) error {
-	if sig == nil {
-		// Check if process is alive by sending signal 0
-		return p.Process.Signal(os.Signal(syscall.Signal(0)))
-	}
-	if s, ok := sig.(os.Signal); ok {
-		return p.Process.Signal(s)
-	}
-	return fmt.Errorf("invalid signal type")
-}
-
 // NativeProxy is a proxy that communicates with a separate native process
 type NativeProxy struct {
-	nativeUnixSocket      string
-	videoStreamUnixSocket string
-	videoStreamListener   net.Listener
-	binaryPath            string
-
-	startMu sync.Mutex // mutex for the start process (context and isStopped)
-	ctx     context.Context
-	cancel  context.CancelFunc
+	videoStreamListener net.Listener
+	binaryPath          string
+	done                chan struct{}
 
 	client   *GRPCClient
-	clientMu sync.RWMutex // mutex for the client
+	clientMu sync.RWMutex
 
-	cmd   *cmdWrapper
-	cmdMu sync.Mutex // mutex for the cmd
-
-	logger   *zerolog.Logger
-	options  *nativeProxyOptions
-	diag     *diagnostics.Diagnostics
-	restarts uint
-	stopped  bool
+	logger         *zerolog.Logger
+	options        *nativeProxyOptions
+	logDiagnostics func(string)
+	restarts       uint
 }
 
 // NewNativeProxy creates a new NativeProxy that spawns a separate process
@@ -139,13 +101,12 @@ func NewNativeProxy(opts NativeOptions) (*NativeProxy, error) {
 	})
 
 	proxy := &NativeProxy{
-		nativeUnixSocket:      proxyOptions.CtrlUnixSocket,
-		videoStreamUnixSocket: proxyOptions.VideoStreamUnixSocket,
-		binaryPath:            exePath,
-		logger:                nativeLogger,
-		options:               proxyOptions,
-		diag:                  diag,
-		restarts:              0,
+		done:           make(chan struct{}),
+		binaryPath:     exePath,
+		logger:         nativeLogger,
+		options:        proxyOptions,
+		logDiagnostics: diag.LogAll,
+		restarts:       0,
 	}
 
 	return proxy, nil
@@ -153,11 +114,11 @@ func NewNativeProxy(opts NativeOptions) (*NativeProxy, error) {
 
 func (p *NativeProxy) startVideoStreamListener() error {
 	if p.videoStreamListener != nil {
-		return nil
+		return fmt.Errorf("native proxy already started")
 	}
 
-	logger := p.logger.With().Str("socketPath", p.videoStreamUnixSocket).Logger()
-	listener, err := net.Listen("unix", p.videoStreamUnixSocket)
+	logger := p.logger.With().Str("socketPath", p.options.VideoStreamUnixSocket).Logger()
+	listener, err := net.Listen("unix", p.options.VideoStreamUnixSocket)
 	if err != nil {
 		logger.Warn().Err(err).Msg("failed to start video stream listener")
 		return fmt.Errorf("failed to start video stream listener: %w", err)
@@ -169,8 +130,10 @@ func (p *NativeProxy) startVideoStreamListener() error {
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
-				logger.Warn().Err(err).Msg("failed to accept socket")
-				continue
+				if !errors.Is(err, net.ErrClosed) {
+					logger.Warn().Err(err).Msg("failed to accept socket")
+				}
+				return
 			}
 
 			logger.Info().Msg("video stream socket accepted")
@@ -181,64 +144,20 @@ func (p *NativeProxy) startVideoStreamListener() error {
 	return nil
 }
 
+// Only os/exec's stdout copier calls Write. Closing the channel cannot
+// block that copier if shutdown races the child's ready message.
 type nativeProxyStdoutHandler struct {
-	mu               *sync.Mutex
-	handshakeCh      chan bool
-	handshakeMessage string
-	handshakeDone    bool
+	ready     chan struct{}
+	handshake string
 }
 
-func (w *nativeProxyStdoutHandler) Write(p []byte) (n int, err error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	if !w.handshakeDone && strings.Contains(string(p), w.handshakeMessage) {
-		w.handshakeDone = true
-		w.handshakeCh <- true
-		return len(p), nil
+func (w *nativeProxyStdoutHandler) Write(data []byte) (int, error) {
+	if w.handshake != "" && strings.Contains(string(data), w.handshake) {
+		w.handshake = ""
+		close(w.ready)
+		return len(data), nil
 	}
-
-	os.Stdout.Write(p)
-
-	return len(p), nil
-}
-
-func (p *NativeProxy) toProcessCommand() (*cmdWrapper, error) {
-	// generate a new random ID for the gRPC socket on each restart
-	// sometimes the socket is not closed properly when the process exits
-	// this is a workaround to avoid the issue
-	p.nativeUnixSocket = fmt.Sprintf("xkvm/native/grpc/%s", randomId(4))
-	p.options.CtrlUnixSocket = p.nativeUnixSocket
-
-	envArgs, err := utils.MarshalEnv(p.options)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal environment variables: %w", err)
-	}
-
-	cmd := &cmdWrapper{
-		Cmd: exec.Command(
-			p.binaryPath,
-			"-subcomponent=native",
-		),
-		stdoutHandler: &nativeProxyStdoutHandler{
-			mu:               &sync.Mutex{},
-			handshakeCh:      make(chan bool),
-			handshakeMessage: p.options.HandshakeMessage,
-		},
-	}
-	cmd.Stdout = cmd.stdoutHandler
-	cmd.Stderr = os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setpgid:   true,
-		Pdeathsig: syscall.SIGTERM,
-	}
-	// Set environment variable to indicate native process mode
-	cmd.Env = append(
-		os.Environ(),
-		envArgs...,
-	)
-
-	return cmd, nil
+	return os.Stdout.Write(data)
 }
 
 func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
@@ -257,207 +176,154 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 	}
 }
 
-// it should be only called by start() method, as it isn't thread-safe
-func (p *NativeProxy) setUpGRPCClient() error {
-	// wait until handshake completed
-	select {
-	case <-p.cmd.stdoutHandler.handshakeCh:
-		p.logger.Info().Msg("handshake completed")
-	case <-time.After(10 * time.Second):
-		p.logger.Error().Msg("[HANDSHAKE] TIMEOUT - handshake not completed within 10 seconds. Child process may be stuck during initialization.")
-		p.diag.LogAll("handshake")
-		return fmt.Errorf("handshake not completed within 10 seconds")
-	}
-
-	logger := p.logger.With().Str("socketPath", "@"+p.nativeUnixSocket).Logger()
-	client, err := NewGRPCClient(grpcClientOptions{
-		SocketPath:         p.nativeUnixSocket,
-		Logger:             &logger,
-		OnVideoStateChange: p.options.OnVideoStateChange,
-	})
-
-	logger.Info().Msg("created gRPC client")
-	if err != nil {
-		return fmt.Errorf("failed to create gRPC client: %w", err)
-	}
-	p.client = client
-
-	// Wait for ready signal from the native process
-	if err := p.client.WaitReady(); err != nil {
-		// Clean up if ready failed
-		if p.cmd.Process != nil {
-			_ = p.cmd.Process.Kill()
-			_ = p.cmd.Wait()
-		}
-		return fmt.Errorf("failed to wait for ready: %w", err)
-	}
-
-	// Call on native restart callback if it exists and restarts are greater than 0
-	if p.options.OnNativeRestart != nil && p.restarts > 0 {
-		go p.options.OnNativeRestart()
-	}
-
-	return nil
-}
-
-func (p *NativeProxy) doStart() error {
-	p.cmdMu.Lock()
-	defer p.cmdMu.Unlock()
-
-	// lock OS thread to prevent the process from being moved to a different thread
-	// see also https://go.dev/issue/27505
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-
-	cmd, err := p.toProcessCommand()
-	if err != nil {
-		return fmt.Errorf("failed to create process: %w", err)
-	}
-
-	p.cmd = cmd
-
-	if err := p.cmd.Start(); err != nil {
-		return fmt.Errorf("failed to start native process: %w", err)
-	}
-
-	// here we'll replace the logger with a new one that includes the process ID
-	// there's no need to lock the mutex here as the side effect is acceptable
-	newLogger := p.logger.With().Int("pid", p.cmd.Process.Pid).Logger()
-	p.logger = &newLogger
-
-	p.logger.Info().Msg("native process started")
-
-	if err := p.setUpGRPCClient(); err != nil {
-		return fmt.Errorf("failed to set up gRPC client: %w", err)
-	}
-
-	return nil
-}
-
-// Start starts the native process
-func (p *NativeProxy) Start() error {
-	p.startMu.Lock()
-	defer p.startMu.Unlock()
-
-	p.ctx, p.cancel = context.WithCancel(context.Background())
-
-	if p.stopped {
-		return fmt.Errorf("proxy is stopped")
-	}
-
+// Start returns once the first child is ready. The application owns ctx;
+// only the monitor restarts a child, and only one goroutine calls cmd.Wait.
+func (p *NativeProxy) Start(ctx context.Context) error {
 	if err := p.startVideoStreamListener(); err != nil {
-		return fmt.Errorf("failed to start video stream listener: %w", err)
+		return err
 	}
-
-	if err := p.doStart(); err != nil {
+	child, err := p.startProcess(ctx)
+	if err != nil {
+		_ = p.videoStreamListener.Close()
 		return fmt.Errorf("failed to start native process: %w", err)
 	}
-
-	go p.monitorProcess()
-
+	go p.monitorProcess(ctx, child)
 	return nil
 }
 
-// monitorProcess monitors the native process and restarts it if it crashes
-func (p *NativeProxy) monitorProcess() {
-	for {
-		if p.stopped {
-			return
-		}
+// Wait joins the monitor after its application context has been canceled.
+func (p *NativeProxy) Wait() { <-p.done }
 
-		select {
-		case <-p.ctx.Done():
-			p.logger.Trace().Msg("context done, stopping monitor process [before wait]")
-			return
-		default:
-		}
-
-		p.cmdMu.Lock()
-		err := fmt.Errorf("native process not started")
-		if p.cmd != nil {
-			err = p.cmd.Wait()
-		}
-		p.cmdMu.Unlock()
-
-		if p.stopped {
-			return
-		}
-
-		select {
-		case <-p.ctx.Done():
-			p.logger.Trace().Msg("context done, stopping monitor process [after wait]")
-			return
-		default:
-		}
-
-		p.logger.Warn().Err(err).Msg("native process exited, restarting ...")
-
-		// Log diagnostics before restarting
-		p.diag.LogAll("crash")
-
-		// Wait a bit before restarting
-		time.Sleep(1 * time.Second)
-
-		// Restart the process
-		if err := p.restartProcess(); err != nil {
-			p.logger.Error().Err(err).Msg("failed to restart native process")
-			// Wait longer before retrying
-			time.Sleep(5 * time.Second)
-			continue
-		}
-	}
+type nativeChild struct {
+	pid  int
+	exit <-chan error
 }
 
-// restartProcess restarts the native process
-func (p *NativeProxy) restartProcess() error {
-	p.restarts++
-	logger := p.logger.With().Uint("attempt", p.restarts).Uint("maxAttempts", p.options.MaxRestartAttempts).Logger()
-
-	if p.restarts >= p.options.MaxRestartAttempts {
-		logger.Fatal().Msgf("max restart attempts reached, exiting: %s", supervisor.FailsafeReasonVideoMaxRestartAttemptsReached)
-		return fmt.Errorf("max restart attempts reached")
+func (p *NativeProxy) startProcess(parent context.Context) (*nativeChild, error) {
+	opts := *p.options
+	opts.CtrlUnixSocket = fmt.Sprintf("xkvm/native/grpc/%s", randomId(4))
+	envArgs, err := utils.MarshalEnv(&opts)
+	if err != nil {
+		return nil, fmt.Errorf("marshal native environment: %w", err)
 	}
 
-	if p.stopped {
-		return fmt.Errorf("proxy is stopped")
+	ctx, cancel := context.WithCancel(parent)
+	cmd := supervisor.ChildCommand(ctx, p.binaryPath, "-subcomponent=native")
+	cmd.Env = append(os.Environ(), envArgs...)
+	ready := make(chan struct{})
+	cmd.Stdout = &nativeProxyStdoutHandler{ready: ready, handshake: opts.HandshakeMessage}
+	cmd.Stderr = os.Stderr
+
+	// Keep the spawning thread alive while installing Pdeathsig.
+	runtime.LockOSThread()
+	err = cmd.Start()
+	runtime.UnlockOSThread()
+	if err != nil {
+		cancel()
+		return nil, err
 	}
 
-	// Close old client
+	exit := make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		cancel() // Interrupt the handshake or readiness check on early exit.
+		exit <- err
+	}()
+	logger := p.logger.With().Int("pid", cmd.Process.Pid).Logger()
+	logger.Info().Msg("native process started")
+
+	client, err := p.connect(ctx, ready, opts.CtrlUnixSocket, &logger)
+	if err != nil {
+		cancel()
+		childErr := <-exit
+		if parent.Err() != nil {
+			return nil, parent.Err()
+		}
+		if childErr != nil && errors.Is(err, context.Canceled) {
+			return nil, fmt.Errorf("native exited before ready: %w", childErr)
+		}
+		return nil, err
+	}
 	p.clientMu.Lock()
-	if p.client != nil {
-		if err := p.client.Close(); err != nil {
-			logger.Warn().Err(err).Msg("failed to close gRPC client")
-		}
-		p.client = nil // set to nil to avoid closing it again
-	}
+	p.client = client
 	p.clientMu.Unlock()
-	logger.Info().Msg("gRPC client closed")
-
-	logger.Info().Msg("attempting to restart native process")
-	if err := p.doStart(); err != nil {
-		logger.Error().Err(err).Msg("failed to start native process")
-		return fmt.Errorf("failed to start native process: %w", err)
-	}
-
-	logger.Info().Msg("native process restarted successfully")
-	return nil
+	return &nativeChild{pid: cmd.Process.Pid, exit: exit}, nil
 }
 
-// Stop stops the native process
-func (p *NativeProxy) Stop() error {
-	p.startMu.Lock()
-	defer p.startMu.Unlock()
-
-	p.stopped = true
-
-	if p.cmd.Process != nil {
-		if err := p.cmd.Process.Kill(); err != nil {
-			return fmt.Errorf("failed to kill native process: %w", err)
+func (p *NativeProxy) connect(ctx context.Context, ready <-chan struct{}, socket string, logger *zerolog.Logger) (*GRPCClient, error) {
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(10 * time.Second):
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		_ = p.cmd.Wait()
+		p.logDiagnostics("handshake")
+		return nil, fmt.Errorf("handshake not completed within 10 seconds")
 	}
+	client, err := NewGRPCClient(ctx, grpcClientOptions{SocketPath: socket, Logger: logger, OnVideoStateChange: p.options.OnVideoStateChange})
+	if err != nil {
+		return nil, fmt.Errorf("create gRPC client: %w", err)
+	}
+	if err = client.WaitReady(); err != nil {
+		_ = client.Close()
+		return nil, fmt.Errorf("wait for native ready: %w", err)
+	}
+	return client, nil
+}
 
-	return nil
+func (p *NativeProxy) closeClient() {
+	p.clientMu.Lock()
+	client := p.client
+	p.client = nil
+	p.clientMu.Unlock()
+	if client != nil {
+		if err := client.Close(); err != nil {
+			p.logger.Warn().Err(err).Msg("failed to close gRPC client")
+		}
+	}
+}
+
+func (p *NativeProxy) monitorProcess(ctx context.Context, child *nativeChild) {
+	defer close(p.done)
+	defer p.videoStreamListener.Close()
+	for {
+		err := <-child.exit
+		p.closeClient()
+		// A group-wide TERM can reach a helper just before the application's
+		// signal handler. Use the existing restart delay before classifying it.
+		if !supervisor.WaitForRetry(ctx, time.Second) {
+			return
+		}
+		p.logger.Warn().Int("pid", child.pid).Err(err).Msg("native process exited, restarting ...")
+		p.logDiagnostics("crash")
+
+		for {
+			if ctx.Err() != nil {
+				return
+			}
+			p.restarts++
+			if p.restarts >= p.options.MaxRestartAttempts {
+				p.logger.Fatal().Uint("attempt", p.restarts).Msgf("max restart attempts reached, exiting: %s", supervisor.FailsafeReasonVideoMaxRestartAttemptsReached)
+				return
+			}
+			child, err = p.startProcess(ctx)
+			if err == nil {
+				break
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			p.logger.Error().Err(err).Msg("failed to restart native process")
+			if !supervisor.WaitForRetry(ctx, 5*time.Second) {
+				return
+			}
+		}
+		if ctx.Err() == nil && p.options.OnNativeRestart != nil {
+			go p.options.OnNativeRestart()
+		}
+	}
 }
 
 func zeroValue[V string | bool | int32]() V {
@@ -488,25 +354,6 @@ func nativeProxyClientExecWithoutArgument(p *NativeProxy, fn func(*GRPCClient) e
 }
 
 // Implement all Native methods by forwarding to gRPC client
-func (p *NativeProxy) VideoSetSleepMode(enabled bool) error {
-	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
-		return client.VideoSetSleepMode(enabled)
-	})
-}
-
-func (p *NativeProxy) VideoGetSleepMode() (bool, error) {
-	return nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.VideoGetSleepMode()
-	})
-}
-
-func (p *NativeProxy) VideoSleepModeSupported() bool {
-	result, _ := nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.VideoSleepModeSupported(), nil
-	})
-	return result
-}
-
 func (p *NativeProxy) VideoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
 	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
 		return client.VideoSetRateControl(bitrateKbps, cbr, gop, maxReencode)

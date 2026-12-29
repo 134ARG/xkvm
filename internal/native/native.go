@@ -15,7 +15,6 @@ type Native struct {
 	defaultBitrateKbps   int32
 	onVideoStateChange   func(state VideoState)
 	onVideoFrameReceived func(frame videostream.Frame)
-	sleepModeSupported   bool
 	videoLock            sync.Mutex
 }
 
@@ -67,8 +66,6 @@ func NewNative(opts NativeOptions) *Native {
 		}
 	}
 
-	sleepModeSupported := isSleepModeSupported()
-
 	defaultBitrateKbps := opts.DefaultBitrateKbps
 	// Validate bitrate range (1000-20000 kbps)
 	if defaultBitrateKbps < 1000 || defaultBitrateKbps > 20000 {
@@ -81,7 +78,6 @@ func NewNative(opts NativeOptions) *Native {
 		defaultBitrateKbps:   defaultBitrateKbps,
 		onVideoStateChange:   onVideoStateChange,
 		onVideoFrameReceived: onVideoFrameReceived,
-		sleepModeSupported:   sleepModeSupported,
 		videoLock:            sync.Mutex{},
 	}
 }
