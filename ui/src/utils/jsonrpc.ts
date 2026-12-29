@@ -180,32 +180,6 @@ export interface VersionInfo {
   systemVersion: string;
 }
 
-export interface SystemVersionInfo {
-  local: VersionInfo;
-  remote?: VersionInfo;
-  systemUpdateAvailable: boolean;
-  appUpdateAvailable: boolean;
-  willDisableAutoUpdate?: boolean;
-  error?: string;
-}
-
-const UPDATE_STATUS_RPC_TIMEOUT_MS = 10000;
-const UPDATE_STATUS_RPC_MAX_ATTEMPTS = 6;
-
-export async function getUpdateStatus() {
-  const response = await callJsonRpc<SystemVersionInfo>({
-    method: "getUpdateStatus",
-    // This function calls our api server to see if there are any updates available.
-    // It can be called on page load right after a restart, so we need to give it time to
-    // establish a connection to the api server.
-    maxAttempts: UPDATE_STATUS_RPC_MAX_ATTEMPTS,
-    attemptTimeoutMs: UPDATE_STATUS_RPC_TIMEOUT_MS,
-  });
-
-  if (response.error) throw response.error;
-  return response.result;
-}
-
 export async function getLocalVersion(options?: Partial<JsonRpcCallOptions>): Promise<VersionInfo> {
   const response = await callJsonRpc<VersionInfo>({
     method: "getLocalVersion",
@@ -268,7 +242,7 @@ export async function cancelBackendUpdate() {
   const response = await callJsonRpc<void>({
     method: "cancelBackendUpdate",
     maxAttempts: 1,
-    attemptTimeoutMs: UPDATE_STATUS_RPC_TIMEOUT_MS,
+    attemptTimeoutMs: 10000,
   });
   if (response.error) throw response.error;
   return response.result;
