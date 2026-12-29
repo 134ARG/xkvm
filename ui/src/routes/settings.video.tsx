@@ -64,7 +64,7 @@ const edids = [
 ];
 
 export default function SettingsVideoRoute() {
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
   const controls = useDeviceVideoState();
   const [customEdidValue, setCustomEdidValue] = useState<string | null>(null);
   const [edid, setEdid] = useState<string | null>(null);
@@ -85,6 +85,7 @@ export default function SettingsVideoRoute() {
   } = useSettingsStore();
 
   useEffect(() => {
+    if (!ready) return;
     send("getEDID", {}, (resp: JsonRpcResponse) => {
       setEdidLoading(false);
       if ("error" in resp) {
@@ -107,7 +108,7 @@ export default function SettingsVideoRoute() {
         setCustomEdidValue(receivedEdid);
       }
     });
-  }, [send]);
+  }, [ready, send]);
 
   const handleEDIDChange = (newEdid: string) => {
     setEdidLoading(true);

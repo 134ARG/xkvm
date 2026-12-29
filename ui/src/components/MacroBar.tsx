@@ -1,24 +1,19 @@
 import { useEffect } from "react";
 import { LuCommand } from "react-icons/lu";
 
-import { useMacrosStore } from "@hooks/stores";
+import { useMacrosStore, useRTCStore } from "@hooks/stores";
 import useKeyboard from "@hooks/useKeyboard";
-import { useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
 import Container from "@components/Container";
 
 export default function MacroBar() {
-  const { macros, initialized, loadMacros, setSendFn } = useMacrosStore();
+  const { macros, loadMacros } = useMacrosStore();
   const { executeMacro } = useKeyboard();
-  const { send } = useJsonRpc();
+  const channel = useRTCStore(state => state.rpcDataChannel);
 
   useEffect(() => {
-    setSendFn(send);
-
-    if (!initialized) {
-      loadMacros();
-    }
-  }, [initialized, loadMacros, setSendFn, send]);
+    if (channel) void loadMacros();
+  }, [channel, loadMacros]);
 
   if (macros.length === 0) {
     return null;
@@ -38,7 +33,9 @@ export default function MacroBar() {
               size="XS"
               theme="light"
               text={macro.name}
-              onClick={() => executeMacro(macro.steps)}
+              onClick={() =>
+                executeMacro(macro.steps).catch(error => console.error("Macro failed", error))
+              }
             />
           ))}
         </div>

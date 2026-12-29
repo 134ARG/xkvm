@@ -24,7 +24,7 @@ const TimeAgoLabel = ({ date }: { date: Date }) => {
 const publicIPRows: PublicIP["family"][] = ["ipv4", "ipv6"];
 
 export default function PublicIPCard() {
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
 
   const [isLoading, setIsLoading] = useState(true);
   const [publicIPs, setPublicIPs] = useState<PublicIP[]>([]);
@@ -47,8 +47,9 @@ export default function PublicIPCard() {
   );
 
   useEffect(() => {
+    if (!ready) return;
     refreshPublicIPs();
-  }, [refreshPublicIPs]);
+  }, [ready, refreshPublicIPs]);
 
   return (
     <GridCard>

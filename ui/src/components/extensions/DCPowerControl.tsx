@@ -20,7 +20,7 @@ interface DCPowerState {
 }
 
 export function DCPowerControl() {
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
   const [powerState, setPowerState] = useState<DCPowerState | null>(null);
 
   const getDCPowerState = useCallback(() => {
@@ -66,11 +66,12 @@ export function DCPowerControl() {
   };
 
   useEffect(() => {
+    if (!ready) return;
     getDCPowerState();
     // Set up polling interval to update status
     const interval = setInterval(getDCPowerState, 1000);
     return () => clearInterval(interval);
-  }, [getDCPowerState]);
+  }, [ready, getDCPowerState]);
 
   return (
     <div className="space-y-4">

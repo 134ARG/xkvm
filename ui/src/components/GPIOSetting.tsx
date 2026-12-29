@@ -28,7 +28,7 @@ interface GPIOConfig {
 }
 
 export function GPIOSetting() {
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
   const [gpioChips, setGpioChips] = useState<HardwarePort[]>([]);
   const [gpioConfig, setGpioConfig] = useState<GPIOConfig>({
     pwrChip: "",
@@ -67,6 +67,7 @@ export function GPIOSetting() {
   );
 
   useEffect(() => {
+    if (!ready) return;
     send("getGPIOChips", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
       setGpioChips((resp.result as HardwarePort[]) || []);
@@ -85,7 +86,7 @@ export function GPIOSetting() {
       fetchLineCount(cfg.pwrLedChip, setPwrLedLineCount);
       fetchLineCount(cfg.hddLedChip, setHddLedLineCount);
     });
-  }, [send, fetchLineCount]);
+  }, [ready, send, fetchLineCount]);
 
   const saveGPIOConfig = useCallback(
     (updated: GPIOConfig) => {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { RpcTimeout } from "@/utils/jsonrpc";
 import type { SenderState } from "@/video/tuning";
 import { useJsonRpc } from "./useJsonRpc";
 
@@ -12,8 +13,12 @@ export function useDeviceVideoState() {
     const poll = () => {
       // Only poll while the panel is mounted. Never queue overlapping requests.
       void send("getVideoState", {}, resp => {
-        if (!active || "error" in resp) return;
-        setSnapshot({ source: send, value: resp.result as SenderState });
+        if (!active) return;
+        if ("error" in resp) {
+          if (resp.error.code !== RpcTimeout) return;
+        } else {
+          setSnapshot({ source: send, value: resp.result as SenderState });
+        }
         timer = window.setTimeout(poll, 1000);
       });
     };

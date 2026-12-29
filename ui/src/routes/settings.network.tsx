@@ -1,38 +1,18 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { LuCopy, LuInfo } from "react-icons/lu";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 
 import PublicIPCard from "@components/PublicIPCard";
-import { NetworkState, useNetworkStateStore, useRTCStore } from "@hooks/stores";
+import { rpc, type NetworkState, useNetworkStateStore, useRTCStore } from "@hooks/stores";
 import { Button } from "@components/Button";
 import { GridCard } from "@components/Card";
 import { SettingsPageHeader } from "@/components/SettingsPageheader";
 import { useCopyToClipboard } from "@components/useCopyToClipBoard";
-import { getNetworkState } from "@/utils/jsonrpc";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages";
 
 dayjs.extend(relativeTime);
-
-const resolveOnRtcReady = () => {
-  return new Promise(resolve => {
-    // Check if RTC is already connected
-    const currentState = useRTCStore.getState();
-    if (currentState.rpcDataChannel?.readyState === "open") {
-      // Already connected, fetch data immediately
-      return resolve(void 0);
-    }
-
-    // Not connected yet, subscribe to state changes
-    const unsubscribe = useRTCStore.subscribe(state => {
-      if (state.rpcDataChannel?.readyState === "open") {
-        unsubscribe(); // Clean up subscription
-        return resolve(void 0);
-      }
-    });
-  });
-};
 
 export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: string }>) {
   const [remaining, setRemaining] = useState<string | null>(null);
@@ -142,37 +122,28 @@ function ValueList({ items }: { items: string[] }) {
 export default function SettingsNetworkRoute() {
   const networkState = useNetworkStateStore(state => state);
   const setNetworkState = useNetworkStateStore(state => state.setNetworkState);
-  const [isLoading, setIsLoading] = useState(true);
+  const channel = useRTCStore(state => state.rpcDataChannel);
+  const [loadedChannel, setLoadedChannel] = useState<RTCDataChannel>();
+  const isLoading = loadedChannel !== channel;
 
-  const fetchNetworkData = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      console.log("Fetching network state...");
-
-      const state = (await getNetworkState()) as NetworkState;
-
-      setNetworkState(state);
-      setIsLoading(false);
-    } catch (err) {
-      setIsLoading(false);
-      notifications.error(
-        m.network_settings_load_error({
-          error: err instanceof Error ? err.message : m.unknown_error(),
-        }),
-      );
-      throw err;
-    }
-  }, [setNetworkState]);
-
-  // Fetch data on component mount
   useEffect(() => {
-    const loadData = async () => {
-      // Ensure data channel is ready, before fetching network data from the device
-      await resolveOnRtcReady();
-      await fetchNetworkData();
+    if (!channel) return;
+    let disposed = false;
+    rpc
+      .call<NetworkState>("getNetworkState", {}, { channel })
+      .then(state => {
+        if (!disposed) setNetworkState(state);
+      })
+      .catch(error => {
+        if (!disposed) notifications.error(m.network_settings_load_error({ error: error.message }));
+      })
+      .finally(() => {
+        if (!disposed) setLoadedChannel(channel);
+      });
+    return () => {
+      disposed = true;
     };
-    loadData();
-  }, [fetchNetworkData]);
+  }, [channel, setNetworkState]);
 
   const { copy } = useCopyToClipboard();
 

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { callJsonRpc } from "@/utils/jsonrpc";
-import { useRTCStore } from "./stores";
+import { rpc, useRTCStore } from "./stores";
 import { RpcMethodNotFound } from "./useJsonRpc";
 
 export interface EventLogConfig {
@@ -30,23 +29,12 @@ export interface EventPage {
   storageError: boolean;
 }
 
-export async function eventRequest(query: {
-  before?: number;
-  after?: number;
-  statusOnly?: boolean;
-}) {
-  const response = await callJsonRpc<EventPage>({ method: "getHostEvents", params: { query } });
-  if (response.error) throw response.error;
-  return response.result;
+export function eventRequest(query: { before?: number; after?: number; statusOnly?: boolean }) {
+  return rpc.call<EventPage>("getHostEvents", { query });
 }
 
-export async function saveEventConfig(settings: EventLogConfig) {
-  const response = await callJsonRpc<EventPage>({
-    method: "setHostEventConfig",
-    params: { settings },
-  });
-  if (response.error) throw response.error;
-  return response.result;
+export function saveEventConfig(settings: EventLogConfig) {
+  return rpc.call<EventPage>("setHostEventConfig", { settings });
 }
 
 // Read only while the event window is open. A cursor is an event ID,

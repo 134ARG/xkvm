@@ -29,7 +29,7 @@ interface VUConfig {
 const emptyChannel: VUChannelConfig = { chip: "", channel: -1, mode: "scale_100", source: "cpu" };
 
 export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: boolean) => void }) {
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
   const [chips, setChips] = useState<PWMChip[]>([]);
   const [vuConfig, setVUConfig] = useState<VUConfig>({
     enabled: false,
@@ -41,6 +41,7 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    if (!ready) return;
     send("getPWMChips", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         notifications.error(
@@ -62,7 +63,7 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
       onEnabledChange(cfg.enabled);
       setLoaded(true);
     });
-  }, [send, onEnabledChange]);
+  }, [ready, send, onEnabledChange]);
 
   const saveConfig = (updated: VUConfig) => {
     setSaving(true);

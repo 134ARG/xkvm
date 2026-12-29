@@ -14,7 +14,7 @@ import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import notifications from "@/notifications";
 
 const MountPopopover = forwardRef<HTMLDivElement, object>((_props, ref) => {
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
   const { remoteVirtualMediaState, setModalView, setRemoteVirtualMediaState } =
     useMountMediaStore();
 
@@ -120,8 +120,9 @@ const MountPopopover = forwardRef<HTMLDivElement, object>((_props, ref) => {
   const location = useLocation();
 
   useEffect(() => {
+    if (!ready) return;
     syncRemoteVirtualMediaState();
-  }, [syncRemoteVirtualMediaState, location.pathname]);
+  }, [ready, syncRemoteVirtualMediaState, location.pathname]);
 
   const navigate = useNavigate();
 

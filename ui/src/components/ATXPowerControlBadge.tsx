@@ -32,11 +32,12 @@ export function ATXPowerControlBadge() {
   const powerPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const didLongPress = useRef(false);
 
-  const { send } = useJsonRpc(resp => {
+  const { send, ready } = useJsonRpc(resp => {
     if (resp.method === "atxState") setAtxState(resp.params as ATXState);
   });
 
   useEffect(() => {
+    if (!ready) return;
     send("getATXState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         notifications.error(
@@ -46,7 +47,7 @@ export function ATXPowerControlBadge() {
       }
       setAtxState(resp.result as ATXState);
     });
-  }, [send]);
+  }, [ready, send]);
 
   const sendAction = useCallback(
     (action: "power-short" | "power-long" | "reset", actionLabel: string) => {

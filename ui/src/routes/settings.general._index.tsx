@@ -17,7 +17,7 @@ import {
   cancelBackendUpdate,
   checkBackendUpdate,
   tryUpdateBackend,
-} from "@/utils/jsonrpc";
+} from "@/utils/backendUpdate";
 import notifications from "@/notifications";
 import {
   getLocale,

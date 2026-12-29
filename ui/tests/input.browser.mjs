@@ -69,3 +69,22 @@ for (const version of [1, 2]) {
     }
   });
 }
+
+test("React RPC hooks, stores and Promise calls share the same channel listener", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route("**/*", route =>
+    route.fulfill({ contentType: "text/html", body: '<div id="root"></div>' }),
+  );
+  await page.goto("https://localhost/");
+  await page.addScriptTag({ content: output[0].code });
+  const result = await page.evaluate(() => window.fixture.exerciseRpc());
+  assert.equal(result.listeners, 1);
+  assert.deepEqual(result.events, ["videoInputState", "videoInputState", "usbState", "usbState"]);
+  assert.deepEqual(result.replies, [true, -32001]);
+  assert.deepEqual(result.update, { phase: "checking" });
+  assert.deepEqual(result.macros, ["first", "second"]);
+  assert.equal(result.disconnected, -32001);
+  assert.equal(result.ready, false);
+  assert.equal(result.replayed, 0);
+});

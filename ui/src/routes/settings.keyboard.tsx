@@ -33,7 +33,7 @@ export default function SettingsKeyboardRoute() {
       const isoCode = e.target.value;
       send("setKeyboardLayout", { layout: isoCode }, resp => {
         if ("error" in resp) {
-          notifications.error(
+          return notifications.error(
             m.keyboard_layout_error({ error: resp.error.data || m.unknown_error() }),
           );
         }

@@ -1,235 +1,182 @@
-import { useRTCStore } from "@/hooks/stores";
-import { sleep } from "@/utils";
+export const RpcMethodNotFound = -32601;
+export const RpcDisconnected = -32001;
+export const RpcTimeout = -32002;
+const RpcAborted = -32003;
 
-// JSON-RPC utility for use outside of React components
-
-export interface JsonRpcCallOptions {
+export interface JsonRpcRequest {
+  jsonrpc: string;
   method: string;
   params?: unknown;
-  attemptTimeoutMs?: number;
-  maxAttempts?: number;
 }
 
-export interface JsonRpcCallResponse<T = unknown> {
-  jsonrpc: string;
-  result?: T;
-  error?: {
-    code: number;
-    message: string;
-    data?: unknown;
+export interface JsonRpcError {
+  code: number;
+  message: string;
+  data?: string;
+}
+
+export type JsonRpcResponse = { jsonrpc: string; id: number } & (
+  | { result: unknown }
+  | { error: JsonRpcError }
+);
+
+export interface CallOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+type Callback = (response: JsonRpcResponse) => void;
+type Subscriber = (event: JsonRpcRequest) => void;
+
+const videoMethods = new Set([
+  "setVideoTuning",
+  "getEDID",
+  "setEDID",
+  "getVideoLogStatus",
+  "getVideoSleepMode",
+  "setVideoSleepMode",
+  "getVideoState",
+]);
+
+// One owner for the active control channel. Never queue commands across sessions.
+export class JsonRpcClient {
+  private channel: RTCDataChannel | null = null;
+  private nextId = 0;
+  private pending = new Map<number, Callback>();
+  private subscribers = new Set<Subscriber>();
+  private failsafeReason: () => string;
+  private disconnected: () => void;
+
+  constructor(failsafeReason: () => string, disconnected: () => void) {
+    this.failsafeReason = failsafeReason;
+    this.disconnected = disconnected;
+  }
+
+  setChannel(channel: RTCDataChannel | null) {
+    if (this.channel === channel) return;
+    this.channel?.removeEventListener("message", this.receive);
+    this.channel?.removeEventListener("close", this.disconnect);
+    this.channel?.removeEventListener("error", this.disconnect);
+    this.channel = channel;
+    channel?.addEventListener("message", this.receive);
+    channel?.addEventListener("close", this.disconnect);
+    channel?.addEventListener("error", this.disconnect);
+
+    // A callback may start another request; only fail the old channel's requests.
+    for (const [id, finish] of [...this.pending]) {
+      finish(failure(id, RpcDisconnected, "RPC channel disconnected"));
+    }
+  }
+
+  private disconnect = () => {
+    this.setChannel(null);
+    this.disconnected();
   };
-  id: number | string | null;
-}
 
-let rpcCallCounter = 0;
-
-// Helper: wait for RTC data channel to be ready
-// This waits indefinitely for the channel to be ready, only aborting via the signal
-// Throws if the channel instance changed while waiting (stale connection detected)
-async function waitForRtcReady(signal: AbortSignal): Promise<RTCDataChannel> {
-  const pollInterval = 100;
-  let lastSeenChannel: RTCDataChannel | null = null;
-
-  while (!signal.aborted) {
-    const state = useRTCStore.getState();
-    const currentChannel = state.rpcDataChannel;
-
-    // Channel instance changed (new connection replaced old one)
-    if (lastSeenChannel && currentChannel && lastSeenChannel !== currentChannel) {
-      console.debug("[waitForRtcReady] Channel instance changed, aborting wait");
-      throw new Error("RTC connection changed while waiting for readiness");
-    }
-
-    // Channel was removed from store (connection closed)
-    if (lastSeenChannel && !currentChannel) {
-      console.debug("[waitForRtcReady] Channel was removed from store, aborting wait");
-      throw new Error("RTC connection was closed while waiting for readiness");
-    }
-
-    // No channel yet, keep waiting
-    if (!currentChannel) {
-      await sleep(pollInterval);
-      continue;
-    }
-
-    // Track this channel instance
-    lastSeenChannel = currentChannel;
-
-    // Channel is ready!
-    if (currentChannel.readyState === "open") {
-      return currentChannel;
-    }
-
-    await sleep(pollInterval);
+  subscribe(handler: Subscriber) {
+    this.subscribers.add(handler);
+    return () => {
+      this.subscribers.delete(handler);
+    };
   }
 
-  // Signal was aborted for some reason
-  console.debug("[waitForRtcReady] Aborted via signal");
-  throw new Error("RTC readiness check aborted");
-}
-
-// Helper: send RPC request and wait for response
-async function sendRpcRequest<T>(
-  rpcDataChannel: RTCDataChannel,
-  options: JsonRpcCallOptions,
-  signal: AbortSignal,
-): Promise<JsonRpcCallResponse<T>> {
-  return new Promise((resolve, reject) => {
-    rpcCallCounter++;
-    const requestId = `rpc_${Date.now()}_${rpcCallCounter}`;
-
-    const request = {
-      jsonrpc: "2.0",
-      method: options.method,
-      params: options.params || {},
-      id: requestId,
-    };
-
-    const messageHandler = (event: MessageEvent) => {
-      try {
-        const response = JSON.parse(event.data) as JsonRpcCallResponse<T>;
-        if (response.id === requestId) {
-          cleanup();
-          resolve(response);
-        }
-      } catch {
-        // Ignore parse errors from other messages
-      }
-    };
-
-    const abortHandler = () => {
-      cleanup();
-      reject(new Error("Request aborted"));
-    };
-
-    const cleanup = () => {
-      rpcDataChannel.removeEventListener("message", messageHandler);
-      signal.removeEventListener("abort", abortHandler);
-    };
-
-    signal.addEventListener("abort", abortHandler);
-    rpcDataChannel.addEventListener("message", messageHandler);
-    rpcDataChannel.send(JSON.stringify(request));
-  });
-}
-
-// Function overloads for better typing
-export function callJsonRpc<T>(
-  options: JsonRpcCallOptions,
-): Promise<JsonRpcCallResponse<T> & { result: T }>;
-export function callJsonRpc(options: JsonRpcCallOptions): Promise<JsonRpcCallResponse<unknown>>;
-export async function callJsonRpc<T = unknown>(
-  options: JsonRpcCallOptions,
-): Promise<JsonRpcCallResponse<T>> {
-  const maxAttempts = options.maxAttempts ?? 1;
-  const timeout = options.attemptTimeoutMs || 5000;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    // Exponential backoff for retries that starts at 500ms up to a maximum of 10 seconds
-    const backoffMs = Math.min(500 * Math.pow(2, attempt), 10000);
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-
+  private receive = (event: MessageEvent) => {
+    let message: JsonRpcRequest | JsonRpcResponse;
     try {
-      // Wait for RTC readiness without timeout - this allows time for WebRTC to connect
-      const readyAbortController = new AbortController();
-      const rpcDataChannel = await waitForRtcReady(readyAbortController.signal);
-
-      // Now apply timeout only to the actual RPC request/response
-      const rpcAbortController = new AbortController();
-      timeoutId = setTimeout(() => rpcAbortController.abort(), timeout);
-
-      // Send RPC request and wait for response
-      const response = await sendRpcRequest<T>(rpcDataChannel, options, rpcAbortController.signal);
-
-      // Retry on error if attempts remain
-      if (response.error && attempt < maxAttempts - 1) {
-        await sleep(backoffMs);
-        continue;
+      message = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (!message || message.jsonrpc !== "2.0") return;
+    if ("error" in message && typeof message.error?.code !== "number") return;
+    if ("method" in message) {
+      for (const handler of this.subscribers) {
+        try {
+          handler(message);
+        } catch (error) {
+          console.error("RPC event handler failed", error);
+        }
       }
+    } else {
+      // Go omits result for successful void methods. The ID alone is sufficient.
+      this.pending.get(message.id)?.(message);
+    }
+  };
 
-      return response;
-    } catch (error) {
-      // Retry on timeout/error if attempts remain
-      if (attempt < maxAttempts - 1) {
-        await sleep(backoffMs);
-        continue;
-      }
+  send(
+    channel: RTCDataChannel | null,
+    method: string,
+    params: unknown,
+    callback?: Callback,
+    { timeoutMs = 30000, signal }: CallOptions = {},
+  ) {
+    const id = ++this.nextId;
+    if (signal?.aborted) {
+      callback?.(failure(id, RpcAborted, "RPC request aborted"));
+      return;
+    }
+    if (channel !== this.channel || channel?.readyState !== "open") {
+      callback?.(failure(id, RpcDisconnected, "RPC channel is not open"));
+      return;
+    }
+    if (this.failsafeReason() === "video" && videoMethods.has(method)) {
+      callback?.(failure(id, -32000, "Method unavailable in failsafe mode (video)"));
+      return;
+    }
 
-      throw error instanceof Error ? error : new Error(`JSON-RPC call failed after ${timeout}ms`);
-    } finally {
-      if (timeoutId !== null) {
-        clearTimeout(timeoutId);
-      }
+    // Fire-and-forget legacy mouse reports must not allocate timers or queue replies.
+    if (callback) {
+      const abort = () => this.pending.get(id)?.(failure(id, RpcAborted, "RPC request aborted"));
+      signal?.addEventListener("abort", abort, { once: true });
+      const timer = setTimeout(() => {
+        this.pending.get(id)?.(failure(id, RpcTimeout, "RPC request timed out"));
+      }, timeoutMs);
+      this.pending.set(id, response => {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        signal?.removeEventListener("abort", abort);
+        try {
+          callback(response);
+        } catch (error) {
+          console.error("RPC callback failed", error);
+        }
+      });
+    }
+    try {
+      channel.send(JSON.stringify({ jsonrpc: "2.0", method, params, id }));
+    } catch {
+      this.pending.get(id)?.(failure(id, RpcDisconnected, "Failed to send RPC request"));
     }
   }
 
-  // Should never reach here due to loop logic, but TypeScript needs this
-  throw new Error("Unexpected error in callJsonRpc");
-}
-
-export async function getNetworkState() {
-  const response = await callJsonRpc({ method: "getNetworkState" });
-  if (response.error) {
-    throw new Error(response.error.message);
+  call<T>(
+    method: string,
+    params: unknown = {},
+    {
+      channel = this.channel,
+      timeoutMs = 5000,
+      signal,
+    }: CallOptions & { channel?: RTCDataChannel | null } = {},
+  ): Promise<T> {
+    return new Promise((resolve, reject) => {
+      this.send(
+        channel,
+        method,
+        params,
+        response => {
+          if ("error" in response) {
+            const { code, data, message } = response.error;
+            reject(Object.assign(new Error(data || message), { code, data }));
+          } else {
+            resolve(response.result as T);
+          }
+        },
+        { timeoutMs, signal },
+      );
+    });
   }
-  return response.result;
 }
 
-export interface BackendUpdateInfo {
-  currentVersion: string;
-  latestVersion: string;
-  updateAvailable: boolean;
-  releaseNotes: string;
-  releaseUrl: string;
-  debUrl: string;
-  canAutoUpdate: boolean;
-}
-
-export interface BackendUpdateStatus {
-  phase: "" | "checking" | "downloading" | "verifying" | "installing";
-  downloaded: number;
-  total: number;
-  attempt: number;
-}
-
-export async function getBackendUpdateStatus() {
-  const response = await callJsonRpc<BackendUpdateStatus>({ method: "getBackendUpdateStatus" });
-  if (response.error) throw response.error;
-  return response.result;
-}
-
-// Allow the device's 30 s GitHub metadata request to finish before the UI gives up.
-const BACKEND_UPDATE_RPC_TIMEOUT_MS = 45000;
-
-export async function checkBackendUpdate() {
-  const response = await callJsonRpc<BackendUpdateInfo>({
-    method: "checkBackendUpdate",
-    maxAttempts: 1,
-    attemptTimeoutMs: BACKEND_UPDATE_RPC_TIMEOUT_MS,
-  });
-  if (response.error) throw response.error;
-  return response.result;
-}
-
-export async function tryUpdateBackend() {
-  // Returns immediately: the backend runs the download/install in the background
-  // and reports progress and outcome via events.
-  const response = await callJsonRpc<void>({
-    method: "tryUpdateBackend",
-    maxAttempts: 1,
-    attemptTimeoutMs: BACKEND_UPDATE_RPC_TIMEOUT_MS,
-  });
-  if (response.error) throw response.error;
-  return response.result;
-}
-
-export async function cancelBackendUpdate() {
-  // No-op on the backend once the install has started.
-  const response = await callJsonRpc<void>({
-    method: "cancelBackendUpdate",
-    maxAttempts: 1,
-    attemptTimeoutMs: 10000,
-  });
-  if (response.error) throw response.error;
-  return response.result;
+function failure(id: number, code: number, message: string): JsonRpcResponse {
+  return { jsonrpc: "2.0", id, error: { code, message, data: message } };
 }

@@ -61,7 +61,7 @@ const usbPresets = [
 ];
 
 export function UsbDeviceSetting() {
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
   const [loading, setLoading] = useState(false);
 
   const [usbDeviceConfig, setUsbDeviceConfig] = useState<UsbDeviceConfig>(defaultUsbDeviceConfig);
@@ -144,8 +144,9 @@ export function UsbDeviceSetting() {
   );
 
   useEffect(() => {
+    if (!ready) return;
     syncUsbDeviceConfig();
-  }, [syncUsbDeviceConfig]);
+  }, [ready, syncUsbDeviceConfig]);
 
   return (
     <Fieldset disabled={loading} className="space-y-4">

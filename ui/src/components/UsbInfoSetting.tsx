@@ -53,7 +53,7 @@ const usbConfigs = [
 type UsbConfigMap = Record<string, USBConfig>;
 
 export function UsbInfoSetting() {
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
   const [loading, setLoading] = useState(false);
 
   const [usbConfigProduct, setUsbConfigProduct] = useState("");
@@ -153,6 +153,7 @@ export function UsbInfoSetting() {
   );
 
   useEffect(() => {
+    if (!ready) return;
     send("getDeviceID", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         return notifications.error(
@@ -165,7 +166,7 @@ export function UsbInfoSetting() {
     });
 
     syncUsbConfigProduct();
-  }, [send, syncUsbConfigProduct]);
+  }, [ready, send, syncUsbConfigProduct]);
 
   return (
     <Fieldset disabled={loading} className="space-y-4">
@@ -221,7 +222,7 @@ function USBConfigDialog({
     product: "",
   });
 
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
 
   const syncUsbConfig = useCallback(() => {
     send("getUsbConfig", {}, (resp: JsonRpcResponse) => {
@@ -235,8 +236,9 @@ function USBConfigDialog({
 
   // Load stored usb config from the backend
   useEffect(() => {
+    if (!ready) return;
     syncUsbConfig();
-  }, [syncUsbConfig]);
+  }, [ready, syncUsbConfig]);
 
   const handleUsbVendorIdChange = (value: string) => {
     setUsbConfigState({ ...usbConfigState, vendor_id: value });

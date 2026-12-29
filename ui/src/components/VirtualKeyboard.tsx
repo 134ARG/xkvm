@@ -157,23 +157,26 @@ function KeyboardWrapper() {
       e?.preventDefault();
       e?.stopPropagation();
 
+      const reportFailure = (error: unknown) => console.error("Keyboard shortcut failed", error);
       // handle the fake key-macros we have defined for common combinations
       if (key === "CtrlAltDelete") {
         await executeMacro([
           { keys: ["Delete"], modifiers: ["ControlLeft", "AltLeft"], delay: 100 },
-        ]);
+        ]).catch(reportFailure);
         return;
       }
 
       if (key === "AltMetaEscape") {
-        await executeMacro([{ keys: ["Escape"], modifiers: ["AltLeft", "MetaLeft"], delay: 100 }]);
+        await executeMacro([
+          { keys: ["Escape"], modifiers: ["AltLeft", "MetaLeft"], delay: 100 },
+        ]).catch(reportFailure);
         return;
       }
 
       if (key === "CtrlAltBackspace") {
         await executeMacro([
           { keys: ["Backspace"], modifiers: ["ControlLeft", "AltLeft"], delay: 100 },
-        ]);
+        ]).catch(reportFailure);
         return;
       }
 

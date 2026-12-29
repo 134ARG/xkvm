@@ -260,9 +260,6 @@ export default function DeviceRoute() {
     setTransceiver(pc.addTransceiver("video", { direction: "recvonly" }));
 
     const rpcDataChannel = pc.createDataChannel("rpc");
-    rpcDataChannel.onclose = () => console.log("rpcDataChannel has closed");
-    rpcDataChannel.onerror = (ev: Event) =>
-      console.error(`Error on DataChannel '${rpcDataChannel.label}': ${ev}`);
     rpcDataChannel.onopen = () => {
       if (useRTCStore.getState().peerConnection !== pc) return;
       setRpcDataChannel(rpcDataChannel);

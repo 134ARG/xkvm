@@ -24,12 +24,7 @@ import { isNative } from "@/api";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
-import {
-  MountMediaState,
-  RemoteVirtualMediaState,
-  useMountMediaStore,
-  useRTCStore,
-} from "../hooks/stores";
+import { RemoteVirtualMediaState, useMountMediaStore, useRTCStore } from "../hooks/stores";
 
 export default function MountRoute() {
   const navigate = useNavigate();
@@ -43,73 +38,23 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
 
   const [incompleteFileName, setIncompleteFileName] = useState<string | null>(null);
   const [mountInProgress, setMountInProgress] = useState(false);
-  function clearMountMediaState() {
-    setRemoteVirtualMediaState(null);
-  }
+  const { call } = useJsonRpc();
 
-  const { send } = useJsonRpc();
-  async function syncRemoteVirtualMediaState() {
-    return new Promise((resolve, reject) => {
-      send("getVirtualMediaState", {}, (resp: JsonRpcResponse) => {
-        if ("error" in resp) {
-          reject(new Error(resp.error.message));
-        } else {
-          setRemoteVirtualMediaState(resp as unknown as MountMediaState["remoteVirtualMediaState"]);
-          resolve(null);
-        }
-      });
-    });
-  }
-
-  function triggerError(message: string) {
-    setErrorMessage(message);
-    setModalView("error");
-  }
-
-  function handleUrlMount(url: string, mode: RemoteVirtualMediaState["mode"]) {
-    console.log(`Mounting ${url} as ${mode}`);
-
+  async function mount(method: "mountWithHTTP" | "mountWithStorage", params: object) {
     setMountInProgress(true);
-    send("mountWithHTTP", { url, mode }, (resp: JsonRpcResponse) => {
-      if ("error" in resp) triggerError(resp.error.message);
-
-      clearMountMediaState();
-      syncRemoteVirtualMediaState()
-        .then(() => navigate(".."))
-        .catch(err => {
-          triggerError(err instanceof Error ? err.message : String(err));
-        })
-        .finally(() => {
-          setMountInProgress(false);
-        });
-    });
-  }
-
-  function handleStorageMount(fileName: string, mode: RemoteVirtualMediaState["mode"]) {
-    console.log(`Mounting ${fileName} as ${mode}`);
-
-    setMountInProgress(true);
-    send("mountWithStorage", { filename: fileName, mode }, (resp: JsonRpcResponse) => {
-      if ("error" in resp) triggerError(resp.error.message);
-
-      clearMountMediaState();
-      syncRemoteVirtualMediaState()
-        .then(() => {
-          navigate("..");
-        })
-        .catch(err => {
-          triggerError(err instanceof Error ? err.message : String(err));
-        })
-        .finally(() => {
-          // We do this because the mounting is too fast and the UI gets choppy
-          // and the modal exit animation for like 500ms
-          setTimeout(() => {
-            setMountInProgress(false);
-          }, 500);
-        });
-    });
-
-    clearMountMediaState();
+    try {
+      await call<void>(method, params, { timeoutMs: 60000 });
+      const state = await call<RemoteVirtualMediaState | null>("getVirtualMediaState");
+      setRemoteVirtualMediaState(state);
+      navigate("..");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setModalView("error");
+    } finally {
+      // Keep the storage dialog stable during its exit animation.
+      if (method === "mountWithStorage") setTimeout(() => setMountInProgress(false), 500);
+      else setMountInProgress(false);
+    }
   }
 
   const [selectedMode, setSelectedMode] = useState<"url" | "device">("url");
@@ -147,7 +92,7 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
                     setModalView("mode");
                   }}
                   onMount={(url, mode) => {
-                    handleUrlMount(url, mode);
+                    void mount("mountWithHTTP", { url, mode });
                   }}
                 />
               )}
@@ -160,7 +105,7 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
                   }}
                   mountInProgress={mountInProgress}
                   onMountStorageFile={(fileName, mode) => {
-                    handleStorageMount(fileName, mode);
+                    void mount("mountWithStorage", { filename: fileName, mode });
                   }}
                   onNewImageClick={incompleteFile => {
                     setIncompleteFileName(incompleteFile || null);
@@ -498,7 +443,7 @@ function DeviceFileView({
   const [currentPage, setCurrentPage] = useState(1);
   const filesPerPage = 5;
 
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
 
   interface StorageSpace {
     bytesUsed: number;
@@ -561,8 +506,9 @@ function DeviceFileView({
   }
 
   useEffect(() => {
+    if (!ready) return;
     syncStorage();
-  }, [syncStorage]);
+  }, [ready, syncStorage]);
 
   function handleDeleteFile(file: StorageFile) {
     console.log("Deleting file:", file);

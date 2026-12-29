@@ -24,7 +24,7 @@ interface SerialPort {
 }
 
 export function SerialConsole() {
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
   const [settings, setSettings] = useState<SerialSettings>({
     baudRate: "9600",
     dataBits: "8",
@@ -35,6 +35,7 @@ export function SerialConsole() {
   const [selectedPort, setSelectedPort] = useState("");
 
   useEffect(() => {
+    if (!ready) return;
     send("getSerialPorts", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         notifications.error(
@@ -57,7 +58,7 @@ export function SerialConsole() {
       }
       setSettings(resp.result as SerialSettings);
     });
-  }, [send]);
+  }, [ready, send]);
 
   const handleSettingChange = (setting: keyof SerialSettings, value: string) => {
     const newSettings = { ...settings, [setting]: value };

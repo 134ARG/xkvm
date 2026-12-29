@@ -4,18 +4,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { CasResolution } from "@/video/layout";
 import type { BufferStatus } from "@/video/buffer";
 import { MAX_STEPS_PER_MACRO, MAX_TOTAL_MACROS, MAX_KEYS_PER_STEP } from "@/constants/macros";
-
-// Define the JsonRpc types for better type checking
-interface JsonRpcResponse {
-  jsonrpc: string;
-  result?: unknown;
-  error?: {
-    code: number;
-    message: string;
-    data?: unknown;
-  };
-  id: number | string | null;
-}
+import { JsonRpcClient } from "@/utils/jsonrpc";
 
 // Utility function to append stats to a Map
 const appendStatToMap = <T extends { timestamp: number }>(
@@ -632,20 +621,6 @@ export interface MacrosState {
   initialized: boolean;
   loadMacros: () => Promise<void>;
   saveMacros: (macros: KeySequence[]) => Promise<void>;
-  sendFn:
-    | ((
-        method: string,
-        params: unknown,
-        callback?: ((resp: JsonRpcResponse) => void) | undefined,
-      ) => void)
-    | null;
-  setSendFn: (
-    sendFn: (
-      method: string,
-      params: unknown,
-      callback?: ((resp: JsonRpcResponse) => void) | undefined,
-    ) => void,
-  ) => void;
 }
 
 export const generateMacroId = () => {
@@ -656,51 +631,16 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
   macros: [],
   loading: false,
   initialized: false,
-  sendFn: null,
-
-  setSendFn: sendFn => {
-    set({ sendFn });
-  },
 
   loadMacros: async () => {
-    if (get().initialized) return;
-
-    const { sendFn } = get();
-    if (!sendFn) {
-      console.warn("JSON-RPC send function not available.");
-      return;
-    }
-
+    if (get().initialized || get().loading || !useRTCStore.getState().rpcDataChannel) return;
     set({ loading: true });
-
     try {
-      await new Promise<void>((resolve, reject) => {
-        sendFn("getKeyboardMacros", {}, (response: JsonRpcResponse) => {
-          if (response.error) {
-            console.error("Error loading macros:", response.error);
-            reject(new Error(response.error.message));
-            return;
-          }
-
-          const macros = (response.result as KeySequence[]) || [];
-
-          const sortedMacros = [...macros].sort((a, b) => {
-            if (a.sortOrder !== undefined && b.sortOrder !== undefined) {
-              return a.sortOrder - b.sortOrder;
-            }
-            if (a.sortOrder !== undefined) return -1;
-            if (b.sortOrder !== undefined) return 1;
-            return 0;
-          });
-
-          set({
-            macros: sortedMacros,
-            initialized: true,
-          });
-
-          resolve();
-        });
-      });
+      const macros = await rpc.call<KeySequence[]>("getKeyboardMacros");
+      const sorted = [...(macros ?? [])].sort(
+        (a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity),
+      );
+      set({ macros: sorted, initialized: true });
     } catch (error) {
       console.error("Failed to load macros:", error);
     } finally {
@@ -709,12 +649,6 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
   },
 
   saveMacros: async (macros: KeySequence[]) => {
-    const { sendFn } = get();
-    if (!sendFn) {
-      console.warn("JSON-RPC send function not available.");
-      throw new Error("JSON-RPC send function not available");
-    }
-
     if (macros.length > MAX_TOTAL_MACROS) {
       console.error(`Cannot save: exceeded maximum of ${MAX_TOTAL_MACROS} macros`);
       throw new Error(`Cannot save: exceeded maximum of ${MAX_TOTAL_MACROS} macros`);
@@ -751,24 +685,7 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
         sortOrder: macro.sortOrder !== undefined ? macro.sortOrder : index,
       }));
 
-      const response = await new Promise<JsonRpcResponse>(resolve => {
-        sendFn(
-          "setKeyboardMacros",
-          { params: { macros: macrosWithSortOrder } },
-          (response: JsonRpcResponse) => {
-            resolve(response);
-          },
-        );
-      });
-
-      if (response.error) {
-        console.error("Error saving macros:", response.error);
-        const errorMessage =
-          typeof response.error.data === "string"
-            ? response.error.data
-            : response.error.message || "Failed to save macros";
-        throw new Error(errorMessage);
-      }
+      await rpc.call<void>("setKeyboardMacros", { params: { macros: macrosWithSortOrder } });
 
       // Only update the store if the request was successful
       set({ macros: macrosWithSortOrder });
@@ -792,3 +709,21 @@ export const useFailsafeModeStore = create<FailsafeModeState>(set => ({
   reason: "",
   setFailsafeMode: (active, reason) => set({ isFailsafeMode: active, reason }),
 }));
+
+// Bind synchronously when the channel opens so initial device events are not
+// lost while React is rendering, even when no component is awaiting a reply.
+export const rpc = new JsonRpcClient(
+  () => {
+    const { isFailsafeMode, reason } = useFailsafeModeStore.getState();
+    return isFailsafeMode ? reason : "";
+  },
+  () => useRTCStore.getState().setRpcDataChannel(null),
+);
+
+useRTCStore.subscribe((state, previous) => {
+  if (state.rpcDataChannel === previous.rpcDataChannel) return;
+  rpc.setChannel(state.rpcDataChannel);
+  // Healthy backends don't send a failsafe notification on connect.
+  const failsafe = useFailsafeModeStore.getState();
+  if (state.rpcDataChannel && failsafe.isFailsafeMode) failsafe.setFailsafeMode(false, "");
+});

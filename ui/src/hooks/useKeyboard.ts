@@ -28,7 +28,7 @@ export interface MacroStep {
 export type MacroSteps = MacroStep[];
 
 export default function useKeyboard() {
-  const { send } = useJsonRpc();
+  const { send, call } = useJsonRpc();
   const rpcDataChannel = useRTCStore(s => s.rpcDataChannel);
   const hidChannel = useRTCStore(s => s.rpcHidChannel);
   const setKeysDownState = useHidStore(s => s.setKeysDownState);
@@ -55,7 +55,7 @@ export default function useKeyboard() {
     async (keys: number[], modifier: number) => {
       send("keyboardReport", { keys, modifier }, (resp: JsonRpcResponse) => {
         if ("error" in resp) {
-          console.error(`Failed to send keyboard report ${keys} ${modifier}`, resp.error);
+          return console.error("Failed to send keyboard report", resp.error);
         }
 
         // On older backends, we need to set the keysDownState manually since without the hidRpc API, the state doesn't trickle down from the backend
@@ -63,24 +63,6 @@ export default function useKeyboard() {
       });
     },
     [send, setKeysDownState],
-  );
-
-  const sendKeystrokeLegacy = useCallback(
-    async (keys: number[], modifier: number, ac?: AbortController) => {
-      return await new Promise<void>((resolve, reject) => {
-        const abortListener = () => {
-          reject(new Error("Keyboard report aborted"));
-        };
-
-        ac?.signal?.addEventListener("abort", abortListener);
-
-        send("keyboardReport", { keys, modifier }, params => {
-          if ("error" in params) return reject(params.error);
-          resolve();
-        });
-      });
-    },
-    [send],
   );
 
   const KEEPALIVE_INTERVAL = 50;
@@ -290,7 +272,13 @@ export default function useKeyboard() {
 
         // If the step has keys and/or modifiers, press them and hold for the delay
         if (keyValues.length > 0 || modifierMask > 0) {
-          promises.push(() => sendKeystrokeLegacy(keyValues, modifierMask, ac));
+          promises.push(() =>
+            call<void>(
+              "keyboardReport",
+              { keys: keyValues, modifier: modifierMask },
+              { signal: ac.signal },
+            ),
+          );
           promises.push(() => resetKeyboardState());
           promises.push(() => sleep(step.delay || 100));
         }
@@ -325,7 +313,7 @@ export default function useKeyboard() {
           });
       });
     },
-    [sendKeystrokeLegacy, resetKeyboardState, setAbortController],
+    [call, resetKeyboardState, setAbortController],
   );
 
   const executeMacro = useCallback(
