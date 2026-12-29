@@ -242,7 +242,7 @@ func LoadConfig() {
 			logger.Warn().Err(err).Msg("invalid VU routes; disabling outputs")
 			cfg.VU = defaultVUConfig()
 		}
-		if err := cfg.Video.Tuning.Validate(); err != nil {
+		if err := cfg.Video.Validate(); err != nil {
 			logger.Warn().Err(err).Msg("invalid video settings; using defaults")
 			cfg.Video.Tuning = videostream.DefaultTuning()
 		}
