@@ -12,8 +12,6 @@ import { Button } from "@components/Button";
 import Container from "@components/Container";
 import { ToolbarPopoverPanel } from "@components/ToolbarPopoverPanel";
 import PasteModal from "@components/popovers/PasteModal";
-// deprecated: WakeOnLan feature removed from action bar
-// import WakeOnLanModal from "@components/popovers/WakeOnLan/Index";
 import MountPopopover from "@components/popovers/MountPopover";
 import ExtensionPopover from "@components/popovers/ExtensionPopover";
 import { ATXPowerControlBadge } from "@components/ATXPowerControlBadge";
@@ -125,60 +123,6 @@ export default function Actionbar({
               </ToolbarPopoverPanel>
             </Popover>
           </div>
-          {/* deprecated: Wake on LAN button removed from action bar
-          <div>
-            <Popover>
-              <PopoverButton as={Fragment}>
-                <Button
-                  size="XS"
-                  theme="light"
-                  text={m.action_bar_wake_on_lan()}
-                  onClick={() => {
-                    setDisableVideoFocusTrap(true);
-                  }}
-                  LeadingIcon={({ className }) => (
-                    <svg
-                      className={className}
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="m15 20 3-3h2a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2l3 3z" />
-                      <path d="M6 8v1" />
-                      <path d="M10 8v1" />
-                      <path d="M14 8v1" />
-                      <path d="M18 8v1" />
-                    </svg>
-                  )}
-                />
-              </PopoverButton>
-              <PopoverPanel
-                anchor="bottom start"
-                transition
-                style={{
-                  transitionProperty: "opacity",
-                }}
-                className={cx(
-                  "z-10 flex w-[420px] origin-top flex-col overflow-visible!",
-                  "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
-                )}
-              >
-                {({ open }) => {
-                  checkIfStateChanged(open);
-                  return (
-                    <div className="mx-auto w-full max-w-xl">
-                      <WakeOnLanModal />
-                    </div>
-                  );
-                }}
-              </PopoverPanel>
-            </Popover>
-          </div>
-          */}
           <div className="hidden lg:block">
             <Button
               size="XS"

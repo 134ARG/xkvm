@@ -20,12 +20,9 @@ var (
 	jsonRpcLogger   = logging.GetSubsystemLogger("jsonrpc")
 	hidRPCLogger    = logging.GetSubsystemLogger("hidrpc")
 	websecureLogger = logging.GetSubsystemLogger("websecure")
-	// otaLogger       = logging.GetSubsystemLogger("ota")
-	serialLogger   = logging.GetSubsystemLogger("serial")
-	terminalLogger = logging.GetSubsystemLogger("terminal")
-	// displayLogger  = logging.GetSubsystemLogger("display")
-	// wolLogger = logging.GetSubsystemLogger("wol") // deprecated: Wake on LAN feature
-	usbLogger = logging.GetSubsystemLogger("usb")
+	serialLogger    = logging.GetSubsystemLogger("serial")
+	terminalLogger  = logging.GetSubsystemLogger("terminal")
+	usbLogger       = logging.GetSubsystemLogger("usb")
 	// external components
 	ginLogger = logging.GetSubsystemLogger("gin")
 )

@@ -167,24 +167,6 @@ export async function callJsonRpc<T = unknown>(
   throw new Error("Unexpected error in callJsonRpc");
 }
 
-// Specific network settings API calls
-
-/**
- * @deprecated Network configuration is read-only. Use getNetworkState() instead.
- * This function is kept for backward compatibility but will be removed in a future version.
- */
-export async function getNetworkSettings() {
-  console.warn("getNetworkSettings is deprecated - use getNetworkState instead");
-  const response = await callJsonRpc({ method: "getNetworkSettings" });
-  if (response.error) {
-    throw new Error(response.error.message);
-  }
-  return response.result;
-}
-
-// Note: setNetworkSettings and renewDHCPLease are disabled in read-only mode
-// They will return errors from the backend
-
 export async function getNetworkState() {
   const response = await callJsonRpc({ method: "getNetworkState" });
   if (response.error) {
@@ -285,30 +267,6 @@ export async function cancelBackendUpdate() {
   // No-op on the backend once the install has started.
   const response = await callJsonRpc<void>({
     method: "cancelBackendUpdate",
-    maxAttempts: 1,
-    attemptTimeoutMs: UPDATE_STATUS_RPC_TIMEOUT_MS,
-  });
-  if (response.error) throw response.error;
-  return response.result;
-}
-
-export type UpdateComponent = "app" | "system";
-export type UpdateComponents = Partial<Record<UpdateComponent, string>>;
-
-export interface updateParams {
-  components?: UpdateComponents;
-}
-
-export async function checkUpdateComponents(params: updateParams, includePreRelease: boolean) {
-  const response = await callJsonRpc<SystemVersionInfo>({
-    method: "checkUpdateComponents",
-    params: {
-      params,
-      includePreRelease,
-    },
-    // maxAttempts is set to 1,
-    // because it currently retry for all errors,
-    // and we don't want to retry if the error is not a network error
     maxAttempts: 1,
     attemptTimeoutMs: UPDATE_STATUS_RPC_TIMEOUT_MS,
   });

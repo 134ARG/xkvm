@@ -128,13 +128,6 @@ func initNetwork() error {
 	return nil
 }
 
-// func setHostname(nm *nmlite.NetworkManager, hostname, domain string) error {
-// 	// Hostname setting disabled on full Linux systems
-// 	// Hostname management should be handled by the OS
-// 	networkLogger.Info().Str("hostname", hostname).Str("domain", domain).Msg("hostname setting disabled - use OS hostname management")
-// 	return fmt.Errorf("hostname setting is disabled - use OS hostname management tools (hostnamectl, etc.)")
-// }
-
 func rpcGetNetworkState() *types.RpcInterfaceState {
 	state, _ := networkManager.GetInterfaceState(NetIfName)
 	return state.ToRpcInterfaceState()
@@ -166,13 +159,6 @@ func rpcRenewDHCPLease() error {
 	networkLogger.Warn().Msg("DHCP lease renewal is disabled - use OS DHCP client management")
 	return fmt.Errorf("DHCP lease renewal is read-only - use OS DHCP client (dhclient, NetworkManager, etc.)")
 }
-
-// func rpcToggleDHCPClient() error {
-// 	// DHCP client switching is read-only on full Linux systems
-// 	// DHCP client management should be handled by the OS
-// 	networkLogger.Warn().Msg("DHCP client switching is disabled - use OS network management")
-// 	return fmt.Errorf("DHCP client switching is read-only - use OS network management tools")
-// }
 
 func rpcGetPublicIPAddresses(_ bool) ([]RpcPublicIP, error) {
 	now := time.Now()

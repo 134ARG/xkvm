@@ -88,11 +88,10 @@ Open `http://<device-ip>` in your browser.
 │   │   └── proto/            # gRPC protocol definitions
 │   ├── usbgadget/            # USB gadget management
 │   ├── network/              # Network monitoring
-│   ├── ota/                  # Update system (legacy)
+│   ├── debupdate/            # Backend package downloads and verification
 │   └── ...                   # Other internal packages
 ├── pkg/                      # Public packages
-│   ├── nmlite/               # Network monitoring lite
-│   └── myip/                 # IP detection
+│   └── nmlite/               # Read-only network monitoring
 ├── ui/                       # React frontend
 │   ├── src/                  # Source code
 │   │   ├── routes/           # Pages

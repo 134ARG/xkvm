@@ -41,8 +41,6 @@ import WebRTCVideo from "@components/WebRTCVideo";
 import DashboardNavbar from "@components/Header";
 const ConnectionStatsSidebar = lazy(() => import("@components/sidebar/connectionStats"));
 const Terminal = lazy(() => import("@components/Terminal"));
-// OTA update progress card disabled
-// const UpdateInProgressStatusCard = lazy(() => import("@components/UpdateInProgressStatusCard"));
 import Modal from "@components/Modal";
 import { FailSafeModeOverlay } from "@components/FailSafeModeOverlay";
 import {
@@ -50,7 +48,6 @@ import {
   LoadingConnectionOverlay,
   PeerConnectionDisconnectedOverlay,
 } from "@components/VideoOverlay";
-import { FeatureFlagProvider } from "@providers/FeatureFlagProvider";
 import { m } from "@localizations/messages.js";
 import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
 import useKeyboard from "@hooks/useKeyboard";
@@ -153,7 +150,6 @@ export default function KvmIdRoute() {
   const [connectionFailed, setConnectionFailed] = useState(false);
 
   const navigate = useNavigate();
-  // const { otaState, setOtaState, setModalView } = useUpdateStore();
 
   const [loadingMessage, setLoadingMessage] = useState(m.connecting_to_device());
   const cleanupAndStopReconnecting = useCallback(
@@ -606,7 +602,6 @@ export default function KvmIdRoute() {
   // Mouse handler for E2E tests
   const { reportAbsMouseEvent, rpcHidReady } = useHidRpc();
 
-  // const [hasUpdated, setHasUpdated] = useState(false);
   const { navigateTo } = useDeviceUiNavigation();
 
   function onJsonRpcRequest(resp: JsonRpcRequest) {
@@ -642,39 +637,6 @@ export default function KvmIdRoute() {
       console.debug("Setting key down state:", downState);
       setKeysDownState(downState);
     }
-
-    // OTA state handling disabled
-    /*
-    if (resp.method === "otaState") {
-      const otaState = resp.params as OtaState;
-      console.debug("Setting OTA state", otaState);
-      setOtaState(otaState);
-
-      if (otaState.updating === true) {
-        setHasUpdated(true);
-      }
-
-      if (hasUpdated && otaState.updating === false) {
-        setHasUpdated(false);
-
-        if (otaState.error) {
-          setModalView("error");
-          navigateTo("/settings/general/update");
-          return;
-        }
-
-        // This is to prevent the otaState from handling page refreshes after an update
-        // We've recently implemented a new general rebooting flow, so we don't need to handle this specific ota-rebooting case
-        // However, with old devices, we wont get the `willReboot` message, so we need to keep this for backwards compatibility
-        // only for the cloud version with an old device
-
-        const currentUrl = new URL(window.location.href);
-        currentUrl.search = "";
-        currentUrl.searchParams.set("updateSuccess", "true");
-        window.location.href = currentUrl.toString();
-      }
-    }
-    */
 
     if (resp.method === "failsafeMode") {
       const { active, reason } = resp.params as { active: boolean; reason: string };
@@ -766,17 +728,6 @@ export default function KvmIdRoute() {
     });
   }, [rpcDataChannel, send, setKeysDownState, setHidRpcDisabled]);
 
-  // OTA update success handling disabled
-  /*
-  // When the update is successful, we need to refresh the client javascript and show a success modal
-  useEffect(() => {
-    if (queryParams.get("updateSuccess")) {
-      navigateTo("/settings/general/update", { state: { updateSuccess: true } });
-    }
-  }, [navigate, navigateTo, queryParams, setModalView, setQueryParams]);
-  */
-
-  // System update
   const [kvmTerminal, setKvmTerminal] = useState<RTCDataChannel | null>(null);
   const [serialConsole, setSerialConsole] = useState<RTCDataChannel | null>(null);
 
@@ -848,22 +799,7 @@ export default function KvmIdRoute() {
   ]);
 
   return (
-    <FeatureFlagProvider appVersion={appVersion}>
-      {/* OTA update progress card disabled
-      {!outlet && otaState.updating && (
-        <AnimatePresence>
-          <motion.div
-            className="pointer-events-none fixed inset-0 top-16 z-10 mx-auto flex h-full w-full max-w-xl translate-y-8 items-start justify-center"
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.3, ease: "easeInOut" }}
-          >
-            <UpdateInProgressStatusCard />
-          </motion.div>
-        </AnimatePresence>
-      )}
-      */}
+    <>
       <div className="relative h-full">
         <FocusTrap
           paused={outlet !== null || disableVideoFocusTrap || statusPopoverOpen}
@@ -935,7 +871,7 @@ export default function KvmIdRoute() {
       {serialConsole && (
         <Terminal type="serial" dataChannel={serialConsole} title={m.serial_console()} />
       )}
-    </FeatureFlagProvider>
+    </>
   );
 }
 

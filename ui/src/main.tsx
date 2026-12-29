@@ -48,10 +48,6 @@ const SettingsAdvancedRoute = lazy(() => import("@routes/devices.$id.settings.ad
 const SettingsVideoRoute = lazy(() => import("@routes/devices.$id.settings.video"));
 const SettingsAppearanceRoute = lazy(() => import("@routes/devices.$id.settings.appearance"));
 const SettingsGeneralIndexRoute = lazy(() => import("@routes/devices.$id.settings.general._index"));
-// OTA update route disabled
-// const SettingsGeneralUpdateRoute = lazy(
-//   () => import("@routes/devices.$id.settings.general.update"),
-// );
 const SettingsNetworkRoute = lazy(() => import("@routes/devices.$id.settings.network"));
 const SettingsHostEventsRoute = lazy(() => import("@routes/devices.$id.settings.events"));
 const SettingsHardwareRoute = lazy(() => import("@routes/devices.$id.settings.hardware"));

@@ -38,9 +38,6 @@
       "@hooks/*": [
         "./src/hooks/*"
       ],
-      "@providers/*": [
-        "./src/providers/*"
-      ],
       "@assets/*": [
         "./src/assets/*"
       ],

@@ -7,9 +7,6 @@ import { GridCard } from "@components/Card";
 import { HostEventsPopover } from "@components/HostEventsPopover";
 import { GitHubIcon } from "@components/Icons";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { useVersion } from "@hooks/useVersion";
-import { useDeviceStore } from "@hooks/stores";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
@@ -33,9 +30,6 @@ function OverlayContent({ children }: OverlayContentProps) {
 
 export function FailSafeModeOverlay({ reason }: FailSafeModeOverlayProps) {
   const { send } = useJsonRpc();
-  useDeviceUiNavigation();
-  useVersion();
-  useDeviceStore();
   const [isDownloadingLogs, setIsDownloadingLogs] = useState(false);
 
   const getReasonCopy = () => {
@@ -91,13 +85,6 @@ export function FailSafeModeOverlay({ reason }: FailSafeModeOverlayProps) {
     });
   };
 
-  // OTA downgrade functionality disabled
-  /*
-  const handleDowngrade = () => {
-    navigateTo(`/settings/general/update?custom_app_version=${DOWNGRADE_VERSION}`);
-  };
-  */
-
   return (
     <AnimatePresence>
       <motion.div
@@ -136,14 +123,6 @@ export function FailSafeModeOverlay({ reason }: FailSafeModeOverlayProps) {
                     />
 
                     <HostEventsPopover recovery />
-                    {/* OTA downgrade button disabled
-                    <Button
-                      size="SM"
-                      onClick={handleDowngrade}
-                      theme="light"
-                      text={`Downgrade to v${DOWNGRADE_VERSION}`}
-                    />
-                    */}
                   </div>
                 </div>
               </div>

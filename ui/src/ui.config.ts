@@ -12,8 +12,6 @@ export const CLOUD_BACKWARDS_COMPATIBLE_VERSION =
 
 export const CLOUD_ENABLE_VERSIONED_UI = toBoolean(import.meta.env.VITE_CLOUD_ENABLE_VERSIONED_UI);
 
-export const DOWNGRADE_VERSION = import.meta.env.VITE_DOWNGRADE_VERSION || "0.4.8";
-
 // For native mode, get URL from config store dynamically
 // This is a getter function that retrieves the current connection URL
 export const getDeviceAPI = (): string => {

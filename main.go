@@ -12,7 +12,6 @@ import (
 	"github.com/gwatts/rootcerts"
 )
 
-// var appCtx context.Context
 var procPrefix string = "xkvm: [app]"
 
 func setProcTitle(status string) {
@@ -67,9 +66,6 @@ func Main() {
 		Int("ca_certs_loaded", len(rootcerts.Certs())).
 		Msg("loaded Root CA certificates")
 
-	// OTA functionality disabled
-	// initOta()
-
 	http.DefaultClient.Timeout = 1 * time.Minute
 
 	// Initialize network
@@ -100,43 +96,6 @@ func Main() {
 	// start video sleep mode timer
 	startVideoSleepModeTicker()
 
-	// OTA auto-update functionality disabled
-	/*
-		go func() {
-			// wait for 15 minutes before starting auto-update checks
-			// this is to avoid interfering with initial setup processes
-			// and to ensure the system is stable before checking for updates
-			time.Sleep(15 * time.Minute)
-
-			for {
-				logger.Info().Bool("auto_update_enabled", config.AutoUpdateEnabled).Msg("auto-update check")
-				if !config.AutoUpdateEnabled {
-					logger.Debug().Msg("auto-update disabled")
-					time.Sleep(5 * time.Minute) // we'll check if auto-updates are enabled in five minutes
-					continue
-				}
-
-				if getCurrentSession() != nil {
-					logger.Debug().Msg("skipping update since a session is active")
-					time.Sleep(1 * time.Minute)
-					continue
-				}
-
-				includePreRelease := config.IncludePreRelease
-				err = otaState.TryUpdate(context.Background(), ota.UpdateParams{
-					DeviceID:          GetDeviceID(),
-					IncludePreRelease: includePreRelease,
-				})
-				if err != nil {
-					logger.Warn().Err(err).Msg("failed to auto update")
-				}
-
-				time.Sleep(1 * time.Hour)
-			}
-		}()
-	*/
-
-	//go RunFuseServer()
 	go RunWebServer()
 
 	go RunWebSecureServer()
@@ -144,9 +103,6 @@ func Main() {
 	if config.TLSMode != "" {
 		startWebSecureServer()
 	}
-
-	// As websocket client already checks if the cloud token is set, we can start it here.
-	// go RunWebsocketClient()
 
 	initSerialPort()
 	initHostMetricsListener()
@@ -171,15 +127,4 @@ func Main() {
 			usbLogger.Warn().Err(err).Msg("failed to close USB gadget")
 		}
 	}
-	//if fuseServer != nil {
-	//	err := setMassStorageImage(" ")
-	//	if err != nil {
-	//		logger.Infof("Failed to unmount mass storage image: %v", err)
-	//	}
-	//	err = fuseServer.Unmount()
-	//	if err != nil {
-	//		logger.Infof("Failed to unmount fuse: %v", err)
-	//	}
-
-	// os.Exit(0)
 }

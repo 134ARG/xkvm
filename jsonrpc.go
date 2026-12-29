@@ -211,18 +211,6 @@ func rpcSetVideoCodec(codec int32) error {
 	return rpcSetVideoTuning(map[string]any{"video_codec": codec})
 }
 
-// func rpcGetAutoUpdateState() (bool, error) {
-// 	return config.AutoUpdateEnabled, nil
-// }
-
-// func rpcSetAutoUpdateState(enabled bool) (bool, error) {
-// 	config.AutoUpdateEnabled = enabled
-// 	if err := SaveConfig(); err != nil {
-// 		return config.AutoUpdateEnabled, fmt.Errorf("failed to save config: %w", err)
-// 	}
-// 	return enabled, nil
-// }
-
 func rpcGetEDID() (string, error) {
 	resp, err := nativeInstance.VideoGetEDID()
 	if err != nil {
@@ -403,10 +391,6 @@ func asError(value reflect.Value) (bool, error) {
 	}
 	return false, nil
 }
-
-// func rpcIsUpdatePending() (bool, error) {
-// 	return otaState.IsUpdatePending(), nil
-// }
 
 func rpcGetUsbEmulationState() (bool, error) {
 	return gadget.IsUDCBound()
@@ -1059,38 +1043,25 @@ var rpcHandlers = map[string]RPCHandler{
 	"setJigglerConfig":     {Func: rpcSetJigglerConfig, Params: []string{"jigglerConfig"}},
 	"getJigglerConfig":     {Func: rpcGetJigglerConfig},
 	"getTimezones":         {Func: rpcGetTimezones},
-	// deprecated: Wake on LAN feature
-	// "sendWOLMagicPacket":     {Func: rpcSendWOLMagicPacket, Params: []string{"macAddress"}},
-	"setVideoTuning": {Func: rpcSetVideoTuning, Params: []string{"settings"}},
-	"getVideoCodec":  {Func: rpcGetVideoCodec},
-	"setVideoCodec":  {Func: rpcSetVideoCodec, Params: []string{"codec"}},
-	// OTA RPC handlers disabled
-	// "getAutoUpdateState":     {Func: rpcGetAutoUpdateState},
-	// "setAutoUpdateState":     {Func: rpcSetAutoUpdateState, Params: []string{"enabled"}},
+
+	"setVideoTuning":    {Func: rpcSetVideoTuning, Params: []string{"settings"}},
+	"getVideoCodec":     {Func: rpcGetVideoCodec},
+	"setVideoCodec":     {Func: rpcSetVideoCodec, Params: []string{"codec"}},
 	"getEDID":           {Func: rpcGetEDID},
 	"setEDID":           {Func: rpcSetEDID, Params: []string{"edid"}},
 	"getVideoLogStatus": {Func: rpcGetVideoLogStatus},
 	"getVideoSleepMode": {Func: rpcGetVideoSleepMode},
 	"setVideoSleepMode": {Func: rpcSetVideoSleepMode, Params: []string{"duration"}},
-	// OTA RPC handlers disabled (except getLocalVersion which just reads version info)
-	// "getDevChannelState":     {Func: rpcGetDevChannelState},
-	// "setDevChannelState":     {Func: rpcSetDevChannelState, Params: []string{"enabled"}},
+
 	"getLocalVersion":        {Func: rpcGetLocalVersion},
 	"checkBackendUpdate":     {Func: rpcCheckBackendUpdate},
 	"getBackendUpdateStatus": {Func: rpcGetBackendUpdateStatus},
 	"tryUpdateBackend":       {Func: rpcTryUpdateBackend},
 	"cancelBackendUpdate":    {Func: rpcCancelBackendUpdate},
-	// "getUpdateStatus":        {Func: rpcGetUpdateStatus},
-	// "checkUpdateComponents":  {Func: rpcCheckUpdateComponents, Params: []string{"params", "includePreRelease"}},
-	// "getUpdateStatusChannel": {Func: rpcGetUpdateStatusChannel},
-	// "tryUpdate":              {Func: rpcTryUpdate},
-	// "tryUpdateComponents":    {Func: rpcTryUpdateComponents, Params: []string{"params", "includePreRelease", "resetConfig"}},
-	// Developer mode and SSH key management RPC handlers removed - not needed on full Linux systems
+
 	"getTLSState": {Func: rpcGetTLSState},
 	"setTLSState": {Func: rpcSetTLSState, Params: []string{"state"}},
-	// "getUsbGadgetHealth": {Func: rpcGetUsbGadgetHealth},
-	// OTA RPC handler disabled
-	// "isUpdatePending":        {Func: rpcIsUpdatePending},
+
 	"getUsbEmulationState":   {Func: rpcGetUsbEmulationState},
 	"setUsbEmulationState":   {Func: rpcSetUsbEmulationState, Params: []string{"enabled"}},
 	"getUsbConfig":           {Func: rpcGetUsbConfig},
@@ -1103,9 +1074,6 @@ var rpcHandlers = map[string]RPCHandler{
 	"listStorageFiles":       {Func: rpcListStorageFiles},
 	"deleteStorageFile":      {Func: rpcDeleteStorageFile, Params: []string{"filename"}},
 	"startStorageFileUpload": {Func: rpcStartStorageFileUpload, Params: []string{"filename", "size"}},
-	// deprecated: Wake on LAN feature
-	// "getWakeOnLanDevices":    {Func: rpcGetWakeOnLanDevices},
-	// "setWakeOnLanDevices":    {Func: rpcSetWakeOnLanDevices, Params: []string{"params"}},
 	"resetConfig":            {Func: rpcResetConfig},
 	"getDCPowerState":        {Func: rpcGetDCPowerState},
 	"setDCPowerState":        {Func: rpcSetDCPowerState, Params: []string{"enabled"}},

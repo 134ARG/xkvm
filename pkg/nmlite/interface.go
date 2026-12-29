@@ -29,10 +29,6 @@ type InterfaceManager struct {
 	linkState *link.Link
 	stateMu   sync.RWMutex
 
-	// Network components - removed in read-only mode
-	// staticConfig *StaticConfigManager
-	// dhcpClient   *DHCPClient
-
 	// Callbacks
 	onStateChange     func(state types.InterfaceState)
 	onConfigChange    func(config *types.NetworkConfig)
@@ -310,8 +306,6 @@ func (im *InterfaceManager) SetOnDHCPLeaseChange(callback func(lease *types.DHCP
 	im.onDHCPLeaseChange = callback
 }
 
-// Read-only mode: all apply/disable methods removed
-
 func (im *InterfaceManager) handleLinkStateChange(link *link.Link) {
 	{
 		im.stateMu.Lock()
@@ -366,23 +360,3 @@ func (im *InterfaceManager) monitorInterfaceState() {
 		}
 	}
 }
-
-// // updateStateFromDHCPLease updates the state from a DHCP lease
-// func (im *InterfaceManager) updateStateFromDHCPLease(lease *types.DHCPLease) {
-// 	family := link.AfInet
-
-// 	im.stateMu.Lock()
-// 	if lease.IsIPv6() {
-// 		im.state.DHCPLease6 = lease
-// 		family = link.AfInet6
-// 	} else {
-// 		im.state.DHCPLease4 = lease
-// 	}
-// 	im.stateMu.Unlock()
-
-// 	// Read-only mode: don't update resolv.conf
-// 	im.logger.Debug().
-// 		Int("family", family).
-// 		Str("ip", lease.IPAddress.String()).
-// 		Msg("DHCP lease updated in state (read-only mode)")
-// }

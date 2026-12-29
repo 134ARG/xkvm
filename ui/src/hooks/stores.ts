@@ -58,11 +58,6 @@ export interface UIState {
   disableVideoFocusTrap: boolean;
   setDisableVideoFocusTrap: (enabled: boolean) => void;
 
-  // deprecated: Wake on LAN feature
-  isWakeOnLanModalVisible: boolean;
-  // deprecated: Wake on LAN feature
-  setWakeOnLanModalVisibility: (enabled: boolean) => void;
-
   toggleSidebarView: (view: AvailableSidebarViews) => void;
 
   isAttachedVirtualKeyboardVisible: boolean;
@@ -82,11 +77,6 @@ export const useUiStore = create<UIState>(set => ({
   statusPopoverOpen: false,
   disableVideoFocusTrap: false,
   setDisableVideoFocusTrap: (enabled: boolean) => set({ disableVideoFocusTrap: enabled }),
-
-  // deprecated: Wake on LAN feature
-  isWakeOnLanModalVisible: false,
-  // deprecated: Wake on LAN feature
-  setWakeOnLanModalVisibility: (enabled: boolean) => set({ isWakeOnLanModalVisible: enabled }),
 
   toggleSidebarView: view =>
     set(state => {
@@ -535,104 +525,6 @@ export const useUserStore = create<UserState>(set => ({
   setUser: user => set({ user }),
 }));
 
-export type UpdateModalViews =
-  | "loading"
-  | "updating"
-  | "upToDate"
-  | "updateAvailable"
-  | "updateCompleted"
-  | "error";
-
-export interface OtaState {
-  updating: boolean;
-  error: string | null;
-
-  metadataFetchedAt: string | null;
-
-  // App update
-  appUpdatePending: boolean;
-
-  appDownloadProgress: number;
-  appDownloadFinishedAt: string | null;
-
-  appVerificationProgress: number;
-  appVerifiedAt: string | null;
-
-  appUpdateProgress: number;
-  appUpdatedAt: string | null;
-
-  // System update
-  systemUpdatePending: boolean;
-
-  systemDownloadProgress: number;
-  systemDownloadFinishedAt: string | null;
-
-  systemVerificationProgress: number;
-  systemVerifiedAt: string | null;
-
-  systemUpdateProgress: number;
-  systemUpdatedAt: string | null;
-}
-
-export interface UpdateState {
-  isUpdatePending: boolean;
-  setIsUpdatePending: (isPending: boolean) => void;
-
-  updateDialogHasBeenMinimized: boolean;
-  setUpdateDialogHasBeenMinimized: (hasBeenMinimized: boolean) => void;
-
-  otaState: OtaState;
-  setOtaState: (state: OtaState) => void;
-
-  modalView: UpdateModalViews;
-  setModalView: (view: UpdateModalViews) => void;
-
-  updateErrorMessage: string | null;
-  setUpdateErrorMessage: (errorMessage: string) => void;
-
-  shouldReload: boolean;
-  setShouldReload: (reloadRequired: boolean) => void;
-}
-
-export const useUpdateStore = create<UpdateState>(set => ({
-  isUpdatePending: false,
-  setIsUpdatePending: (isPending: boolean) => set({ isUpdatePending: isPending }),
-
-  setOtaState: state => set({ otaState: state }),
-  otaState: {
-    updating: false,
-    error: null,
-    metadataFetchedAt: null,
-    appUpdatePending: false,
-    systemUpdatePending: false,
-    appDownloadProgress: 0,
-    appDownloadFinishedAt: null,
-    appVerificationProgress: 0,
-    appVerifiedAt: null,
-    systemDownloadProgress: 0,
-    systemDownloadFinishedAt: null,
-    systemVerificationProgress: 0,
-    systemVerifiedAt: null,
-    appUpdateProgress: 0,
-    appUpdatedAt: null,
-    systemUpdateProgress: 0,
-    systemUpdatedAt: null,
-  },
-
-  updateDialogHasBeenMinimized: false,
-  setUpdateDialogHasBeenMinimized: (hasBeenMinimized: boolean) =>
-    set({ updateDialogHasBeenMinimized: hasBeenMinimized }),
-
-  modalView: "loading",
-  setModalView: (view: UpdateModalViews) => set({ modalView: view }),
-
-  updateErrorMessage: null,
-  setUpdateErrorMessage: (errorMessage: string) => set({ updateErrorMessage: errorMessage }),
-
-  shouldReload: false,
-  setShouldReload: (reloadRequired: boolean) => set({ shouldReload: reloadRequired }),
-}));
-
 export type UsbConfigModalViews = "updateUsbConfig" | "updateUsbConfigSuccess";
 
 export interface UsbConfigModalState {
@@ -763,45 +655,6 @@ export interface NetworkState {
   setNetworkState: (state: NetworkState) => void;
   setDhcpLease: (lease: NetworkState["dhcp_lease"]) => void;
   setDhcpLeaseExpiry: (expiry: Date) => void;
-}
-
-export type IPv6Mode =
-  | "disabled"
-  | "slaac"
-  | "dhcpv6"
-  | "slaac_and_dhcpv6"
-  | "static"
-  | "link_local"
-  | "unknown";
-export type IPv4Mode = "disabled" | "static" | "dhcp" | "unknown";
-export type LLDPMode = "disabled" | "basic" | "all" | "unknown";
-export type mDNSMode = "disabled" | "auto" | "ipv4_only" | "ipv6_only" | "unknown";
-
-export interface IPv4StaticConfig {
-  address: string;
-  netmask: string;
-  gateway: string;
-  dns: string[];
-}
-
-export interface IPv6StaticConfig {
-  prefix: string;
-  gateway: string;
-  dns: string[];
-}
-
-export interface NetworkSettings {
-  dhcp_client: string;
-  hostname: string | null;
-  domain: string | null;
-  http_proxy: string | null;
-  ipv4_mode: IPv4Mode;
-  ipv4_static?: IPv4StaticConfig;
-  ipv6_mode: IPv6Mode;
-  ipv6_static?: IPv6StaticConfig;
-  lldp_mode: LLDPMode;
-  lldp_tx_tlvs: string[];
-  mdns_mode: mDNSMode;
 }
 
 export const useNetworkStateStore = create<NetworkState>((set, get) => ({

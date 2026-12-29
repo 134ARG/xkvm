@@ -57,15 +57,6 @@ func mountATXControl() error {
 	return nil
 }
 
-// func unmountATXControl() error {
-// 	serialLogger.Info().Msg("ATX control unmounting")
-// 	if atxStopChan != nil {
-// 		close(atxStopChan)
-// 		atxStopChan = nil
-// 	}
-// 	return nil
-// }
-
 func runATXControl() {
 	scopedLogger := serialLogger.With().Str("service", "atx_control").Logger()
 	scopedLogger.Info().Msg("ATX control polling started")
@@ -370,12 +361,6 @@ func initSerialPort() {
 		_ = mountDCControl()
 	}
 }
-
-// func reopenSerialPort() error {
-// 	// Serial port control disabled - stub implementation
-// 	serialLogger.Info().Msg("Serial port reopen requested (stub implementation)")
-// 	return nil
-// }
 
 func handleSerialChannel(d *webrtc.DataChannel) {
 	scopedLogger := serialLogger.With().
