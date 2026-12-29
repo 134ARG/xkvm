@@ -25,25 +25,11 @@ var (
 	networkManager *nmlite.NetworkManager
 )
 
-type RpcNetworkSettings struct {
-	types.NetworkConfig
-}
-
 type RpcPublicIP struct {
 	Family      string     `json:"family"`
 	IPAddress   string     `json:"ip,omitempty"`
 	LastUpdated *time.Time `json:"last_updated,omitempty"`
 	Error       string     `json:"error,omitempty"`
-}
-
-func (s *RpcNetworkSettings) ToNetworkConfig() *types.NetworkConfig {
-	return &s.NetworkConfig
-}
-
-func toRpcNetworkSettings(config *types.NetworkConfig) *RpcNetworkSettings {
-	return &RpcNetworkSettings{
-		NetworkConfig: *config,
-	}
 }
 
 func getMdnsOptions() *mdns.MDNSOptions {
@@ -131,33 +117,6 @@ func initNetwork() error {
 func rpcGetNetworkState() *types.RpcInterfaceState {
 	state, _ := networkManager.GetInterfaceState(NetIfName)
 	return state.ToRpcInterfaceState()
-}
-
-func rpcGetNetworkSettings() *RpcNetworkSettings {
-	// Return minimal default settings for backward compatibility
-	// Actual network configuration should be read from rpcGetNetworkState()
-	return toRpcNetworkSettings(config.NetworkConfig)
-}
-
-// rpcGetNetworkSettingsDeprecated is a deprecated wrapper that logs a warning
-// Deprecated: Use rpcGetNetworkState() instead. Network config is read-only.
-func rpcGetNetworkSettingsDeprecated() *RpcNetworkSettings {
-	networkLogger.Warn().Msg("getNetworkSettings is deprecated - use getNetworkState instead")
-	return rpcGetNetworkSettings()
-}
-
-func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, error) {
-	// Network configuration is read-only on full Linux systems
-	// Network management should be handled by the OS (NetworkManager, systemd-networkd, etc.)
-	networkLogger.Warn().Msg("Network configuration changes are disabled - use OS network management tools")
-	return nil, fmt.Errorf("network configuration is read-only - use OS network management tools (NetworkManager, systemd-networkd, etc.)")
-}
-
-func rpcRenewDHCPLease() error {
-	// DHCP lease renewal is read-only on full Linux systems
-	// DHCP management should be handled by the OS
-	networkLogger.Warn().Msg("DHCP lease renewal is disabled - use OS DHCP client management")
-	return fmt.Errorf("DHCP lease renewal is read-only - use OS DHCP client (dhclient, NetworkManager, etc.)")
 }
 
 func rpcGetPublicIPAddresses(_ bool) ([]RpcPublicIP, error) {

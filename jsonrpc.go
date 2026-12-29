@@ -1023,10 +1023,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"setHostEventConfig": {Func: rpcSetHostEventConfig, Params: []string{"settings"}},
 	"getDeviceID":        {Func: rpcGetDeviceID},
 	"getNetworkState":    {Func: rpcGetNetworkState},
-	// "getNetworkSettings" is deprecated - network config is read-only, use getNetworkState instead
-	"getNetworkSettings":   {Func: rpcGetNetworkSettingsDeprecated},
-	"setNetworkSettings":   {Func: rpcSetNetworkSettings, Params: []string{"settings"}},
-	"renewDHCPLease":       {Func: rpcRenewDHCPLease},
+
 	"getKeyboardLedState":  {Func: rpcGetKeyboardLedState},
 	"getKeyDownState":      {Func: rpcGetKeysDownState},
 	"keyboardReport":       {Func: rpcKeyboardReport, Params: []string{"modifier", "keys"}},
