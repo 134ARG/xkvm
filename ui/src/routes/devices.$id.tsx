@@ -1,12 +1,5 @@
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  redirect,
-  useLoaderData,
-  useLocation,
-  useNavigate,
-  useOutlet,
-  useParams,
-} from "react-router";
+import { redirect, useLoaderData, useLocation, useOutlet, useParams } from "react-router";
 import type { LoaderFunction, LoaderFunctionArgs, Params } from "react-router";
 import { useInterval } from "usehooks-ts";
 import { FocusTrap } from "focus-trap-react";
@@ -146,10 +139,7 @@ export default function KvmIdRoute() {
   }, [transceiver, peerConnectionState, lowLatency]);
 
   const location = useLocation();
-  const isLegacySignalingEnabled = useRef(false);
   const [connectionFailed, setConnectionFailed] = useState(false);
-
-  const navigate = useNavigate();
 
   const [loadingMessage, setLoadingMessage] = useState(m.connecting_to_device());
   const cleanupAndStopReconnecting = useCallback(
@@ -160,12 +150,10 @@ export default function KvmIdRoute() {
       setConnectionFailed(true);
       if (pc) setPeerConnectionState(pc.connectionState);
       pc?.close();
-      signalingAttempts.current = 0;
     },
     [setPeerConnectionState],
   );
 
-  const signalingAttempts = useRef(0);
   const setRemoteSessionDescription = useCallback(
     async function setRemoteSessionDescription(
       pc: RTCPeerConnection,
@@ -217,7 +205,6 @@ export default function KvmIdRoute() {
     [cleanupAndStopReconnecting],
   );
 
-  const reconnectAttemptsRef = useRef(2000);
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
 
   const reconnectInterval = (attempt: number) => {
@@ -225,7 +212,7 @@ export default function KvmIdRoute() {
     return Math.min(500 * 2 ** attempt, 10000);
   };
 
-  const { sendMessage, getWebSocket } = useWebSocket(
+  const { sendMessage } = useWebSocket(
     isNative
       ? `${getDeviceAPI().replace("http", "ws")}/webrtc/signaling/client`
       : isOnDevice
@@ -234,16 +221,12 @@ export default function KvmIdRoute() {
     {
       heartbeat: true,
       retryOnError: true,
-      reconnectAttempts: reconnectAttemptsRef.current,
-      reconnectInterval: reconnectInterval,
+      shouldReconnect: () => true,
+      reconnectAttempts: 2000,
+      reconnectInterval,
       onReconnectStop: (numAttempts: number) => {
         console.debug("Reconnect stopped after ", numAttempts, "attempts");
         cleanupAndStopReconnecting();
-      },
-
-      shouldReconnect(event: WebSocketEventMap["close"]) {
-        console.debug("[Websocket] shouldReconnect", event);
-        return !isLegacySignalingEnabled.current;
       },
 
       onClose(event: WebSocketEventMap["close"]) {
@@ -260,41 +243,11 @@ export default function KvmIdRoute() {
         console.debug("[Websocket] onOpen");
       },
       onMessage(event: WebSocketEventMap["message"]) {
-        const message = event;
-        if (message.data === "pong") return;
+        if (event.data === "pong") return;
 
-        /*
-          Currently the signaling process is as follows:
-            After open, the other side will send a `device-metadata` message with the device version
-            If the device version is not set, we can assume the device is using the legacy signaling
-            Otherwise, we can assume the device is using the new signaling
-
-            If the device is using the legacy signaling, we close the websocket connection
-            and use the legacy HTTPSignaling function to get the remote session description
-
-            If the device is using the new signaling, we don't need to do anything special, but continue to use the websocket connection
-            to chat with the other peer about the connection
-        */
-
-        const parsedMessage = JSON.parse(message.data);
-
+        const parsedMessage = JSON.parse(event.data);
+        // Each connection, including a reconnect, starts with device metadata.
         if (parsedMessage.type === "device-metadata") {
-          const { deviceVersion } = parsedMessage.data;
-          console.debug("[Websocket] Received device-metadata message");
-          console.debug("[Websocket] Device version", deviceVersion);
-          // If the device version is not set, we can assume the device is using the legacy signaling
-          if (!deviceVersion) {
-            console.log("[Websocket] Device is using legacy signaling");
-
-            // Now we don't need the websocket connection anymore, as we've established that we need to use the legacy signaling
-            // which does everything over HTTP(at least from the perspective of the client)
-            isLegacySignalingEnabled.current = true;
-            getWebSocket()?.close();
-          } else {
-            console.log("[Websocket] Device is using new signaling");
-            isLegacySignalingEnabled.current = false;
-          }
-
           void setupPeerConnection();
           return;
         }
@@ -319,42 +272,6 @@ export default function KvmIdRoute() {
       sendMessage(JSON.stringify({ type, data }), false);
     },
     [sendMessage],
-  );
-
-  const legacyHTTPSignaling = useCallback(
-    async (pc: RTCPeerConnection) => {
-      const sd = btoa(JSON.stringify(pc.localDescription));
-
-      // Legacy mode == UI in cloud with updated code connecting to older device version.
-      // In device mode, old devices wont serve this JS, and on newer devices legacy mode wont be enabled
-      const sessionUrl = `${CLOUD_API}/webrtc/session`;
-
-      console.log("Trying to get remote session description");
-      setLoadingMessage(
-        m.getting_remote_session_description({ attempt: signalingAttempts.current + 1 }),
-      );
-      const res = await api.POST(sessionUrl, {
-        sd,
-        // When on device, we don't need to specify the device id, as it's already known
-        ...(isOnDevice || isNative ? {} : { id: params.id }),
-      });
-
-      const json = await res.json();
-      if (res.status === 401) return navigate(isOnDevice || isNative ? "/login-local" : "/login");
-      if (!res.ok) {
-        console.error("Error getting SDP", { status: res.status, json });
-        cleanupAndStopReconnecting(pc);
-        return;
-      }
-
-      console.debug("Successfully got Remote Session Description. Setting.");
-      setLoadingMessage(m.setting_remote_session_description());
-
-      const decodedSd = atob(json.sd);
-      const parsedSd = JSON.parse(decodedSd);
-      await setRemoteSessionDescription(pc, parsedSd);
-    },
-    [cleanupAndStopReconnecting, navigate, params.id, setRemoteSessionDescription],
   );
 
   const setupPeerConnection = useCallback(async () => {
@@ -397,12 +314,7 @@ export default function KvmIdRoute() {
         await pc.setLocalDescription(offer);
         if (pc !== useRTCStore.getState().peerConnection) return;
         const sd = btoa(JSON.stringify(pc.localDescription));
-        const isNewSignalingEnabled = isLegacySignalingEnabled.current === false;
-        if (isNewSignalingEnabled) {
-          sendWebRTCSignal("offer", { sd });
-        } else {
-          console.log("Legacy signaling. Waiting for ICE Gathering to complete...");
-        }
+        sendWebRTCSignal("offer", { sd });
       } catch (e) {
         console.error(`[setupPeerConnection] Error creating offer: ${e}`, new Date().toISOString());
         cleanupAndStopReconnecting(pc);
@@ -419,11 +331,6 @@ export default function KvmIdRoute() {
       if (pc.iceGatheringState === "complete") {
         console.debug("ICE Gathering completed");
         setLoadingMessage(m.ice_gathering_completed());
-
-        if (isLegacySignalingEnabled.current) {
-          // We can now start the https/ws connection to get the remote session description from the KVM device
-          legacyHTTPSignaling(pc);
-        }
       } else if (pc.iceGatheringState === "gathering") {
         console.debug("ICE Gathering Started");
         setLoadingMessage(m.gathering_ice_candidates());
@@ -489,7 +396,6 @@ export default function KvmIdRoute() {
   }, [
     cleanupAndStopReconnecting,
     iceConfig?.iceServers,
-    legacyHTTPSignaling,
     sendWebRTCSignal,
     setMediaStream,
     setPeerConnection,

@@ -18,7 +18,6 @@ interface LoaderData {
     name: string;
     online: boolean;
     lastSeen: string;
-    version: string;
   }[];
   user: User;
 }
@@ -92,7 +91,6 @@ export default function DevicesRoute() {
                       title={x.name ?? x.id}
                       lastSeen={x.lastSeen ? new Date(x.lastSeen) : null}
                       online={x.online}
-                      appVersion={x.version}
                     />
                   );
                 })}

@@ -19,7 +19,7 @@ import "./index.css";
 import { ExclamationTriangleIcon } from "@heroicons/react/16/solid";
 
 import { initTestHooks } from "@/test/testHooks";
-import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI, getDeviceAPI } from "@/ui.config";
+import { CLOUD_API, getDeviceAPI } from "@/ui.config";
 import api from "@/api";
 import Root from "@/root";
 import { m } from "@localizations/messages.js";
@@ -328,17 +328,6 @@ if (isOnDevice || isNative) {
       ],
     },
   ];
-
-  // if versioned UI is not enabled, we need to add a route that redirects to the non-versioned route
-  if (!CLOUD_ENABLE_VERSIONED_UI) {
-    routeObjects.unshift({
-      path: "v/:version/*",
-      element: <Root />,
-      loader: async ({ params }) => {
-        throw redirect(`/${params["*"]}`);
-      },
-    });
-  }
 
   router = createBrowserRouter(routeObjects, { basename: import.meta.env.BASE_URL });
 }

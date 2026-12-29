@@ -2,12 +2,10 @@ import { Link } from "react-router";
 import { MdConnectWithoutContact } from "react-icons/md";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { LuEllipsisVertical } from "react-icons/lu";
-import { useMemo } from "react";
 
 import Card from "@components/Card";
 import { Button, LinkButton } from "@components/Button";
 import { m } from "@localizations/messages.js";
-import { buildCloudUrl } from "@/utils";
 
 function getRelativeTimeString(date: Date | number, lang = navigator.language): string {
   // Allow dates or times to be passed
@@ -47,16 +45,12 @@ export default function KvmCard({
   id,
   online,
   lastSeen,
-  appVersion,
 }: {
   title: string;
   id: string;
   online: boolean;
   lastSeen: Date | null;
-  appVersion?: string;
 }) {
-  const kvmUrl = useMemo(() => buildCloudUrl(id, appVersion), [id, appVersion]);
-
   return (
     <Card>
       <div className="space-y-3 px-5 py-5">
@@ -94,8 +88,7 @@ export default function KvmCard({
                 LeadingIcon={MdConnectWithoutContact}
                 textAlign="center"
                 reloadDocument
-                target="_self"
-                to={kvmUrl}
+                to={`/devices/${id}`}
               />
             ) : (
               <Button

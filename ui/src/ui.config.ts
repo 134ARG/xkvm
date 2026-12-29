@@ -1,16 +1,6 @@
 import { useNativeConfig } from "@/stores/nativeConfigStore";
 
-const toBoolean = (value: string | undefined) => {
-  if (!value) return false;
-  return ["1", "true", "yes", "y"].includes(value.toLowerCase().trim());
-};
-
 export const CLOUD_API = import.meta.env.VITE_CLOUD_API;
-
-export const CLOUD_BACKWARDS_COMPATIBLE_VERSION =
-  import.meta.env.VITE_CLOUD_BACKWARDS_COMPATIBLE_VERSION || "0.5.0";
-
-export const CLOUD_ENABLE_VERSIONED_UI = toBoolean(import.meta.env.VITE_CLOUD_ENABLE_VERSIONED_UI);
 
 // For native mode, get URL from config store dynamically
 // This is a getter function that retrieves the current connection URL
