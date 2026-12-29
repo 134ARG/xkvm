@@ -34,16 +34,15 @@ func (d *rateTestDevice) VideoSetRateControl(_ float64, cbr bool, gop, maxReenco
 }
 
 func TestTuningRPC(t *testing.T) {
-	oldDevice, oldConfig, oldPath := nativeInstance, config, configPath
+	oldDevice := nativeInstance
 	oldSession := currentSessionPtr.Swap(nil)
 	defer func() {
-		nativeInstance, config, configPath = oldDevice, oldConfig, oldPath
+		nativeInstance = oldDevice
 		currentSessionPtr.Store(oldSession)
 	}()
 	dev := &rateTestDevice{}
 	nativeInstance = dev
-	configPath = filepath.Join(t.TempDir(), "video.json")
-	config = &Config{Tuning: videostream.DefaultTuning()}
+	useTestConfig(t, t.TempDir())
 	currentSessionPtr.Store(&Session{videoSender: videostream.NewSender(0, nil)})
 	settings := map[string]any{"video_quality_factor": float64(6000), "video_rate_control": "cbr", "video_gop": float64(120), "video_pacing_ms": float64(2), "video_playout_max_ms": nil}
 	call := func() error {
@@ -53,7 +52,7 @@ func TestTuningRPC(t *testing.T) {
 	if err := call(); err != nil {
 		t.Fatal(err)
 	}
-	if !config.PerformanceMode || config.VideoCodec != videostream.Auto || dev.calls != 1 || !dev.cbr || dev.lastGOP != 120 {
+	if !currentConfig().PerformanceMode || currentConfig().VideoCodec != videostream.Auto || dev.calls != 1 || !dev.cbr || dev.lastGOP != 120 {
 		t.Fatalf("expected one rate update: %+v", dev)
 	}
 	settings["video_pacing_ms"] = float64(4)
@@ -69,7 +68,7 @@ func TestTuningRPC(t *testing.T) {
 		t.Fatalf("bad persistence: %+v %v", restored.Tuning, err)
 	}
 	settings["video_playout_max_ms"] = float64(0)
-	if call() == nil || config.PlayoutMaxMS != nil {
+	if call() == nil || currentConfig().PlayoutMaxMS != nil {
 		t.Fatal("unnegotiated RTP extension was applied")
 	}
 	settings["video_playout_max_ms"] = nil
@@ -79,12 +78,12 @@ func TestTuningRPC(t *testing.T) {
 	}
 	settings["video_gop"] = float64(60)
 	dev.fail = true
-	if call() == nil || config.GOP != 120 {
+	if call() == nil || currentConfig().GOP != 120 {
 		t.Fatal("failed encoder change persisted")
 	}
 	dev.fail = false
 	configPath = t.TempDir()
-	if call() == nil || config.GOP != 120 || dev.lastGOP != 120 {
+	if call() == nil || currentConfig().GOP != 120 || dev.lastGOP != 120 {
 		t.Fatal("failed save did not roll back encoder")
 	}
 }
@@ -93,12 +92,12 @@ func (d *rateTestDevice) VideoStart() error { d.starts++; return nil }
 func (d *rateTestDevice) VideoStop() error  { d.stops++; return nil }
 
 func TestSessionVideoHardware(t *testing.T) {
-	oldDevice, oldConfig, oldPath, oldController := nativeInstance, config, configPath, encoderClock
+	oldDevice, oldController := nativeInstance, encoderClock
 	oldSession := currentSessionPtr.Swap(&Session{videoSender: videostream.NewSender(1, nil), videoCodec: 1, playout: videostream.Playout{ID: 5}})
 	oldState := lastVideoState.Swap(&native.VideoState{Ready: true})
 	oldCount := getActiveSessions()
 	defer func() {
-		nativeInstance, config, configPath, encoderClock = oldDevice, oldConfig, oldPath, oldController
+		nativeInstance, encoderClock = oldDevice, oldController
 		currentSessionPtr.Store(oldSession)
 		lastVideoState.Store(oldState)
 		actionSessions = oldCount
@@ -106,8 +105,7 @@ func TestSessionVideoHardware(t *testing.T) {
 	dev := &rateTestDevice{}
 	nativeInstance = dev
 	dir := t.TempDir()
-	configPath = filepath.Join(dir, "video.json")
-	config = &Config{Tuning: videostream.DefaultTuning()}
+	useTestConfig(t, dir)
 	for name, value := range map[string]string{"min_freq": "297000000", "max_freq": "400000000", "available_frequencies": "297000000 400000000", "cur_freq": "297000000"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
 			t.Fatal(err)
@@ -137,7 +135,7 @@ func TestSessionVideoHardware(t *testing.T) {
 	if dev.calls != 1 || dev.lastRetries != 1 || dev.lastGOP != 60 {
 		t.Fatal("rate changes not grouped")
 	}
-	if err := rpcSetVideoTuning(map[string]any{"video_max_reencode": 4, "video_playout_max_ms": 20}); err == nil || *config.PlayoutMaxMS != 0 {
+	if err := rpcSetVideoTuning(map[string]any{"video_max_reencode": 4, "video_playout_max_ms": 20}); err == nil || *currentConfig().PlayoutMaxMS != 0 {
 		t.Fatal("invalid patch leaked")
 	}
 	restoreNativeVideo()

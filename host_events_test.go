@@ -11,15 +11,14 @@ import (
 )
 
 func TestHostEventRPCOffline(t *testing.T) {
-	oldConfig, oldPath, oldLog := config, configPath, eventLog
+	oldLog := eventLog
 	session := currentSessionPtr.Swap(nil)
 	dir := t.TempDir()
-	config = &Config{HostEventLog: hostevents.Defaults()}
-	configPath = filepath.Join(dir, "config.json")
-	eventLog = hostevents.Open(filepath.Join(dir, "events"), config.HostEventLog)
+	useTestConfig(t, dir)
+	eventLog = hostevents.Open(filepath.Join(dir, "events"), currentConfig().HostEventLog)
 	defer func() {
 		eventLog.Close()
-		config, configPath, eventLog = oldConfig, oldPath, oldLog
+		eventLog = oldLog
 		currentSessionPtr.Store(session)
 	}()
 
@@ -61,10 +60,11 @@ func TestHostEventRPCOffline(t *testing.T) {
 	if page = query(map[string]any{}); page.Count != 1 {
 		t.Fatal("disabled log recorded or erased history")
 	}
-	if _, err = setHostEventConfig(hostevents.Config{Enabled: true, MaxDays: 1, MaxMiB: 1}, dir); err == nil {
+	configPath = dir
+	if _, err = rpcSetHostEventConfig(hostevents.Config{Enabled: true, MaxDays: 1, MaxMiB: 1}); err == nil {
 		t.Fatal("saved to directory")
 	}
-	if config.HostEventLog != want || query(map[string]any{}).Config != want {
+	if currentConfig().HostEventLog != want || query(map[string]any{}).Config != want {
 		t.Fatal("failed save changed live retention")
 	}
 }

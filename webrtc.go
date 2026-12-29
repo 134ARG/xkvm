@@ -152,7 +152,7 @@ func negotiateSession(ws *websocket.Conn, logger *zerolog.Logger, offerStr strin
 	if err := json.Unmarshal(b, &offer); err != nil {
 		return nil, "", err
 	}
-	codec, err := videostream.SelectCodec(&offer, configuredVideoCodec())
+	codec, err := videostream.SelectCodec(&offer, currentConfig().VideoCodec)
 	if err != nil {
 		return nil, "", err
 	}
@@ -170,7 +170,7 @@ func negotiateSession(ws *websocket.Conn, logger *zerolog.Logger, offerStr strin
 	videoSessionMu.Lock()
 	defer videoSessionMu.Unlock()
 	session.playout = videostream.NegotiatedPlayout(&offer, session.peerConnection.LocalDescription())
-	tuning := configuredVideoTuning()
+	tuning := currentConfig().Tuning
 	if err := session.videoSender.Configure(tuning, session.playout); err != nil {
 		_ = session.peerConnection.Close()
 		return nil, "", err

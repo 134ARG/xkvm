@@ -81,6 +81,7 @@ func runATXControl() {
 			scopedLogger.Info().Msg("ATX control polling stopped")
 			return
 		case <-ticker.C:
+			config := currentConfig()
 			pwrValue, pwrAvailable := readGPIOInput(config.GPIOPwrLedChip, config.GPIOPwrLedLine)
 			hddValue, hddAvailable := readGPIOInput(config.GPIOHddLedChip, config.GPIOHddLedLine)
 
@@ -114,10 +115,12 @@ func triggerATXStateUpdate() {
 }
 
 func pressATXPowerButton(duration time.Duration) error {
+	config := currentConfig()
 	return pulseGPIO(config.GPIOPwrChip, config.GPIOPwrLine, duration, config.GPIOPwrActiveHigh)
 }
 
 func pressATXResetButton(duration time.Duration) error {
+	config := currentConfig()
 	return pulseGPIO(config.GPIORstChip, config.GPIORstLine, duration, config.GPIORstActiveHigh)
 }
 
@@ -192,13 +195,15 @@ func pulseGPIO(chip string, line int, duration time.Duration, activeHigh bool) e
 	return nil
 }
 
+var extensionMu sync.Mutex
 var dcStopChan chan struct{}
 var dcState DCPowerState
 
 func mountDCControl() error {
 	serialLogger.Info().Msg("DC control mounting")
 	dcStopChan = make(chan struct{})
-	go runDCControl()
+	dcState = DCPowerState{RestoreState: -1}
+	go runDCControl(dcStopChan)
 	return nil
 }
 
@@ -211,25 +216,16 @@ func unmountDCControl() error {
 	return nil
 }
 
-func runDCControl() {
+func runDCControl(stop <-chan struct{}) {
 	scopedLogger := serialLogger.With().Str("service", "dc_control").Logger()
 	scopedLogger.Info().Msg("DC control polling started")
-
-	// Initialize default state
-	dcState = DCPowerState{
-		IsOn:         false,
-		Voltage:      0.0,
-		Current:      0.0,
-		Power:        0.0,
-		RestoreState: -1, // Not supported
-	}
 
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 
 	for {
 		select {
-		case <-dcStopChan:
+		case <-stop:
 			scopedLogger.Info().Msg("DC control polling stopped")
 			return
 		case <-ticker.C:
@@ -356,7 +352,9 @@ func initSerialPort() {
 
 	_ = mountATXControl()
 
-	switch config.ActiveExtension {
+	extensionMu.Lock()
+	defer extensionMu.Unlock()
+	switch currentConfig().ActiveExtension {
 	case "dc-power":
 		_ = mountDCControl()
 	}
@@ -367,7 +365,7 @@ func handleSerialChannel(d *webrtc.DataChannel) {
 		Uint16("data_channel_id", *d.ID()).Logger()
 
 	d.OnOpen(func() {
-		portPath := config.SerialPortPath
+		portPath := currentConfig().SerialPortPath
 		if portPath == "" {
 			scopedLogger.Info().Msg("No serial port configured, channel idle")
 			return

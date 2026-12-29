@@ -13,7 +13,7 @@ var events = hostevents.NewTracker(func(e hostevents.Event) { eventLog.Record(e)
 var eventConfigMu sync.Mutex
 
 func startEventLog() {
-	eventLog = hostevents.Open(DataPath("events"), config.HostEventLog)
+	eventLog = hostevents.Open(DataPath("events"), currentConfig().HostEventLog)
 	events.Note("xkvm.started", GetBuiltAppVersion())
 	if failsafeModeActive {
 		events.Note("xkvm.failsafe", "")
@@ -25,25 +25,16 @@ func rpcGetHostEvents(query hostevents.Query) (hostevents.Page, error) {
 }
 
 func rpcSetHostEventConfig(settings hostevents.Config) (hostevents.Page, error) {
-	return setHostEventConfig(settings, configPath)
-}
-
-func setHostEventConfig(settings hostevents.Config, path string) (hostevents.Page, error) {
 	if err := settings.Validate(); err != nil {
 		return hostevents.Page{}, err
 	}
 	// Persist before applying a shorter retention window: pruning is irreversible.
 	eventConfigMu.Lock()
 	defer eventConfigMu.Unlock()
-	configLock.Lock()
-	previous := config.HostEventLog
-	config.HostEventLog = settings
-	err := saveConfigLocked(path)
-	if err != nil {
-		config.HostEventLog = previous
-	}
-	configLock.Unlock()
-	if err != nil {
+	if err := updateConfig(func(c *Config) error {
+		c.HostEventLog = settings
+		return nil
+	}); err != nil {
 		return hostevents.Page{}, err
 	}
 	return eventLog.Configure(settings)

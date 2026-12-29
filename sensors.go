@@ -50,6 +50,7 @@ func rpcGetSensorChips() ([]SensorChip, error) {
 }
 
 func rpcGetSensorConfig() (SensorConfig, error) {
+	config := currentConfig()
 	return SensorConfig{
 		EnvChip:     config.SensorEnvChip,
 		TempFeature: config.SensorTempFeature,
@@ -60,12 +61,14 @@ func rpcGetSensorConfig() (SensorConfig, error) {
 }
 
 func rpcSetSensorConfig(sensorConfig SensorConfig) error {
-	config.SensorEnvChip = sensorConfig.EnvChip
-	config.SensorTempFeature = sensorConfig.TempFeature
-	config.SensorHumFeature = sensorConfig.HumFeature
-	config.SensorSocChip = sensorConfig.SocChip
-	config.SensorSocFeature = sensorConfig.SocFeature
-	return SaveConfig()
+	return updateConfig(func(config *Config) error {
+		config.SensorEnvChip = sensorConfig.EnvChip
+		config.SensorTempFeature = sensorConfig.TempFeature
+		config.SensorHumFeature = sensorConfig.HumFeature
+		config.SensorSocChip = sensorConfig.SocChip
+		config.SensorSocFeature = sensorConfig.SocFeature
+		return nil
+	})
 }
 
 func rpcGetEnvironmentMetrics() (EnvironmentMetrics, error) {
@@ -74,6 +77,7 @@ func rpcGetEnvironmentMetrics() (EnvironmentMetrics, error) {
 		return EnvironmentMetrics{UpdatedAtUnixMilli: time.Now().UnixMilli()}, nil
 	}
 
+	config := currentConfig()
 	metrics := EnvironmentMetrics{
 		CaseTemperatureC:   lookupSensorValue(chips, config.SensorEnvChip, config.SensorTempFeature),
 		CaseHumidityPct:    lookupSensorValue(chips, config.SensorEnvChip, config.SensorHumFeature),

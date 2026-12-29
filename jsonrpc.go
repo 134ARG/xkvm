@@ -204,7 +204,7 @@ func rpcGetDeviceID() (string, error) {
 }
 
 func rpcGetVideoCodec() (int32, error) {
-	return configuredVideoCodec(), nil
+	return currentConfig().VideoCodec, nil
 }
 
 func rpcSetVideoCodec(codec int32) error {
@@ -225,15 +225,10 @@ func rpcSetEDID(edid string) error {
 	} else {
 		logger.Info().Str("edid", edid).Msg("Setting EDID")
 	}
-	err := nativeInstance.VideoSetEDID(edid)
-	if err != nil {
-		return err
-	}
-
-	// Save EDID to config, allowing it to be restored on reboot.
-	config.EdidString = edid
-	_ = SaveConfig()
-	return nil
+	return updateDeviceConfig(func(next *Config) error {
+		next.EdidString = edid
+		return nil
+	}, func(c *Config) error { return nativeInstance.VideoSetEDID(c.EdidString) })
 }
 
 func rpcGetVideoLogStatus() (string, error) {
@@ -245,16 +240,7 @@ func rpcGetTLSState() TLSState {
 }
 
 func rpcSetTLSState(state TLSState) error {
-	err := setTLSState(state)
-	if err != nil {
-		return fmt.Errorf("failed to set TLS state: %w", err)
-	}
-
-	if err := SaveConfig(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-
-	return nil
+	return setTLSState(state)
 }
 
 type RPCHandler struct {
@@ -405,21 +391,21 @@ func rpcSetUsbEmulationState(enabled bool) error {
 }
 
 func rpcGetUsbConfig() (usbgadget.Config, error) {
-	LoadConfig()
-	return *config.UsbConfig, nil
+	return currentConfig().UsbConfig, nil
 }
 
 func rpcSetUsbConfig(usbConfig usbgadget.Config) error {
-	LoadConfig()
-	config.UsbConfig = &usbConfig
-	gadget.SetGadgetConfig(config.UsbConfig)
-	return updateUsbRelatedConfig()
+	return updateUSB(func(c *Config) error {
+		c.UsbConfig = usbConfig
+		return nil
+	})
 }
 
 func rpcResetConfig() error {
-	defaultConfig := getDefaultConfig()
-	config = &defaultConfig
-	if err := SaveConfig(); err != nil {
+	if err := updateConfig(func(c *Config) error {
+		*c = getDefaultConfig()
+		return nil
+	}); err != nil {
 		return fmt.Errorf("failed to reset config: %w", err)
 	}
 
@@ -560,6 +546,8 @@ type DCPowerState struct {
 }
 
 func rpcGetDCPowerState() (DCPowerState, error) {
+	extensionMu.Lock()
+	defer extensionMu.Unlock()
 	return dcState, nil
 }
 
@@ -582,6 +570,7 @@ func rpcSetDCRestoreState(state int) error {
 }
 
 func rpcGetActiveExtension() (string, error) {
+	config := currentConfig()
 	if config.ActiveExtension == "atx-power" {
 		return "", nil
 	}
@@ -592,16 +581,20 @@ func rpcSetActiveExtension(extensionId string) error {
 	if extensionId == "atx-power" {
 		extensionId = ""
 	}
-	if config.ActiveExtension == extensionId {
+	extensionMu.Lock()
+	defer extensionMu.Unlock()
+	previous := currentConfig().ActiveExtension
+	if previous == extensionId {
 		return nil
 	}
-	switch config.ActiveExtension {
-	case "dc-power":
-		_ = unmountDCControl()
+	if err := updateConfig(func(c *Config) error {
+		c.ActiveExtension = extensionId
+		return nil
+	}); err != nil {
+		return err
 	}
-	config.ActiveExtension = extensionId
-	if err := SaveConfig(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
+	if previous == "dc-power" {
+		_ = unmountDCControl()
 	}
 	switch extensionId {
 	case "dc-power":
@@ -667,6 +660,7 @@ func rpcGetGPIOChipLines(chip string) (int, error) {
 }
 
 func rpcGetGPIOConfig() (GPIOConfig, error) {
+	config := currentConfig()
 	return GPIOConfig{
 		PwrChip:          config.GPIOPwrChip,
 		PwrLine:          config.GPIOPwrLine,
@@ -684,19 +678,21 @@ func rpcGetGPIOConfig() (GPIOConfig, error) {
 }
 
 func rpcSetGPIOConfig(gpioConfig GPIOConfig) error {
-	config.GPIOPwrChip = gpioConfig.PwrChip
-	config.GPIOPwrLine = gpioConfig.PwrLine
-	config.GPIOPwrActiveHigh = gpioConfig.PwrActiveHigh
-	config.GPIORstChip = gpioConfig.RstChip
-	config.GPIORstLine = gpioConfig.RstLine
-	config.GPIORstActiveHigh = gpioConfig.RstActiveHigh
-	config.GPIOPwrLedChip = gpioConfig.PwrLedChip
-	config.GPIOPwrLedLine = gpioConfig.PwrLedLine
-	config.GPIOPwrLedActiveHigh = gpioConfig.PwrLedActiveHigh
-	config.GPIOHddLedChip = gpioConfig.HddLedChip
-	config.GPIOHddLedLine = gpioConfig.HddLedLine
-	config.GPIOHddLedActiveHigh = gpioConfig.HddLedActiveHigh
-	return SaveConfig()
+	return updateConfig(func(config *Config) error {
+		config.GPIOPwrChip = gpioConfig.PwrChip
+		config.GPIOPwrLine = gpioConfig.PwrLine
+		config.GPIOPwrActiveHigh = gpioConfig.PwrActiveHigh
+		config.GPIORstChip = gpioConfig.RstChip
+		config.GPIORstLine = gpioConfig.RstLine
+		config.GPIORstActiveHigh = gpioConfig.RstActiveHigh
+		config.GPIOPwrLedChip = gpioConfig.PwrLedChip
+		config.GPIOPwrLedLine = gpioConfig.PwrLedLine
+		config.GPIOPwrLedActiveHigh = gpioConfig.PwrLedActiveHigh
+		config.GPIOHddLedChip = gpioConfig.HddLedChip
+		config.GPIOHddLedLine = gpioConfig.HddLedLine
+		config.GPIOHddLedActiveHigh = gpioConfig.HddLedActiveHigh
+		return nil
+	})
 }
 
 func rpcGetSerialPorts() ([]HardwarePort, error) {
@@ -704,17 +700,21 @@ func rpcGetSerialPorts() ([]HardwarePort, error) {
 }
 
 func rpcGetSerialPortPath() (string, error) {
-	return config.SerialPortPath, nil
+	return currentConfig().SerialPortPath, nil
 }
 
 func rpcSetSerialPortPath(path string) error {
-	// Close existing port if open
+	if err := updateConfig(func(c *Config) error {
+		c.SerialPortPath = path
+		return nil
+	}); err != nil {
+		return err
+	}
 	if p := getPort(); p != nil {
 		p.Close()
 		setPort(nil)
 	}
-	config.SerialPortPath = path
-	return SaveConfig()
+	return nil
 }
 
 type SerialSettings struct {
@@ -811,59 +811,47 @@ func rpcSetSerialSettings(settings SerialSettings) error {
 }
 
 func rpcGetUsbDevices() (usbgadget.Devices, error) {
-	return *config.UsbDevices, nil
-}
-
-func updateUsbRelatedConfig() error {
-	if err := events.USBChange("usb.reconfigured", gadget.UpdateGadgetConfig); err != nil {
-		return fmt.Errorf("failed to write gadget config: %w", err)
-	}
-	if err := SaveConfig(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-	return nil
+	return currentConfig().UsbDevices, nil
 }
 
 func rpcSetUsbDevices(usbDevices usbgadget.Devices) error {
-	config.UsbDevices = &usbDevices
-	gadget.SetGadgetDevices(config.UsbDevices)
-	return updateUsbRelatedConfig()
+	return updateUSB(func(c *Config) error {
+		c.UsbDevices = usbDevices
+		return nil
+	})
 }
 
 func rpcSetUsbDeviceState(device string, enabled bool) error {
-	switch device {
-	case "absoluteMouse":
-		config.UsbDevices.AbsoluteMouse = enabled
-	case "relativeMouse":
-		config.UsbDevices.RelativeMouse = enabled
-	case "keyboard":
-		config.UsbDevices.Keyboard = enabled
-	case "massStorage":
-		config.UsbDevices.MassStorage = enabled
-	default:
-		return fmt.Errorf("invalid device: %s", device)
-	}
-	gadget.SetGadgetDevices(config.UsbDevices)
-	return updateUsbRelatedConfig()
+	return updateUSB(func(c *Config) error {
+		switch device {
+		case "absoluteMouse":
+			c.UsbDevices.AbsoluteMouse = enabled
+		case "relativeMouse":
+			c.UsbDevices.RelativeMouse = enabled
+		case "keyboard":
+			c.UsbDevices.Keyboard = enabled
+		case "massStorage":
+			c.UsbDevices.MassStorage = enabled
+		default:
+			return fmt.Errorf("invalid device: %s", device)
+		}
+		return nil
+	})
 }
 
 func rpcGetKeyboardLayout() (string, error) {
-	return config.KeyboardLayout, nil
+	return currentConfig().KeyboardLayout, nil
 }
 
 func rpcSetKeyboardLayout(layout string) error {
-	config.KeyboardLayout = layout
-	if err := SaveConfig(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-	return nil
+	return updateConfig(func(c *Config) error {
+		c.KeyboardLayout = layout
+		return nil
+	})
 }
 
 func getKeyboardMacros() (any, error) {
-	macros := make([]KeyboardMacro, len(config.KeyboardMacros))
-	copy(macros, config.KeyboardMacros)
-
-	return macros, nil
+	return cloneMacros(currentConfig().KeyboardMacros), nil
 }
 
 type KeyboardMacrosParams struct {
@@ -943,32 +931,21 @@ func setKeyboardMacros(params KeyboardMacrosParams) (any, error) {
 		newMacros = append(newMacros, macro)
 	}
 
-	config.KeyboardMacros = newMacros
-
-	if err := SaveConfig(); err != nil {
-		return nil, err
-	}
-
-	return nil, nil
+	return nil, updateConfig(func(c *Config) error {
+		c.KeyboardMacros = newMacros
+		return nil
+	})
 }
 
 func rpcGetLocalLoopbackOnly() (bool, error) {
-	return config.LocalLoopbackOnly, nil
+	return currentConfig().LocalLoopbackOnly, nil
 }
 
 func rpcSetLocalLoopbackOnly(enabled bool) error {
-	// Check if the setting is actually changing
-	if config.LocalLoopbackOnly == enabled {
+	return updateConfig(func(c *Config) error {
+		c.LocalLoopbackOnly = enabled
 		return nil
-	}
-
-	// Update the setting
-	config.LocalLoopbackOnly = enabled
-	if err := SaveConfig(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-
-	return nil
+	})
 }
 
 // Only the ordered keyboard queue starts macros. The separate cancel queue

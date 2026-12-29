@@ -68,7 +68,7 @@ var absoluteMouseCombinedReportDesc = []byte{
 }
 
 func (u *UsbGadget) absMouseWriteHidFile(data []byte) error {
-	if !u.enabledDevices.AbsoluteMouse {
+	if !u.enabledDevices.Load().AbsoluteMouse {
 		return fmt.Errorf("absolute mouse HID device is disabled")
 	}
 	return u.hidWriteLocked(&u.absMouseHidFile, "absolute_mouse", data, hidWriteTimeout, "absMouseWriteHidFile")

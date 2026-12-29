@@ -13,6 +13,7 @@ var gadget *usbgadget.UsbGadget
 // initUsbGadget initializes the USB gadget.
 // call it only after the config is loaded.
 func initUsbGadget() {
+	config := *currentConfig()
 	var err error
 	var receiver usbgadget.HostMetricsHandler
 	if config.HostMetricsTransport == hostMetricsUSB && (config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled) {
@@ -20,8 +21,8 @@ func initUsbGadget() {
 	}
 	gadget, err = usbgadget.NewUsbGadget(
 		"xkvm",
-		config.UsbDevices,
-		config.UsbConfig,
+		&config.UsbDevices,
+		&config.UsbConfig,
 		usbLogger,
 		usbgadget.WithHostMetrics(receiver),
 	)
@@ -163,4 +164,15 @@ func checkUSBState() {
 	usbState = newState
 
 	triggerUSBStateUpdate(newState)
+}
+
+func updateUSB(edit func(*Config) error) error {
+	if gadget == nil {
+		return fmt.Errorf("USB gadget not initialized")
+	}
+	return updateDeviceConfig(edit, func(c *Config) error {
+		return events.USBChange("usb.reconfigured", func() error {
+			return gadget.UpdateGadgetConfig(c.UsbConfig, c.UsbDevices)
+		})
+	})
 }

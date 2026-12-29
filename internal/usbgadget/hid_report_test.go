@@ -33,10 +33,11 @@ func reportPipe(t *testing.T, dest **os.File) func(...byte) {
 func TestMouseReleaseAndWheel(t *testing.T) {
 	l := zerolog.Nop()
 	u := &UsbGadget{
-		log: &l, enabledDevices: Devices{AbsoluteMouse: true, RelativeMouse: true, Keyboard: true},
+		log:                   &l,
 		kbdAutoReleaseTimers:  map[byte]*time.Timer{},
 		logSuppressionCounter: map[string]int{},
 	}
+	u.enabledDevices.Store(&Devices{AbsoluteMouse: true, RelativeMouse: true, Keyboard: true})
 	abs := reportPipe(t, &u.absMouseHidFile)
 	rel := reportPipe(t, &u.relMouseHidFile)
 	kbd := reportPipe(t, &u.keyboardWriteHidFile)
@@ -62,7 +63,7 @@ func TestMouseReleaseAndWheel(t *testing.T) {
 	// No extra release is queued, including on the unused wheel interface.
 	check(u.AbsMouseReport(42, 5, 1))
 	abs(1, 1, 42, 0, 5, 0)
-	u.enabledDevices.AbsoluteMouse = false
+	u.enabledDevices.Store(&Devices{RelativeMouse: true, Keyboard: true})
 	check(u.RelMouseReport(0, 0, 4))
 	check(u.WheelReport(1, -1))
 	rel(4, 0, 0, 0, 0, 4, 0, 0, 1, 255)

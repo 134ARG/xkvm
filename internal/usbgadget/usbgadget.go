@@ -85,7 +85,7 @@ type UsbGadget struct {
 	keyboardStateLock   sync.Mutex
 	keyboardStateCancel func()
 
-	enabledDevices Devices
+	enabledDevices atomic.Pointer[Devices]
 
 	strictMode bool // only intended for testing for now
 
@@ -153,7 +153,6 @@ func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDev
 		keyboardState:        0,
 		keysDownState:        KeysDownState{Modifier: 0, Keys: []byte{0, 0, 0, 0, 0, 0}}, // must be initialized to hidKeyBufferSize (6) zero bytes
 		kbdAutoReleaseTimers: make(map[byte]*time.Timer),
-		enabledDevices:       *enabledDevices,
 		lastUserInput:        time.Now(),
 		log:                  logger,
 
@@ -161,6 +160,8 @@ func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDev
 
 		logSuppressionCounter: make(map[string]int),
 	}
+	devices := *enabledDevices
+	g.enabledDevices.Store(&devices)
 	for _, opt := range options {
 		opt(g)
 	}
@@ -255,7 +256,7 @@ func (u *UsbGadget) clearKeysDownState() {
 }
 
 func (u *UsbGadget) releaseHidStateBeforeClose() {
-	if u.enabledDevices.Keyboard {
+	if u.enabledDevices.Load().Keyboard {
 		u.keyboardLock.Lock()
 		if u.keyboardWriteHidFile != nil {
 			clearKeys := make([]byte, hidKeyBufferSize)
@@ -266,7 +267,7 @@ func (u *UsbGadget) releaseHidStateBeforeClose() {
 		u.keyboardLock.Unlock()
 	}
 
-	if u.enabledDevices.AbsoluteMouse {
+	if u.enabledDevices.Load().AbsoluteMouse {
 		u.absMouseLock.Lock()
 		if u.absMouseHidFile != nil {
 			if _, err := u.writeWithTimeout(u.absMouseHidFile, absoluteReport(u.absX, u.absY, 0)); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
@@ -276,7 +277,7 @@ func (u *UsbGadget) releaseHidStateBeforeClose() {
 		u.absMouseLock.Unlock()
 	}
 
-	if u.enabledDevices.RelativeMouse {
+	if u.enabledDevices.Load().RelativeMouse {
 		u.relMouseLock.Lock()
 		if u.relMouseHidFile != nil {
 			if _, err := u.writeWithTimeout(u.relMouseHidFile, relativeReport(0, 0, 0, 0, 0)); err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {

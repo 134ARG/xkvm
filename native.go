@@ -25,7 +25,7 @@ func restoreNativeVideo() {
 	videoSessionMu.Lock()
 	defer videoSessionMu.Unlock()
 	if cs := getCurrentSession(); cs != nil {
-		if err := applyRateControl(configuredVideoTuning()); err != nil {
+		if err := applyRateControl(currentConfig().Tuning); err != nil {
 			nativeLogger.Warn().Err(err).Msg("restoring rate control")
 			return
 		}
@@ -40,6 +40,7 @@ func restoreNativeVideo() {
 }
 
 func initNative() {
+	config := currentConfig()
 	if failsafeModeActive {
 		nativeInstance = &native.EmptyNativeInterface{}
 		nativeLogger.Warn().Msg("failsafe mode active, using empty native interface")
@@ -104,7 +105,7 @@ func initNative() {
 		nativeLogger.Fatal().Err(err).Msg("failed to start native proxy")
 	}
 	go func() {
-		if err := nativeInstance.VideoSetEDID(config.EdidString); err != nil {
+		if err := nativeInstance.VideoSetEDID(currentConfig().EdidString); err != nil {
 			nativeLogger.Warn().Err(err).Msg("error setting EDID")
 		}
 	}()

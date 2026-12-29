@@ -24,6 +24,7 @@ const (
 )
 
 var (
+	tlsMu      sync.Mutex
 	certStore  *websecure.CertStore
 	certSigner *websecure.SelfSigner
 )
@@ -53,7 +54,9 @@ func initCertStore() {
 }
 
 func getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	switch config.TLSMode {
+	tlsMu.Lock()
+	defer tlsMu.Unlock()
+	switch currentConfig().TLSMode {
 	case "self-signed":
 		return certSigner.GetCertificate(info)
 	case "custom":
@@ -66,11 +69,16 @@ func getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
 
 func getTLSState() TLSState {
 	s := TLSState{}
-	switch config.TLSMode {
-	case "disabled":
+	tlsMu.Lock()
+	defer tlsMu.Unlock()
+	switch currentConfig().TLSMode {
+	case "", "disabled":
 		s.Mode = "disabled"
 	case "custom":
 		s.Mode = "custom"
+		if certStore == nil {
+			initCertStore()
+		}
 		cert := certStore.GetCertificate(webSecureCustomCertificateName)
 		if cert != nil {
 			var certPEM []byte
@@ -93,121 +101,76 @@ func getTLSState() TLSState {
 }
 
 func setTLSState(s TLSState) error {
-	var isChanged = false
-
-	switch s.Mode {
+	mode := s.Mode
+	switch mode {
 	case "disabled":
-		if config.TLSMode != "" {
-			isChanged = true
-		}
-		config.TLSMode = ""
+		mode = ""
 	case "custom":
-		if config.TLSMode == "" {
-			isChanged = true
+		// Validate before committing, but don't replace a live certificate if
+		// the main configuration cannot be written.
+		if _, err := tls.X509KeyPair([]byte(s.Certificate), []byte(s.PrivateKey)); err != nil {
+			return fmt.Errorf("invalid TLS certificate: %w", err)
 		}
-		// parse pem to cert and key
-		if certStore == nil {
-			initCertStore()
-		}
-		err, _ := certStore.ValidateAndSaveCertificate(webSecureCustomCertificateName, s.Certificate, s.PrivateKey, true)
-		// warn doesn't matter as ... we don't know the hostname yet
-		if err != nil {
-			return fmt.Errorf("failed to save certificate: %w", err)
-		}
-		config.TLSMode = "custom"
 	case "self-signed":
-		if config.TLSMode == "" {
-			isChanged = true
-		}
-		config.TLSMode = "self-signed"
 	default:
 		return fmt.Errorf("invalid TLS mode: %s", s.Mode)
 	}
 
-	if !isChanged {
-		websecureLogger.Info().Msg("TLS enabled state is not changed, not starting/stopping websecure server")
+	tlsMu.Lock()
+	defer tlsMu.Unlock()
+	if err := updateConfig(func(c *Config) error {
+		c.TLSMode = mode
 		return nil
+	}); err != nil {
+		return err
 	}
-
-	if config.TLSMode == "" {
-		websecureLogger.Info().Msg("Stopping websecure server, as TLS mode is disabled")
-		stopWebSecureServer()
-	} else {
-		websecureLogger.Info().Msg("Starting websecure server, as TLS mode is enabled")
-		startWebSecureServer()
-	}
-
-	return nil
-}
-
-var (
-	startTLS       = make(chan struct{})
-	stopTLS        = make(chan struct{})
-	tlsServiceLock = sync.Mutex{}
-	tlsStarted     = false
-)
-
-// RunWebSecureServer runs a web server with TLS.
-func runWebSecureServer() {
-	tlsServiceLock.Lock()
-	defer tlsServiceLock.Unlock()
-
-	tlsStarted = true
-	defer func() {
-		tlsStarted = false
-	}()
-
-	r := setupRouter()
-
-	server := &http.Server{
-		Addr:    webSecureListen,
-		Handler: r,
-		TLSConfig: &tls.Config{
-			MaxVersion:       tls.VersionTLS13,
-			CurvePreferences: []tls.CurveID{},
-			GetCertificate:   getCertificate,
-		},
-	}
-	websecureLogger.Info().Str("listen", webSecureListen).Msg("Starting websecure server")
-
-	go func() {
-		for range stopTLS {
-			websecureLogger.Info().Msg("Shutting down websecure server")
-			err := server.Shutdown(context.Background())
-			if err != nil {
-				websecureLogger.Error().Err(err).Msg("failed to shutdown websecure server")
-			}
-		}
-	}()
-
-	err := server.ListenAndServeTLS("", "")
-	if !errors.Is(err, http.ErrServerClosed) {
-		panic(err)
-	}
-}
-
-func stopWebSecureServer() {
-	if !tlsStarted {
-		websecureLogger.Info().Msg("Websecure server is not running, not stopping it")
-		return
-	}
-	stopTLS <- struct{}{}
-}
-
-func startWebSecureServer() {
-	if tlsStarted {
-		websecureLogger.Info().Msg("Websecure server is already running, not starting it again")
-		return
-	}
-	startTLS <- struct{}{}
-}
-
-func RunWebSecureServer() {
-	for range startTLS {
-		websecureLogger.Info().Msg("Starting websecure server, as we have received a start signal")
+	if mode == "custom" {
 		if certStore == nil {
 			initCertStore()
 		}
-		go runWebSecureServer()
+		if err, _ := certStore.ValidateAndSaveCertificate(webSecureCustomCertificateName, s.Certificate, s.PrivateKey, true); err != nil {
+			return fmt.Errorf("failed to save certificate: %w", err)
+		}
+	}
+	// The server loop always reads the latest committed mode.
+	select {
+	case tlsChanged <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+var tlsChanged = make(chan struct{}, 1)
+
+// One owner for listener transitions, including changes made in quick succession.
+func RunWebSecureServer() {
+	var server *http.Server
+	for {
+		tlsMu.Lock()
+		enabled := currentConfig().TLSMode != ""
+		if enabled && certStore == nil {
+			initCertStore()
+		}
+		tlsMu.Unlock()
+
+		if enabled && server == nil {
+			server = &http.Server{
+				Addr:      webSecureListen,
+				Handler:   setupRouter(),
+				TLSConfig: &tls.Config{MaxVersion: tls.VersionTLS13, GetCertificate: getCertificate},
+			}
+			go func(s *http.Server) {
+				websecureLogger.Info().Str("listen", s.Addr).Msg("Starting websecure server")
+				if err := s.ListenAndServeTLS("", ""); !errors.Is(err, http.ErrServerClosed) {
+					panic(err)
+				}
+			}(server)
+		} else if !enabled && server != nil {
+			if err := server.Shutdown(context.Background()); err != nil {
+				websecureLogger.Error().Err(err).Msg("failed to shut down websecure server")
+			}
+			server = nil
+		}
+		<-tlsChanged
 	}
 }

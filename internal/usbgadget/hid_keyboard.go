@@ -336,7 +336,7 @@ func (u *UsbGadget) ensureKeyboardReadHidFile() (*os.File, error) {
 	u.keyboardLock.Lock()
 	defer u.keyboardLock.Unlock()
 
-	if !u.enabledDevices.Keyboard {
+	if !u.enabledDevices.Load().Keyboard {
 		return nil, fmt.Errorf("keyboard HID device is disabled")
 	}
 	if err := u.openKeyboardReadHidFileLocked(); err != nil {
@@ -368,7 +368,7 @@ func (u *UsbGadget) StartKeyboardLedListener() {
 		u.keyboardReadHidFile = nil
 	}
 
-	if !u.enabledDevices.Keyboard {
+	if !u.enabledDevices.Load().Keyboard {
 		return
 	}
 
@@ -378,7 +378,7 @@ func (u *UsbGadget) StartKeyboardLedListener() {
 }
 
 func (u *UsbGadget) writeKeyboardHidReportLocked(modifier byte, keys []byte) error {
-	if !u.enabledDevices.Keyboard {
+	if !u.enabledDevices.Load().Keyboard {
 		return fmt.Errorf("keyboard HID device is disabled")
 	}
 
@@ -399,7 +399,7 @@ func (u *UsbGadget) writeKeyboardHidReportLocked(modifier byte, keys []byte) err
 }
 
 func (u *UsbGadget) forceKeyboardClearLocked() error {
-	if !u.enabledDevices.Keyboard {
+	if !u.enabledDevices.Load().Keyboard {
 		return nil
 	}
 

@@ -60,7 +60,7 @@ var relativeMouseCombinedReportDesc = []byte{
 }
 
 func (u *UsbGadget) relMouseWriteHidFile(data []byte) error {
-	if !u.enabledDevices.RelativeMouse {
+	if !u.enabledDevices.Load().RelativeMouse {
 		return fmt.Errorf("relative mouse HID device is disabled")
 	}
 	return u.hidWriteLocked(&u.relMouseHidFile, "relative_mouse", data, hidWriteTimeout, "relMouseWriteHidFile")

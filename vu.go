@@ -3,6 +3,7 @@ package kvm
 import (
 	"fmt"
 	"math"
+	"net"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -50,9 +51,7 @@ func rpcGetPWMChips() ([]vumeter.Chip, error) {
 }
 
 func rpcGetVUConfig() (VUConfig, error) {
-	configLock.Lock()
-	defer configLock.Unlock()
-	return config.VU.withDefaultSources(), nil
+	return currentConfig().VU.withDefaultSources(), nil
 }
 
 func validateVUConfig(cfg VUConfig) error {
@@ -96,25 +95,30 @@ func rpcSetVUConfig(vuConfig VUConfig) error {
 	if err := validateVUConfig(vuConfig); err != nil {
 		return err
 	}
-	if vuConfig.Enabled {
-		configLock.Lock()
-		port := config.HostMetricsListenPort
-		configLock.Unlock()
-		if err := startHostMetricsListener(port); err != nil {
-			return err
+	// Bind a new listener only if needed. Do not start serving until the
+	// config commits; an existing listener stays on its original port.
+	hostMetricsListener.Lock()
+	defer hostMetricsListener.Unlock()
+	var listener net.Listener
+	err := updateConfig(func(c *Config) error {
+		if vuConfig.Enabled && hostMetricsListener.listener == nil {
+			var err error
+			listener, err = listenHostMetrics(c.HostMetricsListenPort)
+			if err != nil {
+				return err
+			}
+		}
+		c.VU = vuConfig
+		return nil
+	})
+	if listener != nil {
+		if err != nil {
+			_ = listener.Close()
+		} else {
+			serveHostMetrics(listener)
 		}
 	}
-	configLock.Lock()
-	previous := config.VU
-	config.VU = vuConfig
-	configLock.Unlock()
-	if err := SaveConfig(); err != nil {
-		configLock.Lock()
-		config.VU = previous
-		configLock.Unlock()
-		return err
-	}
-	return nil
+	return err
 }
 
 var (

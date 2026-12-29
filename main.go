@@ -96,18 +96,13 @@ func Main() {
 	// start video sleep mode timer
 	startVideoSleepModeTicker()
 
-	go RunWebServer()
-
-	go RunWebSecureServer()
-	// Web secure server is started only if TLS mode is enabled
-	if config.TLSMode != "" {
-		startWebSecureServer()
-	}
-
 	initSerialPort()
 	initHostMetricsListener()
 	initVFD()
 	initVU()
+
+	go RunWebServer()
+	go RunWebSecureServer()
 
 	setProcTitle("ready")
 

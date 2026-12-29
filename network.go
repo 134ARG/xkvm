@@ -23,6 +23,8 @@ const (
 
 var (
 	networkManager *nmlite.NetworkManager
+	// Only nmlite defaults are used. Legacy network_config is not persisted.
+	networkDefaults types.NetworkConfig
 )
 
 type RpcPublicIP struct {
@@ -38,7 +40,7 @@ func getMdnsOptions() *mdns.MDNSOptions {
 	}
 
 	var ipv4, ipv6 bool
-	switch config.NetworkConfig.MDNSMode.String {
+	switch networkDefaults.MDNSMode.String {
 	case "auto":
 		ipv4 = true
 		ipv6 = true
@@ -93,8 +95,6 @@ func networkStateChanged(_ string, state types.InterfaceState) {
 }
 
 func initNetwork() error {
-	ensureConfigLoaded()
-
 	// On full Linux systems, we only read network state - no configuration management
 	// Network management is handled by the OS (NetworkManager, systemd-networkd, etc.)
 	networkLogger.Info().Msg("initializing network manager in read-only mode")
@@ -104,7 +104,7 @@ func initNetwork() error {
 	nm.SetOnInterfaceStateChange(networkStateChanged)
 
 	// Try to add interface for monitoring only - don't fail if it doesn't work
-	if err := nm.AddInterface(NetIfName, config.NetworkConfig); err != nil {
+	if err := nm.AddInterface(NetIfName, &networkDefaults); err != nil {
 		networkLogger.Warn().Err(err).Str("interface", NetIfName).Msg("failed to add interface for monitoring - network status may be limited")
 		// Don't return error - we can still function without full network monitoring
 	}
@@ -120,6 +120,7 @@ func rpcGetNetworkState() *types.RpcInterfaceState {
 }
 
 func rpcGetPublicIPAddresses(_ bool) ([]RpcPublicIP, error) {
+	config := currentConfig()
 	now := time.Now()
 
 	return []RpcPublicIP{

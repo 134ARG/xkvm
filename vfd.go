@@ -88,10 +88,9 @@ func initHostMetricsListener() {
 			syncVFDChildMetrics()
 		}
 	}()
-	configLock.Lock()
+	config := currentConfig()
 	enabled := config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled
 	port := config.HostMetricsListenPort
-	configLock.Unlock()
 	if !enabled {
 		return
 	}
@@ -113,20 +112,34 @@ func startHostMetricsListener(port int) error {
 	if hostMetricsListener.listener != nil {
 		return nil
 	}
+	listener, err := listenHostMetrics(port)
+	if err != nil {
+		return err
+	}
+	serveHostMetrics(listener)
+	return nil
+}
+
+func listenHostMetrics(port int) (net.Listener, error) {
 	if port <= 0 {
 		port = 9101
 	}
 	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
-		return fmt.Errorf("listen for host metrics on %d: %w", port, err)
+		return nil, fmt.Errorf("listen for host metrics on %d: %w", port, err)
 	}
+	return listener, nil
+}
+
+// Called with hostMetricsListener locked.
+func serveHostMetrics(listener net.Listener) {
 	hostMetricsListener.listener = listener
 	go runVFDHostMetricsServer(listener)
-	logger.Info().Int("port", port).Msg("host metrics server started")
-	return nil
+	logger.Info().Str("address", listener.Addr().String()).Msg("host metrics server started")
 }
 
 func initVFD() {
+	config := currentConfig()
 	if !config.VFDEnabled {
 		return
 	}
@@ -172,9 +185,8 @@ func startVFDChildAttempt(devicePath string) (func(), bool) {
 		return nil, false
 	}
 
-	configLock.Lock()
+	config := currentConfig()
 	brightness := config.VFDBrightness
-	configLock.Unlock()
 	cmd := exec.Command(binaryPath, "-subcomponent=vfd", "-vfd-device", devicePath,
 		"-vfd-brightness", strconv.Itoa(brightness))
 	cmd.Stderr = os.Stderr
@@ -336,10 +348,9 @@ func syncVFDChildConfig() {
 	if vfdState.childStdin == nil {
 		return
 	}
-	configLock.Lock()
+	config := currentConfig()
 	theme := config.VFDTheme
 	brightness := config.VFDBrightness
-	configLock.Unlock()
 	writeVFDChildMessageLocked(struct {
 		Type       string `json:"type"`
 		Theme      string `json:"theme"`
@@ -373,8 +384,7 @@ func ptr[T any](value T) *T {
 }
 
 func rpcGetVFDConfig() (VFDConfig, error) {
-	configLock.Lock()
-	defer configLock.Unlock()
+	config := currentConfig()
 	return VFDConfig{
 		Enabled:               config.VFDEnabled,
 		HostMetricsEnabled:    config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled,
@@ -406,31 +416,28 @@ func rpcSetVFDConfig(vfdConfig VFDConfig) error {
 		}
 	}
 
-	configLock.Lock()
-	previous := *config
-	config.VFDEnabled = vfdConfig.Enabled
-	config.HostMetricsEnabled = vfdConfig.HostMetricsEnabled
-	if config.VFDEnabled || config.VU.Enabled {
-		config.HostMetricsEnabled = true
-	}
-	config.VFDDevicePath = vfdConfig.DevicePath
-	if vfdConfig.Brightness != nil {
-		config.VFDBrightness = *vfdConfig.Brightness
-	}
-	if vfdConfig.Theme != "" {
-		config.VFDTheme = vfdConfig.Theme
-	}
-	config.HostMetricsListenPort = vfdConfig.HostMetricsListenPort
-	// Older clients save VFD settings without a transport field.
-	if vfdConfig.HostMetricsTransport != "" {
-		config.HostMetricsTransport = vfdConfig.HostMetricsTransport
-	}
-	if err := saveConfigLocked(configPath); err != nil {
-		*config = previous
-		configLock.Unlock()
+	if err := updateConfig(func(config *Config) error {
+		config.VFDEnabled = vfdConfig.Enabled
+		config.HostMetricsEnabled = vfdConfig.HostMetricsEnabled
+		if config.VFDEnabled || config.VU.Enabled {
+			config.HostMetricsEnabled = true
+		}
+		config.VFDDevicePath = vfdConfig.DevicePath
+		if vfdConfig.Brightness != nil {
+			config.VFDBrightness = *vfdConfig.Brightness
+		}
+		if vfdConfig.Theme != "" {
+			config.VFDTheme = vfdConfig.Theme
+		}
+		config.HostMetricsListenPort = vfdConfig.HostMetricsListenPort
+		// Older clients save VFD settings without a transport field.
+		if vfdConfig.HostMetricsTransport != "" {
+			config.HostMetricsTransport = vfdConfig.HostMetricsTransport
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
-	configLock.Unlock()
 	syncVFDChildConfig()
 	return nil
 }

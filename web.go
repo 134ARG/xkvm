@@ -2,6 +2,7 @@ package kvm
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -192,6 +193,7 @@ var currentSessionPtr atomic.Pointer[Session]
 func getCurrentSession() *Session { return currentSessionPtr.Load() }
 
 func handleLogin(c *gin.Context) {
+	config := currentConfig()
 	if config.LocalAuthMode == "noPassword" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Login is disabled in noPassword mode"})
 		return
@@ -210,17 +212,20 @@ func handleLogin(c *gin.Context) {
 		return
 	}
 
-	config.LocalAuthToken = uuid.New().String()
-
-	// Set the cookie
-	c.SetCookie("authToken", config.LocalAuthToken, 7*24*60*60, "/", "", false, true)
-
+	token := uuid.New().String()
+	if !setLoginToken(config, token) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication changed"})
+		return
+	}
+	c.SetCookie("authToken", token, 7*24*60*60, "/", "", false, true)
 	c.JSON(http.StatusOK, gin.H{"message": "Login successful"})
 }
 
 func handleLogout(c *gin.Context) {
-	config.LocalAuthToken = ""
-	if err := SaveConfig(); err != nil {
+	if err := updateConfig(func(c *Config) error {
+		c.LocalAuthToken = ""
+		return nil
+	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
 		return
 	}
@@ -232,6 +237,7 @@ func handleLogout(c *gin.Context) {
 
 func protectedMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		config := currentConfig()
 		if config.LocalAuthMode == "noPassword" {
 			c.Next()
 			return
@@ -255,6 +261,7 @@ func sendErrorJsonThenAbort(c *gin.Context, status int, message string) {
 
 func basicAuthProtectedMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		config := currentConfig()
 		if config.LocalAuthMode == "noPassword" {
 			sendErrorJsonThenAbort(c, http.StatusForbidden, "The resource is not available in noPassword mode")
 			return
@@ -279,13 +286,14 @@ func basicAuthProtectedMiddleware() gin.HandlerFunc {
 }
 
 func RunWebServer() {
+	config := currentConfig()
 	r := setupRouter()
 
 	// Determine the binding address based on the config
 	var bindAddress string
 	listenPort := 80 // default port
-	useIPv4 := config.NetworkConfig.IPv4Mode.String != "disabled"
-	useIPv6 := config.NetworkConfig.IPv6Mode.String != "disabled"
+	useIPv4 := networkDefaults.IPv4Mode.String != "disabled"
+	useIPv6 := networkDefaults.IPv6Mode.String != "disabled"
 
 	if config.LocalLoopbackOnly {
 		if useIPv4 && useIPv6 {
@@ -312,6 +320,7 @@ func RunWebServer() {
 }
 
 func handleDevice(c *gin.Context) {
+	config := currentConfig()
 	response := LocalDevice{
 		AuthMode:     &config.LocalAuthMode,
 		DeviceID:     GetDeviceID(),
@@ -322,6 +331,7 @@ func handleDevice(c *gin.Context) {
 }
 
 func handleCreatePassword(c *gin.Context) {
+	config := currentConfig()
 	if config.HashedPassword != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Password already set"})
 		return
@@ -347,21 +357,14 @@ func handleCreatePassword(c *gin.Context) {
 		return
 	}
 
-	config.HashedPassword = string(hashedPassword)
-	config.LocalAuthToken = uuid.New().String()
-	config.LocalAuthMode = "password"
-	if err := SaveConfig(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
+	if !saveAuth(c, config, "password", string(hashedPassword)) {
 		return
 	}
-
-	// Set the cookie
-	c.SetCookie("authToken", config.LocalAuthToken, 7*24*60*60, "/", "", false, true)
-
 	c.JSON(http.StatusCreated, gin.H{"message": "Password set successfully"})
 }
 
 func handleUpdatePassword(c *gin.Context) {
+	config := currentConfig()
 	if config.HashedPassword == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Password is not set"})
 		return
@@ -391,20 +394,14 @@ func handleUpdatePassword(c *gin.Context) {
 		return
 	}
 
-	config.HashedPassword = string(hashedPassword)
-	config.LocalAuthToken = uuid.New().String()
-	if err := SaveConfig(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
+	if !saveAuth(c, config, "password", string(hashedPassword)) {
 		return
 	}
-
-	// Set the cookie
-	c.SetCookie("authToken", config.LocalAuthToken, 7*24*60*60, "/", "", false, true)
-
 	c.JSON(http.StatusOK, gin.H{"message": "Password updated successfully"})
 }
 
 func handleDeletePassword(c *gin.Context) {
+	config := currentConfig()
 	if config.HashedPassword == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Password is not set"})
 		return
@@ -426,29 +423,22 @@ func handleDeletePassword(c *gin.Context) {
 		return
 	}
 
-	// Disable password
-	config.HashedPassword = ""
-	config.LocalAuthToken = ""
-	config.LocalAuthMode = "noPassword"
-	if err := SaveConfig(); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
+	if !saveAuth(c, config, "noPassword", "") {
 		return
 	}
-
-	c.SetCookie("authToken", "", -1, "/", "", false, true)
-
 	c.JSON(http.StatusOK, gin.H{"message": "Password disabled successfully"})
 }
 
 func handleDeviceStatus(c *gin.Context) {
 	response := DeviceStatus{
-		IsSetup: config.LocalAuthMode != "",
+		IsSetup: currentConfig().LocalAuthMode != "",
 	}
 
 	c.JSON(http.StatusOK, response)
 }
 
 func handleSetup(c *gin.Context) {
+	config := currentConfig()
 	// Check if the device is already set up
 	if config.LocalAuthMode != "" || config.HashedPassword != "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Device is already set up"})
@@ -467,37 +457,51 @@ func handleSetup(c *gin.Context) {
 		return
 	}
 
-	config.LocalAuthMode = req.LocalAuthMode
-
+	var hash string
 	if req.LocalAuthMode == "password" {
 		if req.Password == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Password is required for password mode"})
 			return
 		}
-
-		// Hash the password
 		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to hash password"})
 			return
 		}
-
-		config.HashedPassword = string(hashedPassword)
-		config.LocalAuthToken = uuid.New().String()
-
-		// Set the cookie
-		c.SetCookie("authToken", config.LocalAuthToken, 7*24*60*60, "/", "", false, true)
-	} else {
-		// For noPassword mode, ensure the password field is empty
-		config.HashedPassword = ""
-		config.LocalAuthToken = ""
+		hash = string(hashedPassword)
 	}
-
-	err := SaveConfig()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save config"})
+	if !saveAuth(c, config, req.LocalAuthMode, hash) {
 		return
 	}
-
 	c.JSON(http.StatusOK, gin.H{"message": "Device setup completed successfully"})
+}
+
+var errAuthChanged = errors.New("authentication settings changed")
+
+// Password hashing and request parsing run outside the writer lock. Only
+// commit if the credentials we validated still belong to this session.
+func saveAuth(c *gin.Context, previous *Config, mode, hash string) bool {
+	token, age := "", -1
+	if mode == "password" {
+		token, age = uuid.New().String(), 7*24*60*60
+	}
+	err := updateConfig(func(next *Config) error {
+		if !next.sameAuth(previous) {
+			return errAuthChanged
+		}
+		next.LocalAuthMode, next.HashedPassword, next.LocalAuthToken = mode, hash, token
+		return nil
+	})
+	if errors.Is(err, errAuthChanged) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return false
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
+		return false
+	}
+	if mode == "password" || previous.LocalAuthMode == "password" {
+		c.SetCookie("authToken", token, age, "/", "", false, true)
+	}
+	return true
 }

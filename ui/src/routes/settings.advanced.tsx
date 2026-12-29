@@ -10,10 +10,10 @@ import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
-import { sleep } from "@/utils";
 
 export default function SettingsAdvancedRoute() {
-  const { send } = useJsonRpc();
+  const { send, ready } = useJsonRpc();
+  const [resetting, setResetting] = useState(false);
 
   const [usbEmulationEnabled, setUsbEmulationEnabled] = useState(false);
   const [showLoopbackWarning, setShowLoopbackWarning] = useState(false);
@@ -63,14 +63,17 @@ export default function SettingsAdvancedRoute() {
   );
 
   const handleResetConfig = useCallback(() => {
+    setResetting(true);
     send("resetConfig", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
+        setResetting(false);
         notifications.error(
           m.advanced_error_reset_config({ error: resp.error.data || m.unknown_error() }),
         );
         return;
       }
       notifications.success(m.advanced_success_reset_config());
+      window.location.reload();
     });
   }, [send]);
 
@@ -198,12 +201,9 @@ export default function SettingsAdvancedRoute() {
                 size="SM"
                 theme="light"
                 text={m.advanced_reset_config_button()}
-                onClick={async () => {
-                  handleResetConfig();
-                  // Add 2s delay between resetting the configuration and calling reload() to prevent reload from interrupting the RPC call to reset things.
-                  await sleep(2000);
-                  window.location.reload();
-                }}
+                disabled={!ready || resetting}
+                loading={resetting}
+                onClick={handleResetConfig}
               />
             </SettingsItem>
 

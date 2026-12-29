@@ -34,7 +34,7 @@ func (u *UsbGadget) WheelReport(y, x int8) error {
 		return nil
 	}
 	var err error
-	if u.enabledDevices.AbsoluteMouse {
+	if u.enabledDevices.Load().AbsoluteMouse {
 		u.absMouseLock.Lock()
 		defer u.absMouseLock.Unlock()
 		err = u.absMouseWriteHidFile([]byte{2, byte(y), byte(x)})
@@ -53,7 +53,7 @@ func (u *UsbGadget) ReleaseHeldInput() error {
 	var err error
 	u.keyboardLock.Lock()
 	u.cancelAutoReleaseTimers()
-	if u.enabledDevices.Keyboard && !u.IsHidSuspended() {
+	if u.enabledDevices.Load().Keyboard && !u.IsHidSuspended() {
 		state := u.GetKeysDownState()
 		if !isClearKeyboardReport(state.Modifier, state.Keys) {
 			clearKeys := make([]byte, hidKeyBufferSize)

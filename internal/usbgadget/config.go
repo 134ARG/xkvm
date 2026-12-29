@@ -64,15 +64,15 @@ var defaultGadgetConfig = map[string]gadgetConfigItem{
 func (u *UsbGadget) isGadgetConfigItemEnabled(itemKey string) bool {
 	switch itemKey {
 	case "absolute_mouse":
-		return u.enabledDevices.AbsoluteMouse
+		return u.enabledDevices.Load().AbsoluteMouse
 	case "relative_mouse":
-		return u.enabledDevices.RelativeMouse
+		return u.enabledDevices.Load().RelativeMouse
 	case "keyboard":
-		return u.enabledDevices.Keyboard
+		return u.enabledDevices.Load().Keyboard
 	case "mass_storage_base":
-		return u.enabledDevices.MassStorage
+		return u.enabledDevices.Load().MassStorage
 	case "mass_storage_lun0":
-		return u.enabledDevices.MassStorage
+		return u.enabledDevices.Load().MassStorage
 	default:
 		return true
 	}
@@ -90,29 +90,6 @@ func (u *UsbGadget) loadGadgetConfig() {
 	u.configMap["base_info"].attrs["serialnumber"] = u.customConfig.SerialNumber
 	u.configMap["base_info"].attrs["manufacturer"] = u.customConfig.Manufacturer
 	u.configMap["base_info"].attrs["product"] = u.customConfig.Product
-}
-
-func (u *UsbGadget) SetGadgetConfig(config *Config) {
-	u.configLock.Lock()
-	defer u.configLock.Unlock()
-
-	if config == nil {
-		return // nothing to do
-	}
-
-	u.customConfig = *config
-	u.loadGadgetConfig()
-}
-
-func (u *UsbGadget) SetGadgetDevices(devices *Devices) {
-	u.configLock.Lock()
-	defer u.configLock.Unlock()
-
-	if devices == nil {
-		return // nothing to do
-	}
-
-	u.enabledDevices = *devices
 }
 
 // GetConfigPath returns the path to the config item.
@@ -166,7 +143,7 @@ func (u *UsbGadget) Init() error {
 	return nil
 }
 
-func (u *UsbGadget) UpdateGadgetConfig() error {
+func (u *UsbGadget) UpdateGadgetConfig(config Config, devices Devices) error {
 	u.lifecycleLock.Lock()
 	defer u.lifecycleLock.Unlock()
 
@@ -176,6 +153,9 @@ func (u *UsbGadget) UpdateGadgetConfig() error {
 	u.configLock.Lock()
 	defer u.configLock.Unlock()
 
+	// Release held input on the old interfaces before switching the layout.
+	u.customConfig = config
+	u.enabledDevices.Store(&devices)
 	u.loadGadgetConfig()
 
 	// Tear the gadget down completely (unbinds the UDC and removes the tree),
@@ -187,7 +167,7 @@ func (u *UsbGadget) UpdateGadgetConfig() error {
 	}
 
 	if err := u.writeGadget(); err != nil {
-		return u.logError("unable to update gadget config", err)
+		return fmt.Errorf("unable to update gadget config: %w", err)
 	}
 
 	u.StartKeyboardLedListener()

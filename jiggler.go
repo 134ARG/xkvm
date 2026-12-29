@@ -1,8 +1,10 @@
 package kvm
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
+	"sync"
 	"time"
 	_ "time/tzdata"
 
@@ -17,116 +19,102 @@ type JigglerConfig struct {
 	Timezone               string `json:"timezone,omitempty"`
 }
 
-var jobDelta time.Duration = 0
-var scheduler gocron.Scheduler = nil
+var jigglerMu sync.Mutex
+var scheduler gocron.Scheduler
 
 func rpcSetJigglerState(enabled bool) error {
-	config.JigglerEnabled = enabled
-	err := SaveConfig()
-	if err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-	return nil
+	return updateConfig(func(c *Config) error { c.JigglerEnabled = enabled; return nil })
 }
 
-func rpcGetJigglerState() bool {
-	return config.JigglerEnabled
-}
+func rpcGetJigglerState() bool { return currentConfig().JigglerEnabled }
 
 func rpcGetTimezones() []string {
 	return tzdata.TimeZones
 }
 
 func rpcGetJigglerConfig() (JigglerConfig, error) {
-	return *config.JigglerConfig, nil
+	return currentConfig().JigglerConfig, nil
 }
 
-func rpcSetJigglerConfig(jigglerConfig JigglerConfig) error {
-	logger.Info().Msgf("jigglerConfig: %v, %v, %v, %v", jigglerConfig.InactivityLimitSeconds, jigglerConfig.JitterPercentage, jigglerConfig.ScheduleCronTab, jigglerConfig.Timezone)
-	config.JigglerConfig = &jigglerConfig
-	err := removeExistingCrobJobs(scheduler)
+func rpcSetJigglerConfig(settings JigglerConfig) error {
+	jigglerMu.Lock()
+	defer jigglerMu.Unlock()
+	next, err := newJigglerScheduler(settings)
 	if err != nil {
-		return fmt.Errorf("error removing cron jobs from scheduler %v", err)
+		return fmt.Errorf("error scheduling jiggler crontab: %w", err)
 	}
-	err = runJigglerCronTab()
-	if err != nil {
-		return fmt.Errorf("error scheduling jiggler crontab: %v", err)
+	if err = updateConfig(func(c *Config) error {
+		c.JigglerConfig = settings
+		return nil
+	}); err != nil {
+		_ = next.Shutdown()
+		return err
 	}
-	err = SaveConfig()
-	if err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
+	if scheduler != nil {
+		_ = scheduler.Shutdown()
 	}
-	return nil
-}
-
-func removeExistingCrobJobs(s gocron.Scheduler) error {
-	for _, j := range s.Jobs() {
-		err := s.RemoveJob(j.ID())
-		if err != nil {
-			return err
-		}
-	}
+	scheduler = next
+	scheduler.Start()
 	return nil
 }
 
 func initJiggler() {
-	ensureConfigLoaded()
-	err := runJigglerCronTab()
+	s, err := newJigglerScheduler(currentConfig().JigglerConfig)
 	if err != nil {
-		logger.Error().Msgf("Error scheduling jiggler crontab: %v", err)
+		logger.Error().Err(err).Msg("error scheduling jiggler crontab")
 		return
 	}
+	scheduler = s
+	scheduler.Start()
 }
 
-func runJigglerCronTab() error {
-	cronTab := config.JigglerConfig.ScheduleCronTab
-
+// Validate a replacement without stopping the live scheduler or running a job.
+func newJigglerScheduler(settings JigglerConfig) (gocron.Scheduler, error) {
+	cronTab := settings.ScheduleCronTab
 	// Apply timezone if specified and valid
-	if config.JigglerConfig.Timezone != "" && config.JigglerConfig.Timezone != "UTC" {
+	if settings.Timezone != "" && settings.Timezone != "UTC" {
 		// Validate timezone before applying
-		if _, err := time.LoadLocation(config.JigglerConfig.Timezone); err != nil {
-			logger.Warn().Msgf("Invalid timezone '%s', falling back to UTC: %v", config.JigglerConfig.Timezone, err)
+		if _, err := time.LoadLocation(settings.Timezone); err != nil {
+			logger.Warn().Msgf("Invalid timezone '%s', falling back to UTC: %v", settings.Timezone, err)
 			// Don't add TZ prefix, let it run in UTC
 		} else {
-			cronTab = fmt.Sprintf("TZ=%s %s", config.JigglerConfig.Timezone, cronTab)
+			cronTab = fmt.Sprintf("TZ=%s %s", settings.Timezone, cronTab)
 		}
 	}
 
 	s, err := gocron.NewScheduler()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	scheduler = s
-	_, err = s.NewJob(
-		gocron.CronJob(
-			cronTab,
-			true,
-		),
-		gocron.NewTask(
-			func() {
-				runJiggler()
-			},
-		),
-	)
+	var job gocron.Job
+	job, err = s.NewJob(gocron.CronJob(cronTab, true), gocron.NewTask(func(ctx context.Context) {
+		runJiggler(ctx, job)
+	}))
 	if err != nil {
-		return err
+		_ = s.Shutdown()
+		return nil, err
 	}
-	s.Start()
-	delta, err := calculateJobDelta(s)
-	jobDelta = delta
-	logger.Info().Msgf("Time between jiggler runs: %v", jobDelta)
-	if err != nil {
-		return err
-	}
-	return nil
+	return s, nil
 }
 
-func runJiggler() {
-	if config.JigglerEnabled {
-		if config.JigglerConfig.JitterPercentage != 0 {
-			jitter := calculateJitterDuration(jobDelta)
-			time.Sleep(jitter)
+func runJiggler(ctx context.Context, job gocron.Job) {
+	config := currentConfig()
+	if !config.JigglerEnabled {
+		return
+	}
+	if pct := config.JigglerConfig.JitterPercentage; pct != 0 {
+		runs, err := job.NextRuns(2)
+		if err != nil || len(runs) < 2 {
+			return
 		}
+		jitter := time.Duration(rand.Float64() * float64(pct) / 100 * float64(runs[1].Sub(runs[0])))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(jitter):
+		}
+	}
+	if currentConfig().JigglerEnabled {
 		inactivitySeconds := config.JigglerConfig.InactivityLimitSeconds
 		timeSinceLastInput := time.Since(gadget.GetLastUserInputTime())
 		logger.Debug().Msgf("Time since last user input %v", timeSinceLastInput)
@@ -143,18 +131,4 @@ func runJiggler() {
 			}
 		}
 	}
-}
-
-func calculateJobDelta(s gocron.Scheduler) (time.Duration, error) {
-	j := s.Jobs()[0]
-	runs, err := j.NextRuns(2)
-	if err != nil {
-		return 0.0, err
-	}
-	return runs[1].Sub(runs[0]), nil
-}
-
-func calculateJitterDuration(delta time.Duration) time.Duration {
-	jitter := rand.Float64() * float64(config.JigglerConfig.JitterPercentage) / 100 * delta.Seconds()
-	return time.Duration(jitter * float64(time.Second))
 }
