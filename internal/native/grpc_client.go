@@ -33,8 +33,6 @@ type GRPCClient struct {
 	eventDone   chan struct{}
 
 	onVideoStateChange func(state VideoState)
-	onIndevEvent       func(event string)
-	onRpcEvent         func(event string)
 
 	closed bool
 	closeM sync.Mutex
@@ -44,8 +42,6 @@ type grpcClientOptions struct {
 	SocketPath         string
 	Logger             *zerolog.Logger
 	OnVideoStateChange func(state VideoState)
-	OnIndevEvent       func(event string)
-	OnRpcEvent         func(event string)
 }
 
 // NewGRPCClient creates a new gRPC client connected to the native service
@@ -72,8 +68,6 @@ func NewGRPCClient(opts grpcClientOptions) (*GRPCClient, error) {
 		eventCh:            make(chan *pb.Event, 100),
 		eventDone:          make(chan struct{}),
 		onVideoStateChange: opts.OnVideoStateChange,
-		onIndevEvent:       opts.OnIndevEvent,
-		onRpcEvent:         opts.OnRpcEvent,
 	}
 
 	// Start event stream
@@ -237,10 +231,6 @@ func (c *GRPCClient) handleEvent(event *pb.Event) {
 			Height:         int(state.Height),
 			FramePerSecond: state.FramePerSecond,
 		})
-	case "indev_event":
-		c.onIndevEvent(event.GetIndevEvent())
-	case "rpc_event":
-		c.onRpcEvent(event.GetRpcEvent())
 	default:
 		c.logger.Warn().Str("type", event.Type).Msg("unknown event type")
 	}

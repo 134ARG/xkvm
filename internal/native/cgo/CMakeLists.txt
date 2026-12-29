@@ -33,8 +33,6 @@ endif()
 
 set(RK_MPP_LIB_PATH "${RK_SDK_BASE}/mpp/lib")
 
-# LVGL removed for headless operation
-
 # Get source files, excluding CMake generated files and sysroot documentation
 file(GLOB_RECURSE sources CONFIGURE_DEPENDS "*.c")
 list(FILTER sources EXCLUDE REGEX "CMakeFiles.*CompilerId.*\\.c$")

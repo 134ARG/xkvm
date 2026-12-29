@@ -54,7 +54,7 @@ func Main() {
 	initUsbGadget()
 
 	setProcTitle("initNative")
-	initNative(systemVersionLocal, appVersionLocal)
+	initNative()
 
 	http.DefaultClient.Timeout = 1 * time.Minute
 

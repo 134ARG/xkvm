@@ -9,7 +9,7 @@ The cross-compilation system supports:
 - **Host**: x86_64 development machines
 - **Compatibility**: Native ARM64 builds still work on target hardware
 - **SDK**: Local RK3566 MPP SDK with ARM64 libraries
-- **Mode**: Headless operation (LVGL display components removed)
+- **Mode**: Headless operation
 
 ## Quick Start
 

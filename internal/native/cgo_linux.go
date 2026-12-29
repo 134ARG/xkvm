@@ -40,16 +40,6 @@ extern void xkvm_go_video_handler(cuint8_t *frame, ssize_t len, cframe_timing_t 
 static inline void xkvm_cgo_setup_video_handler() {
     xkvm_set_video_handler(&xkvm_go_video_handler);
 }
-
-extern void xkvm_go_indev_handler(int code);
-static inline void xkvm_cgo_setup_indev_handler() {
-    xkvm_set_indev_handler(&xkvm_go_indev_handler);
-}
-
-extern void xkvm_go_rpc_handler(cchar_t *method, cchar_t *params);
-static inline void xkvm_cgo_setup_rpc_handler() {
-    xkvm_set_rpc_handler(&xkvm_go_rpc_handler);
-}
 */
 import "C"
 
@@ -96,23 +86,6 @@ func xkvm_go_video_handler(frame *C.cuint8_t, len C.ssize_t, t *C.cframe_timing_
 	}
 }
 
-//export xkvm_go_indev_handler
-func xkvm_go_indev_handler(code C.int) {
-	indevEventChan <- int(code)
-}
-
-//export xkvm_go_rpc_handler
-func xkvm_go_rpc_handler(method *C.cchar_t, params *C.cchar_t) {
-	rpcEventChan <- C.GoString(method)
-}
-
-var eventCodeToNameMap = map[int]string{}
-
-func uiEventCodeToName(code int) string {
-	// Headless operation - no LVGL event codes
-	return "UNKNOWN"
-}
-
 func setUpNativeHandlers() {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()
@@ -120,17 +93,6 @@ func setUpNativeHandlers() {
 	C.xkvm_cgo_setup_log_handler()
 	C.xkvm_cgo_setup_video_state_handler()
 	C.xkvm_cgo_setup_video_handler()
-	C.xkvm_cgo_setup_indev_handler()
-	C.xkvm_cgo_setup_rpc_handler()
-}
-
-func uiInit(rotation uint16) {
-	// No-op for headless operation
-	nativeLogger.Info().Msg("UI initialization skipped - headless operation")
-}
-
-func uiTick() {
-	// No-op for headless operation
 }
 
 func videoInit(factor float64) error {
@@ -189,89 +151,6 @@ func videoLogStatus() string {
 		return status + "\n" + C.GoString(logStatus)
 	}
 	return C.GoString(logStatus)
-}
-
-func uiSetVar(name string, value string) {
-	// No-op for headless operation
-}
-
-func uiGetVar(name string) string {
-	// No-op for headless operation
-	return ""
-}
-
-func uiSwitchToScreen(screen string) {
-	// No-op for headless operation
-}
-
-func uiGetCurrentScreen() string {
-	// No-op for headless operation
-	return ""
-}
-
-func uiObjAddState(objName string, state string) (bool, error) {
-	// No-op for headless operation
-	return true, nil
-}
-
-func uiObjClearState(objName string, state string) (bool, error) {
-	// No-op for headless operation
-	return true, nil
-}
-
-func uiGetLVGLVersion() string {
-	// No LVGL for headless operation
-	return "N/A (headless)"
-}
-
-// TODO: use Enum instead of string but it's not a hot path and performance is not a concern now
-func uiObjAddFlag(objName string, flag string) (bool, error) {
-	// No-op for headless operation
-	return true, nil
-}
-
-func uiObjClearFlag(objName string, flag string) (bool, error) {
-	// No-op for headless operation
-	return true, nil
-}
-
-func uiObjHide(objName string) (bool, error) {
-	return uiObjAddFlag(objName, "LV_OBJ_FLAG_HIDDEN")
-}
-
-func uiObjShow(objName string) (bool, error) {
-	return uiObjClearFlag(objName, "LV_OBJ_FLAG_HIDDEN")
-}
-
-func uiObjSetOpacity(objName string, opacity int) (bool, error) {
-	// No-op for headless operation
-	return true, nil
-}
-
-func uiObjFadeIn(objName string, duration uint32) (bool, error) {
-	// No-op for headless operation
-	return true, nil
-}
-
-func uiObjFadeOut(objName string, duration uint32) (bool, error) {
-	// No-op for headless operation
-	return true, nil
-}
-
-func uiLabelSetText(objName string, text string) (bool, error) {
-	// No-op for headless operation
-	return true, nil
-}
-
-func uiImgSetSrc(objName string, src string) (bool, error) {
-	// No-op for headless operation
-	return true, nil
-}
-
-func uiDispSetRotation(rotation uint16) (bool, error) {
-	// No-op for headless operation
-	nativeLogger.Info().Uint16("rotation", rotation).Msg("rotation setting skipped - headless operation")
-	return true, nil
 }
 
 func videoGetStreamQualityFactor() (float64, error) {

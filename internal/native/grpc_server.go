@@ -31,12 +31,8 @@ func NewGRPCServer(n *Native, logger *zerolog.Logger) *grpcServer {
 		eventStreamChan: make(chan *pb.Event, 100),
 	}
 
-	// Store original callbacks and wrap them to also broadcast events
+	// Keep the local process title update alongside the video state stream.
 	originalVideoStateChange := n.onVideoStateChange
-	originalIndevEvent := n.onIndevEvent
-	originalRpcEvent := n.onRpcEvent
-
-	// Wrap callbacks to both call original and broadcast events
 	n.onVideoStateChange = func(state VideoState) {
 		if originalVideoStateChange != nil {
 			originalVideoStateChange(state)
@@ -53,38 +49,10 @@ func NewGRPCServer(n *Native, logger *zerolog.Logger) *grpcServer {
 				},
 			},
 		}
-		s.broadcastEvent(event)
-	}
-
-	n.onIndevEvent = func(event string) {
-		if originalIndevEvent != nil {
-			originalIndevEvent(event)
-		}
-		s.broadcastEvent(&pb.Event{
-			Type: "indev_event",
-			Data: &pb.Event_IndevEvent{
-				IndevEvent: event,
-			},
-		})
-	}
-
-	n.onRpcEvent = func(event string) {
-		if originalRpcEvent != nil {
-			originalRpcEvent(event)
-		}
-		s.broadcastEvent(&pb.Event{
-			Type: "rpc_event",
-			Data: &pb.Event_RpcEvent{
-				RpcEvent: event,
-			},
-		})
+		s.eventStreamChan <- event
 	}
 
 	return s
-}
-
-func (s *grpcServer) broadcastEvent(event *pb.Event) {
-	s.eventStreamChan <- event
 }
 
 func (s *grpcServer) IsReady(ctx context.Context, req *pb.IsReadyRequest) (*pb.IsReadyResponse, error) {

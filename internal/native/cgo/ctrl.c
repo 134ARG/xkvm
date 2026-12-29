@@ -16,7 +16,6 @@
 
 xkvm_video_state_t state;
 xkvm_video_state_handler_t *video_state_handler = NULL;
-xkvm_rpc_handler_t *rpc_handler = NULL;
 xkvm_video_handler_t *video_handler = NULL;
 
 
@@ -26,28 +25,6 @@ void xkvm_set_log_handler(xkvm_log_handler_t *handler) {
 
 void xkvm_set_video_handler(xkvm_video_handler_t *handler) {
     video_handler = handler;
-}
-
-static xkvm_indev_handler_t *xkvm_indev_handler = NULL;
-
-void xkvm_set_indev_handler(xkvm_indev_handler_t *handler) {
-    xkvm_indev_handler = handler;
-    // Note: No LVGL integration for headless operation
-}
-
-void xkvm_set_rpc_handler(xkvm_rpc_handler_t *handler) {
-    rpc_handler = handler;
-}
-
-void xkvm_call_rpc_handler(const char *method, const char *params) {
-    if (rpc_handler != NULL) {
-        (*rpc_handler)(method, params);
-    }
-}
-
-const char *xkvm_ui_event_code_to_name(int code) {
-    // Headless operation - no LVGL event codes
-    return "UNKNOWN";
 }
 
 void video_report_format(bool ready, const char *error, u_int16_t width, u_int16_t height, double frame_per_second)
@@ -142,83 +119,8 @@ const char *bytes_to_hex(const uint8_t *bytes, size_t len)
     return hex_str;
 }
 
-// LVGL functions removed for headless operation
-void xkvm_ui_set_var(const char *name, const char *value) {
-    // No-op for headless operation
-}
-
-const char *xkvm_ui_get_var(const char *name) {
-    // No-op for headless operation
-    return NULL;
-}
-
-void xkvm_ui_init(u_int16_t rotation) {
-    // No-op for headless operation
-}
-
-void xkvm_ui_tick() {
-    // No-op for headless operation
-}
-
 void xkvm_set_video_state_handler(xkvm_video_state_handler_t *handler) {
     video_state_handler = handler;
-}
-
-void xkvm_ui_set_rotation(u_int16_t rotation) {
-    // No-op for headless operation
-}
-
-const char *xkvm_ui_get_current_screen() {
-    // No-op for headless operation
-    return NULL;
-}
-
-void xkvm_ui_load_screen(const char *obj_name) {
-    // No-op for headless operation
-}
-
-int xkvm_ui_set_text(const char *obj_name, const char *text) {
-    // No-op for headless operation
-    return -1;
-}
-
-void xkvm_ui_set_image(const char *obj_name, const char *image_name) {
-    // No-op for headless operation
-}
-
-void xkvm_ui_add_state(const char *obj_name, const char *state_name) {
-    // No-op for headless operation
-}
-
-void xkvm_ui_clear_state(const char *obj_name, const char *state_name) {
-    // No-op for headless operation
-}
-
-int xkvm_ui_add_flag(const char *obj_name, const char *flag_name) {
-    // No-op for headless operation
-    return -1;
-}
-
-int xkvm_ui_clear_flag(const char *obj_name, const char *flag_name) {
-    // No-op for headless operation
-    return -1;
-}
-
-void xkvm_ui_fade_in(const char *obj_name, u_int32_t duration) {
-    // No-op for headless operation
-}
-
-void xkvm_ui_fade_out(const char *obj_name, u_int32_t duration) {
-    // No-op for headless operation
-}
-
-void xkvm_ui_set_opacity(const char *obj_name, u_int8_t opacity) {
-    // No-op for headless operation
-}
-
-const char *xkvm_ui_get_lvgl_version() {
-    // No LVGL for headless operation
-    return "N/A (headless)";
 }
 
 void xkvm_video_start() {

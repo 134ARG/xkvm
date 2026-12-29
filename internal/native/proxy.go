@@ -19,7 +19,6 @@ import (
 	"github.com/134ARG/xkvm/internal/supervisor"
 	"github.com/134ARG/xkvm/internal/utils"
 	"github.com/134ARG/xkvm/internal/videostream"
-	"github.com/Masterminds/semver/v3"
 	"github.com/rs/zerolog"
 )
 
@@ -28,20 +27,16 @@ const (
 )
 
 type nativeProxyOptions struct {
-	Disable               bool            `env:"XKVM_NATIVE_DISABLE"`
-	SystemVersion         *semver.Version `env:"XKVM_NATIVE_SYSTEM_VERSION"`
-	AppVersion            *semver.Version `env:"XKVM_NATIVE_APP_VERSION"`
-	DefaultQualityFactor  float64         `env:"XKVM_NATIVE_DEFAULT_QUALITY_FACTOR"`
-	CtrlUnixSocket        string          `env:"XKVM_NATIVE_CTRL_UNIX_SOCKET"`
-	VideoStreamUnixSocket string          `env:"XKVM_NATIVE_VIDEO_STREAM_UNIX_SOCKET"`
-	BinaryPath            string          `env:"XKVM_NATIVE_BINARY_PATH"`
-	LoggerLevel           zerolog.Level   `env:"XKVM_NATIVE_LOGGER_LEVEL"`
-	HandshakeMessage      string          `env:"XKVM_NATIVE_HANDSHAKE_MESSAGE"`
+	Disable               bool          `env:"XKVM_NATIVE_DISABLE"`
+	DefaultQualityFactor  float64       `env:"XKVM_NATIVE_DEFAULT_QUALITY_FACTOR"`
+	CtrlUnixSocket        string        `env:"XKVM_NATIVE_CTRL_UNIX_SOCKET"`
+	VideoStreamUnixSocket string        `env:"XKVM_NATIVE_VIDEO_STREAM_UNIX_SOCKET"`
+	BinaryPath            string        `env:"XKVM_NATIVE_BINARY_PATH"`
+	LoggerLevel           zerolog.Level `env:"XKVM_NATIVE_LOGGER_LEVEL"`
+	HandshakeMessage      string        `env:"XKVM_NATIVE_HANDSHAKE_MESSAGE"`
 	MaxRestartAttempts    uint
 
 	OnVideoFrameReceived func(frame videostream.Frame)
-	OnIndevEvent         func(event string)
-	OnRpcEvent           func(event string)
 	OnVideoStateChange   func(state VideoState)
 	OnNativeRestart      func()
 	GetSessionInfo       func() diagnostics.SessionInfo
@@ -65,25 +60,13 @@ func (n *NativeOptions) toProxyOptions() *nativeProxyOptions {
 		maxRestartAttempts = n.MaxRestartAttempts
 	}
 	return &nativeProxyOptions{
-		SystemVersion:        n.SystemVersion,
-		AppVersion:           n.AppVersion,
 		DefaultQualityFactor: n.DefaultQualityFactor,
 		OnVideoFrameReceived: n.OnVideoFrameReceived,
-		OnIndevEvent:         n.OnIndevEvent,
-		OnRpcEvent:           n.OnRpcEvent,
 		OnVideoStateChange:   n.OnVideoStateChange,
 		OnNativeRestart:      n.OnNativeRestart,
 		GetSessionInfo:       n.GetSessionInfo,
 		HandshakeMessage:     handshakeMessage,
 		MaxRestartAttempts:   maxRestartAttempts,
-	}
-}
-
-func (p *nativeProxyOptions) toNativeOptions() *NativeOptions {
-	return &NativeOptions{
-		SystemVersion:        p.SystemVersion,
-		AppVersion:           p.AppVersion,
-		DefaultQualityFactor: p.DefaultQualityFactor,
 	}
 }
 
@@ -290,8 +273,6 @@ func (p *NativeProxy) setUpGRPCClient() error {
 	client, err := NewGRPCClient(grpcClientOptions{
 		SocketPath:         p.nativeUnixSocket,
 		Logger:             &logger,
-		OnIndevEvent:       p.options.OnIndevEvent,
-		OnRpcEvent:         p.options.OnRpcEvent,
 		OnVideoStateChange: p.options.OnVideoStateChange,
 	})
 
@@ -577,122 +558,6 @@ func (p *NativeProxy) VideoStop() error {
 func (p *NativeProxy) VideoStart() error {
 	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
 		return client.VideoStart()
-	})
-}
-
-func (p *NativeProxy) GetLVGLVersion() (string, error) {
-	return nativeProxyClientExec[string](p, func(client *GRPCClient) (string, error) {
-		return client.GetLVGLVersion()
-	})
-}
-
-func (p *NativeProxy) UIObjHide(objName string) (bool, error) {
-	result, err := nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjHide(objName)
-	})
-	return result, err
-}
-
-func (p *NativeProxy) UIObjShow(objName string) (bool, error) {
-	result, err := nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjShow(objName)
-	})
-	return result, err
-}
-
-func (p *NativeProxy) UISetVar(name string, value string) {
-	_ = nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
-		client.UISetVar(name, value)
-		return nil
-	})
-}
-
-func (p *NativeProxy) UIGetVar(name string) string {
-	result, _ := nativeProxyClientExec[string](p, func(client *GRPCClient) (string, error) {
-		return client.UIGetVar(name), nil
-	})
-	return result
-}
-
-func (p *NativeProxy) UIObjAddState(objName string, state string) (bool, error) {
-	return nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjAddState(objName, state)
-	})
-}
-
-func (p *NativeProxy) UIObjClearState(objName string, state string) (bool, error) {
-	return nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjClearState(objName, state)
-	})
-}
-
-func (p *NativeProxy) UIObjAddFlag(objName string, flag string) (bool, error) {
-	return nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjAddFlag(objName, flag)
-	})
-}
-
-func (p *NativeProxy) UIObjClearFlag(objName string, flag string) (bool, error) {
-	return nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjClearFlag(objName, flag)
-	})
-}
-
-func (p *NativeProxy) UIObjFadeIn(objName string, duration uint32) (bool, error) {
-	return nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjFadeIn(objName, duration)
-	})
-}
-
-func (p *NativeProxy) UIObjFadeOut(objName string, duration uint32) (bool, error) {
-	return nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjFadeOut(objName, duration)
-	})
-}
-
-func (p *NativeProxy) UIObjSetLabelText(objName string, text string) (bool, error) {
-	return nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjSetLabelText(objName, text)
-	})
-}
-
-func (p *NativeProxy) UIObjSetImageSrc(objName string, image string) (bool, error) {
-	return nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjSetImageSrc(objName, image)
-	})
-}
-
-func (p *NativeProxy) UIObjSetOpacity(objName string, opacity int) (bool, error) {
-	return nativeProxyClientExec[bool](p, func(client *GRPCClient) (bool, error) {
-		return client.UIObjSetOpacity(objName, opacity)
-	})
-}
-
-func (p *NativeProxy) UpdateLabelIfChanged(objName string, newText string) {
-	_ = nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
-		client.UpdateLabelIfChanged(objName, newText)
-		return nil
-	})
-}
-
-func (p *NativeProxy) UpdateLabelAndChangeVisibility(objName string, newText string) {
-	_ = nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
-		client.UpdateLabelAndChangeVisibility(objName, newText)
-		return nil
-	})
-}
-
-func (p *NativeProxy) SwitchToScreenIf(screenName string, shouldSwitch []string) {
-	_ = nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
-		client.SwitchToScreenIf(screenName, shouldSwitch)
-		return nil
-	})
-}
-
-func (p *NativeProxy) SwitchToScreenIfDifferent(screenName string) {
-	_ = nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
-		client.SwitchToScreenIfDifferent(screenName)
-		return nil
 	})
 }
 

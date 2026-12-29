@@ -6,35 +6,24 @@ import (
 
 	"github.com/134ARG/xkvm/internal/diagnostics"
 	"github.com/134ARG/xkvm/internal/videostream"
-	"github.com/Masterminds/semver/v3"
 	"github.com/rs/zerolog"
 )
 
 type Native struct {
 	ready                chan struct{}
 	l                    *zerolog.Logger
-	lD                   *zerolog.Logger
-	systemVersion        *semver.Version
-	appVersion           *semver.Version
 	defaultQualityFactor float64
 	onVideoStateChange   func(state VideoState)
 	onVideoFrameReceived func(frame videostream.Frame)
-	onIndevEvent         func(event string)
-	onRpcEvent           func(event string)
 	sleepModeSupported   bool
 	videoLock            sync.Mutex
-	screenLock           sync.Mutex
 }
 
 type NativeOptions struct {
-	SystemVersion        *semver.Version
-	AppVersion           *semver.Version
 	DefaultQualityFactor float64
 	MaxRestartAttempts   uint
 	OnVideoStateChange   func(state VideoState)
 	OnVideoFrameReceived func(frame videostream.Frame)
-	OnIndevEvent         func(event string)
-	OnRpcEvent           func(event string)
 	OnNativeRestart      func()
 	// GetSessionInfo returns session diagnostics for crash logging.
 	GetSessionInfo func() diagnostics.SessionInfo
@@ -63,7 +52,6 @@ func (s VideoStreamingStatus) String() string {
 func NewNative(opts NativeOptions) *Native {
 	pid := os.Getpid()
 	nativeSubLogger := nativeLogger.With().Int("pid", pid).Str("scope", "native").Logger()
-	displaySubLogger := displayLogger.With().Int("pid", pid).Str("scope", "native").Logger()
 
 	onVideoStateChange := opts.OnVideoStateChange
 	if onVideoStateChange == nil {
@@ -79,20 +67,6 @@ func NewNative(opts NativeOptions) *Native {
 		}
 	}
 
-	onIndevEvent := opts.OnIndevEvent
-	if onIndevEvent == nil {
-		onIndevEvent = func(event string) {
-			nativeLogger.Info().Str("event", event).Msg("indev event")
-		}
-	}
-
-	onRpcEvent := opts.OnRpcEvent
-	if onRpcEvent == nil {
-		onRpcEvent = func(event string) {
-			nativeLogger.Info().Str("event", event).Msg("rpc event")
-		}
-	}
-
 	sleepModeSupported := isSleepModeSupported()
 
 	defaultQualityFactor := opts.DefaultQualityFactor
@@ -104,17 +78,11 @@ func NewNative(opts NativeOptions) *Native {
 	return &Native{
 		ready:                make(chan struct{}),
 		l:                    &nativeSubLogger,
-		lD:                   &displaySubLogger,
-		systemVersion:        opts.SystemVersion,
-		appVersion:           opts.AppVersion,
 		defaultQualityFactor: defaultQualityFactor,
 		onVideoStateChange:   onVideoStateChange,
 		onVideoFrameReceived: onVideoFrameReceived,
-		onIndevEvent:         onIndevEvent,
-		onRpcEvent:           onRpcEvent,
 		sleepModeSupported:   sleepModeSupported,
 		videoLock:            sync.Mutex{},
-		screenLock:           sync.Mutex{},
 	}
 }
 
@@ -127,11 +95,6 @@ func (n *Native) Start() error {
 	go n.handleLogChan()
 	go n.handleVideoStateChan()
 	go n.handleVideoFrameChan()
-	go n.handleIndevEventChan()
-	go n.handleRpcEventChan()
-
-	n.initUI()
-	go n.tickUI()
 
 	if err := videoInit(n.defaultQualityFactor); err != nil {
 		n.l.Error().Err(err).Msg("failed to initialize video")
@@ -152,9 +115,4 @@ func (n *Native) DoNotUseThisIsForCrashTestingOnly() {
 	}()
 
 	crash()
-}
-
-// GetLVGLVersion returns the LVGL version
-func GetLVGLVersion() string {
-	return uiGetLVGLVersion()
 }

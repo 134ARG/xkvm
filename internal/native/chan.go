@@ -10,8 +10,6 @@ var (
 	videoFrameChan chan videostream.Frame = make(chan videostream.Frame)
 	videoStateChan chan VideoState        = make(chan VideoState)
 	logChan        chan nativeLogMessage  = make(chan nativeLogMessage)
-	indevEventChan chan int               = make(chan int)
-	rpcEventChan   chan string            = make(chan string)
 )
 
 func (n *Native) handleVideoFrameChan() {
@@ -57,20 +55,5 @@ func (n *Native) handleLogChan() {
 		default:
 			l.Info().Msg(entry.Message)
 		}
-	}
-}
-
-func (n *Native) handleIndevEventChan() {
-	for {
-		event := <-indevEventChan
-		name := uiEventCodeToName(event)
-		n.onIndevEvent(name)
-	}
-}
-
-func (n *Native) handleRpcEventChan() {
-	for {
-		event := <-rpcEventChan
-		n.onRpcEvent(event)
 	}
 }

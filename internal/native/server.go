@@ -94,7 +94,7 @@ func RunNativeProcess(binaryName string) {
 	}
 	logger.Info().Str("videoStreamSocketPath", proxyOptions.VideoStreamUnixSocket).Msg("connected to video stream socket")
 
-	nativeOptions := proxyOptions.toNativeOptions()
+	nativeOptions := NativeOptions{DefaultQualityFactor: proxyOptions.DefaultQualityFactor}
 	nativeOptions.OnVideoFrameReceived = func(frame videostream.Frame) {
 		if err := videostream.WriteFrame(conn, frame); err != nil {
 			logger.Fatal().Err(err).Msg("failed to write video frame")
@@ -105,7 +105,7 @@ func RunNativeProcess(binaryName string) {
 	}
 
 	// Create native instance
-	nativeInstance := NewNative(*nativeOptions)
+	nativeInstance := NewNative(nativeOptions)
 	gspt.SetProcTitle("xkvm: [native] initializing")
 
 	// Start native instance

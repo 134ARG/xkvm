@@ -57,18 +57,6 @@ void xkvm_video_state_handler(xkvm_video_state_t *state) {
     "}\n", state->ready, state->error, state->width, state->height, state->frame_per_second);
 }
 
-void xkvm_indev_handler(int code) {
-    fprintf(stderr, "Video indev: %d\n", code);
-}
-
-void xkvm_rpc_handler(const char *method, const char *params) {
-    fprintf(stderr, "Video rpc: %s %s\n", method, params);
-}
-
-// Note: xkvm_set_video_handler, xkvm_set_indev_handler, xkvm_set_rpc_handler,
-// xkvm_call_rpc_handler, and xkvm_set_video_state_handler are implemented in
-// the library (ctrl.c) and will be used from there when linking.
-
 int main(int argc, char *argv[]) {
     const char *socket_path = SOCKET_PATH;
     
@@ -84,8 +72,6 @@ int main(int argc, char *argv[]) {
     xkvm_set_log_handler(&xkvm_c_log_handler);
     xkvm_set_video_handler(&xkvm_video_handler);
     xkvm_set_video_state_handler(&xkvm_video_state_handler);
-    xkvm_set_indev_handler(&xkvm_indev_handler);
-    xkvm_set_rpc_handler(&xkvm_rpc_handler);
     
     // Initialize video first (before accepting connections)
     fprintf(stderr, "Initializing video...\n");

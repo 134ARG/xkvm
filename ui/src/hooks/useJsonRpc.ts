@@ -41,7 +41,6 @@ const blockedMethodsByReason: Record<string, string[]> = {
     "getEDID",
     "setEDID",
     "getVideoLogStatus",
-    "setDisplayRotation",
     "getVideoSleepMode",
     "setVideoSleepMode",
     "getVideoState",

@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/134ARG/xkvm/internal/native"
 	"github.com/prometheus/common/version"
 )
 
@@ -16,10 +15,6 @@ XKVM Application, version {{.version}} (branch: {{.branch}}, revision: {{.revisi
   build date:       {{.buildDate}}
   go version:       {{.goVersion}}
   platform:         {{.platform}}
-
-{{if .lvglVersion}}
-LVGL version {{.lvglVersion}}
-{{end}}
 `
 
 func GetVersionData(isJson bool) ([]byte, error) {
@@ -32,11 +27,6 @@ func GetVersionData(isJson bool) ([]byte, error) {
 		"buildDate": version.BuildDate,
 		"goVersion": version.GoVersion,
 		"platform":  runtime.GOOS + "/" + runtime.GOARCH,
-	}
-
-	lvglVersion := native.GetLVGLVersion()
-	if lvglVersion != "" {
-		m["lvglVersion"] = lvglVersion
 	}
 
 	if isJson {

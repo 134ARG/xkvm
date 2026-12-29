@@ -3,19 +3,14 @@ package kvm
 import (
 	"errors"
 	"os"
-	"sync"
 
 	"github.com/134ARG/xkvm/internal/diagnostics"
 	"github.com/134ARG/xkvm/internal/native"
 	"github.com/134ARG/xkvm/internal/videostream"
-	"github.com/Masterminds/semver/v3"
 	"golang.org/x/sys/unix"
 )
 
-var (
-	nativeInstance native.NativeInterface
-	nativeCmdLock  = sync.Mutex{}
-)
+var nativeInstance native.NativeInterface
 
 func monotonicUS() uint64 {
 	var ts unix.Timespec
@@ -44,7 +39,7 @@ func restoreNativeVideo() {
 	}
 }
 
-func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
+func initNative() {
 	if failsafeModeActive {
 		nativeInstance = &native.EmptyNativeInterface{}
 		nativeLogger.Warn().Msg("failsafe mode active, using empty native interface")
@@ -54,8 +49,6 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 	nativeLogger.Info().Msg("initializing native proxy")
 	var err error
 	nativeInstance, err = native.NewNativeProxy(native.NativeOptions{
-		SystemVersion:        systemVersion,
-		AppVersion:           appVersion,
 		DefaultQualityFactor: config.VideoQualityFactor,
 		MaxRestartAttempts:   config.NativeMaxRestart,
 		OnNativeRestart:      restoreNativeVideo,
@@ -68,28 +61,6 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 				videoSessionMu.Unlock()
 			}
 			triggerVideoStateUpdate()
-		},
-		OnIndevEvent: func(event string) {
-			nativeLogger.Trace().Str("event", event).Msg("indev event received")
-		},
-		OnRpcEvent: func(event string) {
-			nativeCmdLock.Lock()
-			defer nativeCmdLock.Unlock()
-
-			nativeLogger.Trace().Str("event", event).Msg("rpc event received")
-			switch event {
-			case "resetConfig":
-				nativeLogger.Info().Msg("Reset configuration request via native rpc event")
-				err := rpcResetConfig()
-				if err != nil {
-					nativeLogger.Warn().Err(err).Msg("error resetting config")
-				}
-			case "toggleDHCPClient":
-				nativeLogger.Warn().Msg("DHCP client toggle disabled - network management is read-only")
-				// Don't call rpcToggleDHCPClient() - it's now disabled
-			default:
-				nativeLogger.Warn().Str("event", event).Msg("unknown rpc event received")
-			}
 		},
 		OnVideoFrameReceived: func(frame videostream.Frame) {
 			cs := getCurrentSession()

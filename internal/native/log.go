@@ -6,7 +6,6 @@ import (
 )
 
 var nativeLogger = logging.GetSubsystemLogger("native")
-var displayLogger = logging.GetSubsystemLogger("display")
 
 type nativeLogMessage struct {
 	Level    zerolog.Level

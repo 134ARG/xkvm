@@ -49,69 +49,6 @@ func (e *EmptyNativeInterface) VideoStart() error {
 	return nil
 }
 
-func (e *EmptyNativeInterface) GetLVGLVersion() (string, error) {
-	return "", nil
-}
-
-func (e *EmptyNativeInterface) UIObjHide(objName string) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UIObjShow(objName string) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UISetVar(name string, value string) {
-}
-
-func (e *EmptyNativeInterface) UIGetVar(name string) string {
-	return ""
-}
-
-func (e *EmptyNativeInterface) UIObjAddState(objName string, state string) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UIObjClearState(objName string, state string) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UIObjAddFlag(objName string, flag string) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UIObjClearFlag(objName string, flag string) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UIObjSetOpacity(objName string, opacity int) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UIObjFadeIn(objName string, duration uint32) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UIObjFadeOut(objName string, duration uint32) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UIObjSetLabelText(objName string, text string) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UIObjSetImageSrc(objName string, image string) (bool, error) {
-	return false, nil
-}
-
-func (e *EmptyNativeInterface) UpdateLabelIfChanged(objName string, newText string) {}
-
-func (e *EmptyNativeInterface) UpdateLabelAndChangeVisibility(objName string, newText string) {}
-
-func (e *EmptyNativeInterface) SwitchToScreenIf(screenName string, shouldSwitch []string) {}
-
-func (e *EmptyNativeInterface) SwitchToScreenIfDifferent(screenName string) {}
-
 func (e *EmptyNativeInterface) DoNotUseThisIsForCrashTestingOnly() {}
 
 func (e *EmptyNativeInterface) VideoRequestIDR() error { return nil }
