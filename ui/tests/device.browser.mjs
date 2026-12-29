@@ -1,13 +1,17 @@
 // From ui/, build both frontends, then run: node --test tests/device.browser.mjs
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, expect } from "@playwright/test";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 after(() => browser.close());
 
-async function fixture(t, { desktop = false, profiles = [], setup = true } = {}) {
+async function fixture(
+  t,
+  { desktop = false, profiles = [], setup = true, passwordless = false } = {},
+) {
   const page = await browser.newPage({ locale: "en-US" });
   t.after(() => page.close());
   const root = resolve(desktop ? "dist" : "../static");
@@ -54,8 +58,8 @@ async function fixture(t, { desktop = false, profiles = [], setup = true } = {})
     if (url.pathname.endsWith("/device")) {
       return route.fulfill({
         headers,
-        status: signedIn ? 200 : 401,
-        json: { authMode: "password" },
+        status: signedIn || passwordless ? 200 : 401,
+        json: { authMode: passwordless ? "noPassword" : "password" },
       });
     }
     if (url.pathname.endsWith("/device/setup")) setup = signedIn = true;
@@ -128,4 +132,73 @@ test("switching desktop profiles moves both HTTP and signaling to the chosen dev
   await expect.poll(() => offers.at(-1)).toBe("wss://second.test/webrtc/signaling/client");
   assert.ok(requests.includes("GET https://second.test/device/status"));
   assert.ok(requests.includes("GET https://second.test/device"));
+});
+
+test("passwordless hardware settings keep meters, host receiver and display independent", async t => {
+  const { page, origin } = await fixture(t, { passwordless: true });
+  const cfg = JSON.parse(await readFile("../kvm_config.example.json", "utf8"));
+  cfg.host_metrics.enabled = true;
+  await page.addInitScript(config => {
+    window.writes = {};
+    const create = RTCPeerConnection.prototype.createDataChannel;
+    RTCPeerConnection.prototype.createDataChannel = function (label, options) {
+      if (label !== "rpc") return create.call(this, label, options);
+      const rpc = new EventTarget();
+      rpc.readyState = "open";
+      const { sleep_after_sec, edid, ...tuning } = config.video;
+      const results = {
+        getGPIOChips: [{ path: "gpiochip2", info: "test" }],
+        getGPIOChipLines: 4,
+        getGPIOConfig: config.gpio,
+        getSensorChips: [],
+        getSensorConfig: config.sensors,
+        getVFDConfig: config.vfd,
+        getHostMetricsConfig: config.host_metrics,
+        getPWMChips: [],
+        getVUConfig: config.vu,
+        getUsbConfig: config.usb.identity,
+        getUsbDevices: config.usb.devices,
+        getDeviceID: "test",
+        getKeyboardMacros: [],
+        getEDID: edid,
+        getVideoState: { tuning, playout: {}, ready: false },
+      };
+      rpc.send = raw => {
+        const { method, id, params } = JSON.parse(raw);
+        if (method.startsWith("set")) window.writes[method] = params;
+        else if (!(method in results)) return;
+        const data = JSON.stringify({ jsonrpc: "2.0", id, result: results[method] });
+        queueMicrotask(() => rpc.dispatchEvent(new MessageEvent("message", { data })));
+      };
+      setTimeout(() => rpc.onopen(), 10);
+      return rpc;
+    };
+  }, cfg);
+
+  await page.goto(origin + "/settings/hardware");
+  const sources = page.locator('select:has(option[value="net_tx"])');
+  await expect(sources.nth(1)).toHaveValue("ram");
+  await sources.first().selectOption("gpu_temp");
+  await page.locator('select:has(option[value="mika"])').selectOption("mika");
+  await page.locator('select:has(option[value="tcp"])').selectOption("tcp");
+  await page.locator('select:has(option[value="gpiochip2"])').first().selectOption("gpiochip2");
+  const writes = await page.evaluate(() => window.writes);
+  assert.deepEqual(
+    writes.setVUConfig.vuConfig.meters.map(m => m.source),
+    ["gpu_temp", "ram"],
+  );
+  assert.deepEqual(writes.setVFDConfig.vfdConfig, { ...cfg.vfd, theme: "mika" });
+  assert.deepEqual(writes.setHostMetricsConfig.settings, { ...cfg.host_metrics, transport: "tcp" });
+  assert.deepEqual(writes.setGPIOConfig.gpioConfig.power, {
+    chip: "gpiochip2",
+    line: -1,
+    active_high: true,
+  });
+
+  await page.goto(origin + "/settings/video");
+  const slider = page.locator("#video-bitrate");
+  await expect(slider).toHaveValue("5000");
+  await slider.press("ArrowRight");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.writes.setVideoTuning.settings.bitrate_kbps), 5100);
 });

@@ -3,7 +3,7 @@ import { useInterval } from "usehooks-ts";
 
 import { JsonRpcResponse, RpcMethodNotFound, useJsonRpc } from "@hooks/useJsonRpc";
 
-export interface VFDHostMetrics {
+export interface HostMetrics {
   cpuUtil: number | null;
   ramUtil: number | null;
   gpuUtil: number | null;
@@ -18,7 +18,7 @@ export interface VFDHostMetrics {
   updatedAt: number;
 }
 
-const emptyMetrics: VFDHostMetrics = {
+const emptyMetrics: HostMetrics = {
   cpuUtil: null,
   ramUtil: null,
   gpuUtil: null,
@@ -32,20 +32,20 @@ const emptyMetrics: VFDHostMetrics = {
   updatedAt: 0,
 };
 
-export function useVFDHostMetrics() {
+export function useHostMetrics() {
   const { send } = useJsonRpc();
-  const [metrics, setMetrics] = useState<VFDHostMetrics>(emptyMetrics);
+  const [metrics, setMetrics] = useState<HostMetrics>(emptyMetrics);
   const [supported, setSupported] = useState(true);
 
   const fetchMetrics = useCallback(() => {
     if (!supported) return;
 
-    send("getVFDHostMetrics", {}, (resp: JsonRpcResponse) => {
+    send("getHostMetrics", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         if (resp.error.code === RpcMethodNotFound) setSupported(false);
         return;
       }
-      setMetrics({ ...emptyMetrics, ...(resp.result as Partial<VFDHostMetrics>) });
+      setMetrics({ ...emptyMetrics, ...(resp.result as Partial<HostMetrics>) });
     });
   }, [send, supported]);
 

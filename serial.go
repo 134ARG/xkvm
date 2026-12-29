@@ -82,11 +82,11 @@ func runATXControl() {
 			return
 		case <-ticker.C:
 			config := currentConfig()
-			pwrValue, pwrAvailable := readGPIOInput(config.GPIOPwrLedChip, config.GPIOPwrLedLine)
-			hddValue, hddAvailable := readGPIOInput(config.GPIOHddLedChip, config.GPIOHddLedLine)
+			pwrValue, pwrAvailable := readGPIOInput(config.GPIO.PowerLED.Chip, config.GPIO.PowerLED.Line)
+			hddValue, hddAvailable := readGPIOInput(config.GPIO.HDDLED.Chip, config.GPIO.HDDLED.Line)
 
-			pwr := pwrAvailable && pwrValue == config.GPIOPwrLedActiveHigh
-			hdd := hddAvailable && hddValue == config.GPIOHddLedActiveHigh
+			pwr := pwrAvailable && pwrValue == config.GPIO.PowerLED.ActiveHigh
+			hdd := hddAvailable && hddValue == config.GPIO.HDDLED.ActiveHigh
 			hdd = pwr && hdd
 
 			events.Power(pwrAvailable, pwr)
@@ -116,12 +116,12 @@ func triggerATXStateUpdate() {
 
 func pressATXPowerButton(duration time.Duration) error {
 	config := currentConfig()
-	return pulseGPIO(config.GPIOPwrChip, config.GPIOPwrLine, duration, config.GPIOPwrActiveHigh)
+	return pulseGPIO(config.GPIO.Power.Chip, config.GPIO.Power.Line, duration, config.GPIO.Power.ActiveHigh)
 }
 
 func pressATXResetButton(duration time.Duration) error {
 	config := currentConfig()
-	return pulseGPIO(config.GPIORstChip, config.GPIORstLine, duration, config.GPIORstActiveHigh)
+	return pulseGPIO(config.GPIO.Reset.Chip, config.GPIO.Reset.Line, duration, config.GPIO.Reset.ActiveHigh)
 }
 
 func currentATXState() ATXState {
@@ -365,7 +365,7 @@ func handleSerialChannel(d *webrtc.DataChannel) {
 		Uint16("data_channel_id", *d.ID()).Logger()
 
 	d.OnOpen(func() {
-		portPath := currentConfig().SerialPortPath
+		portPath := currentConfig().Serial.PortPath
 		if portPath == "" {
 			scopedLogger.Info().Msg("No serial port configured, channel idle")
 			return

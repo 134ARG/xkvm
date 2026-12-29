@@ -111,19 +111,19 @@ func (n *Native) VideoSleepModeSupported() bool {
 }
 
 // VideoSetRateControl updates all VENC rate parameters with at most one restart.
-func (n *Native) VideoSetRateControl(factor float64, cbr bool, gop, maxReencode int32) error {
+func (n *Native) VideoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
 
-	return videoSetRateControl(factor, cbr, gop, maxReencode)
+	return videoSetRateControl(bitrateKbps, cbr, gop, maxReencode)
 }
 
-// VideoGetQualityFactor gets the quality factor for the video stream.
-func (n *Native) VideoGetQualityFactor() (float64, error) {
+// VideoGetBitrateKbps gets the bitrate in kbps.
+func (n *Native) VideoGetBitrateKbps() (int32, error) {
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
 
-	return videoGetStreamQualityFactor()
+	return videoGetBitrateKbps()
 }
 
 // VideoSetEDID sets the EDID for the video stream.

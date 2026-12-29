@@ -10,12 +10,12 @@ func setUpNativeHandlers() {
 	panicPlatformNotSupported()
 }
 
-func videoGetStreamQualityFactor() (float64, error) {
+func videoGetBitrateKbps() (int32, error) {
 	panicPlatformNotSupported()
 	return 0, nil
 }
 
-func videoSetRateControl(factor float64, cbr bool, gop, maxReencode int32) error {
+func videoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
 	panicPlatformNotSupported()
 	return nil
 }

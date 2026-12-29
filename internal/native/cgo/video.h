@@ -9,7 +9,7 @@
  *
  * @return int 0 on success, -1 on failure
  */
-int video_init(float quality_factor);
+int video_init(int32_t kbps);
 
 /**
  * @brief Shutdown the video subsystem
@@ -44,19 +44,19 @@ uint8_t video_get_streaming_status();
 /**
  * @brief Update rate control and GOP in a single restart
  *
- * @param factor Bitrate cap (VBR) or target (CBR), in kbps.
+ * @param kbps Bitrate cap (VBR) or target (CBR), in kbps.
  * @param cbr Use constant bitrate.
  * @param gop Keyframe interval in frames.
  * @param max_reencode Maximum additional encoding attempts (0-3).
  */
-int video_set_rate_control(float factor, bool cbr, int32_t gop, int32_t max_reencode);
+int video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reencode);
 
 /**
- * @brief Get the quality factor of the video
+ * @brief Get the configured bitrate in kbps
  *
- * @return float The quality factor of the video
+ * @return Bitrate in kbps
  */
-float video_get_quality_factor();
+int32_t video_get_bitrate_kbps(void);
 
 /**
  * @brief Set the encoder type for the video

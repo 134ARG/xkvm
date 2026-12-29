@@ -38,7 +38,7 @@ func TestHostEventRPCOffline(t *testing.T) {
 	if page = query(map[string]any{"statusOnly": true}); len(page.Events) != 0 || page.Count != 1 {
 		t.Fatal("metadata read fetched event contents")
 	}
-	settings := map[string]any{"enabled": false, "maxDays": float64(7), "maxMiB": float64(4)}
+	settings := map[string]any{"enabled": false, "max_days": float64(7), "max_mib": float64(4)}
 	result, err := callRPCHandler(zerolog.Nop(), rpcHandlers["setHostEventConfig"], map[string]any{"settings": settings})
 	if err != nil {
 		t.Fatal(err)

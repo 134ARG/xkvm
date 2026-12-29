@@ -75,7 +75,7 @@ int main(int argc, char *argv[]) {
     
     // Initialize video first (before accepting connections)
     fprintf(stderr, "Initializing video...\n");
-    if (xkvm_video_init(1.0) != 0) {
+    if (xkvm_video_init(5000) != 0) {
         fprintf(stderr, "Failed to initialize video\n");
         return 1;
     }

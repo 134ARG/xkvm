@@ -5,8 +5,8 @@ import { RpcMethodNotFound } from "./useJsonRpc";
 
 export interface EventLogConfig {
   enabled: boolean;
-  maxDays: number;
-  maxMiB: number;
+  max_days: number;
+  max_mib: number;
 }
 export interface HostEvent {
   id: number;

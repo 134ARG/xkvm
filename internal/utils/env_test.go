@@ -8,10 +8,10 @@ import (
 )
 
 type nativeOptions struct {
-	Disable              bool            `env:"XKVM_NATIVE_DISABLE"`
-	SystemVersion        *semver.Version `env:"XKVM_NATIVE_SYSTEM_VERSION"`
-	AppVersion           *semver.Version `env:"XKVM_NATIVE_APP_VERSION"`
-	DefaultQualityFactor float64         `env:"XKVM_NATIVE_DEFAULT_QUALITY_FACTOR"`
+	Disable            bool            `env:"XKVM_NATIVE_DISABLE"`
+	SystemVersion      *semver.Version `env:"XKVM_NATIVE_SYSTEM_VERSION"`
+	AppVersion         *semver.Version `env:"XKVM_NATIVE_APP_VERSION"`
+	DefaultBitrateKbps int32           `env:"XKVM_NATIVE_DEFAULT_BITRATE_KBPS"`
 }
 
 func TestMarshalEnv(t *testing.T) {
@@ -24,16 +24,16 @@ func TestMarshalEnv(t *testing.T) {
 		{
 			name: "basic struct",
 			instance: nativeOptions{
-				Disable:              false,
-				SystemVersion:        semver.MustParse("1.1.0"),
-				AppVersion:           semver.MustParse("1111.0.0"),
-				DefaultQualityFactor: 1.0,
+				Disable:            false,
+				SystemVersion:      semver.MustParse("1.1.0"),
+				AppVersion:         semver.MustParse("1111.0.0"),
+				DefaultBitrateKbps: 5000,
 			},
 			want: []string{
 				"XKVM_NATIVE_DISABLE=false",
 				"XKVM_NATIVE_SYSTEM_VERSION=1.1.0",
 				"XKVM_NATIVE_APP_VERSION=1111.0.0",
-				"XKVM_NATIVE_DEFAULT_QUALITY_FACTOR=1",
+				"XKVM_NATIVE_DEFAULT_BITRATE_KBPS=5000",
 			},
 			wantErr: false,
 		},

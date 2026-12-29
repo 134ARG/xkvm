@@ -19,19 +19,19 @@ interface SensorChip {
 }
 
 interface SensorConfig {
-  envChip: string;
-  tempFeature: string;
-  humFeature: string;
-  socChip: string;
-  socFeature: string;
+  env_chip: string;
+  temp_feature: string;
+  hum_feature: string;
+  soc_chip: string;
+  soc_feature: string;
 }
 
 const emptyConfig: SensorConfig = {
-  envChip: "",
-  tempFeature: "",
-  humFeature: "",
-  socChip: "",
-  socFeature: "",
+  env_chip: "",
+  temp_feature: "",
+  hum_feature: "",
+  soc_chip: "",
+  soc_feature: "",
 };
 
 export function SensorSetting() {
@@ -100,51 +100,51 @@ export function SensorSetting() {
         <SelectMenuBasic
           label={m.sensor_environment_chip()}
           options={chipOptions}
-          value={sensorConfig.envChip}
+          value={sensorConfig.env_chip}
           onChange={(e: ChangeEvent<HTMLSelectElement>) => {
             const updated = {
               ...sensorConfig,
-              envChip: e.target.value,
-              tempFeature: "",
-              humFeature: "",
+              env_chip: e.target.value,
+              temp_feature: "",
+              hum_feature: "",
             };
             saveSensorConfig(updated);
           }}
         />
         <SelectMenuBasic
           label={m.sensor_temperature()}
-          options={featureOptions(sensorConfig.envChip)}
-          value={sensorConfig.tempFeature}
-          disabled={!sensorConfig.envChip}
+          options={featureOptions(sensorConfig.env_chip)}
+          value={sensorConfig.temp_feature}
+          disabled={!sensorConfig.env_chip}
           onChange={(e: ChangeEvent<HTMLSelectElement>) => {
-            saveSensorConfig({ ...sensorConfig, tempFeature: e.target.value });
+            saveSensorConfig({ ...sensorConfig, temp_feature: e.target.value });
           }}
         />
         <SelectMenuBasic
           label={m.sensor_humidity()}
-          options={featureOptions(sensorConfig.envChip)}
-          value={sensorConfig.humFeature}
-          disabled={!sensorConfig.envChip}
+          options={featureOptions(sensorConfig.env_chip)}
+          value={sensorConfig.hum_feature}
+          disabled={!sensorConfig.env_chip}
           onChange={(e: ChangeEvent<HTMLSelectElement>) => {
-            saveSensorConfig({ ...sensorConfig, humFeature: e.target.value });
+            saveSensorConfig({ ...sensorConfig, hum_feature: e.target.value });
           }}
         />
         <SelectMenuBasic
           label={m.sensor_soc_chip()}
           options={chipOptions}
-          value={sensorConfig.socChip}
+          value={sensorConfig.soc_chip}
           onChange={(e: ChangeEvent<HTMLSelectElement>) => {
-            const updated = { ...sensorConfig, socChip: e.target.value, socFeature: "" };
+            const updated = { ...sensorConfig, soc_chip: e.target.value, soc_feature: "" };
             saveSensorConfig(updated);
           }}
         />
         <SelectMenuBasic
           label={m.sensor_soc_temperature()}
-          options={featureOptions(sensorConfig.socChip)}
-          value={sensorConfig.socFeature}
-          disabled={!sensorConfig.socChip}
+          options={featureOptions(sensorConfig.soc_chip)}
+          value={sensorConfig.soc_feature}
+          disabled={!sensorConfig.soc_chip}
           onChange={(e: ChangeEvent<HTMLSelectElement>) => {
-            saveSensorConfig({ ...sensorConfig, socFeature: e.target.value });
+            saveSensorConfig({ ...sensorConfig, soc_feature: e.target.value });
           }}
         />
       </div>

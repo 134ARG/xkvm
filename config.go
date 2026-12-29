@@ -18,12 +18,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-// deprecated: Wake on LAN feature
-type WakeOnLanDevice struct {
-	Name       string `json:"name"`
-	MacAddress string `json:"macAddress"`
-}
-
 // Constants for keyboard macro limits
 const (
 	MaxMacrosPerDevice = 25
@@ -57,7 +51,7 @@ type KeyboardMacro struct {
 	ID        string              `json:"id"`
 	Name      string              `json:"name"`
 	Steps     []KeyboardMacroStep `json:"steps"`
-	SortOrder int                 `json:"sortOrder,omitempty"`
+	SortOrder int                 `json:"sort_order"`
 }
 
 func (m *KeyboardMacro) Validate() error {
@@ -82,113 +76,89 @@ func (m *KeyboardMacro) Validate() error {
 	return nil
 }
 
-type Config struct {
-	HostEventLog hostevents.Config `json:"host_event_log"`
+type AuthConfig struct {
+	Mode           string `json:"mode"`
+	HashedPassword string `json:"hashed_password,omitempty"`
+	Token          string `json:"token,omitempty"`
+}
+
+type WebConfig struct {
+	LoopbackOnly       bool   `json:"loopback_only"`
+	TLSMode            string `json:"tls_mode"`
+	PublicIPv4Endpoint string `json:"public_ipv4_endpoint"`
+	PublicIPv6Endpoint string `json:"public_ipv6_endpoint"`
+}
+
+type VideoConfig struct {
 	videostream.Tuning
-	PublicIPv4Endpoint    string            `json:"public_ipv4_endpoint"`
-	PublicIPv6Endpoint    string            `json:"public_ipv6_endpoint"`
-	JigglerEnabled        bool              `json:"jiggler_enabled"`
-	JigglerConfig         JigglerConfig     `json:"jiggler_config"`
-	AutoUpdateEnabled     bool              `json:"auto_update_enabled"`
-	IncludePreRelease     bool              `json:"include_pre_release"`
-	HashedPassword        string            `json:"hashed_password"`
-	LocalAuthToken        string            `json:"local_auth_token"`
-	LocalAuthMode         string            `json:"localAuthMode"` //TODO: fix it with migration
-	LocalLoopbackOnly     bool              `json:"local_loopback_only"`
-	WakeOnLanDevices      []WakeOnLanDevice `json:"wake_on_lan_devices"` //deprecated: Wake on LAN feature
-	KeyboardMacros        []KeyboardMacro   `json:"keyboard_macros"`
-	KeyboardLayout        string            `json:"keyboard_layout"`
-	EdidString            string            `json:"hdmi_edid_string"`
-	ActiveExtension       string            `json:"active_extension"`
-	TLSMode               string            `json:"tls_mode"` // options: "self-signed", "user-defined", ""
-	UsbConfig             usbgadget.Config  `json:"usb_config"`
-	UsbDevices            usbgadget.Devices `json:"usb_devices"`
-	DefaultLogLevel       string            `json:"default_log_level"`
-	VideoSleepAfterSec    int               `json:"video_sleep_after_sec"`
-	NativeMaxRestart      uint              `json:"native_max_restart_attempts"`
-	GPIOPwrChip           string            `json:"gpio_pwr_chip"`
-	GPIOPwrLine           int               `json:"gpio_pwr_line"`
-	GPIOPwrActiveHigh     bool              `json:"gpio_pwr_active_high"`
-	GPIORstChip           string            `json:"gpio_rst_chip"`
-	GPIORstLine           int               `json:"gpio_rst_line"`
-	GPIORstActiveHigh     bool              `json:"gpio_rst_active_high"`
-	GPIOPwrLedChip        string            `json:"gpio_pwr_led_chip"`
-	GPIOPwrLedLine        int               `json:"gpio_pwr_led_line"`
-	GPIOPwrLedActiveHigh  bool              `json:"gpio_pwr_led_active_high"`
-	GPIOHddLedChip        string            `json:"gpio_hdd_led_chip"`
-	GPIOHddLedLine        int               `json:"gpio_hdd_led_line"`
-	GPIOHddLedActiveHigh  bool              `json:"gpio_hdd_led_active_high"`
-	SensorEnvChip         string            `json:"sensor_env_chip"`
-	SensorTempFeature     string            `json:"sensor_temp_feature"`
-	SensorHumFeature      string            `json:"sensor_hum_feature"`
-	SensorSocChip         string            `json:"sensor_soc_chip"`
-	SensorSocFeature      string            `json:"sensor_soc_feature"`
-	HostMetricsEnabled    bool              `json:"host_metrics_enabled"`
-	HostMetricsTransport  string            `json:"host_metrics_transport"`
-	HostMetricsListenPort int               `json:"host_metrics_listen_port"`
-	VFDEnabled            bool              `json:"vfd_enabled"`
-	VFDDevicePath         string            `json:"vfd_device_path"`
-	VFDTheme              string            `json:"vfd_theme"`
-	VFDBrightness         int               `json:"vfd_brightness"`
-	VU                    VUConfig          `json:"vu"`
-	SerialPortPath        string            `json:"serial_port_path"`
+	SleepAfterSec int    `json:"sleep_after_sec"`
+	EDID          string `json:"edid"`
+}
+
+type USBConfig struct {
+	Identity usbgadget.Config  `json:"identity"`
+	Devices  usbgadget.Devices `json:"devices"`
+}
+
+type KeyboardConfig struct {
+	Layout string          `json:"layout"`
+	Macros []KeyboardMacro `json:"macros"`
+}
+
+type SerialConfig struct {
+	PortPath string `json:"port_path"`
+}
+
+type Config struct {
+	Auth             AuthConfig        `json:"auth"`
+	Web              WebConfig         `json:"web"`
+	Video            VideoConfig       `json:"video"`
+	USB              USBConfig         `json:"usb"`
+	Keyboard         KeyboardConfig    `json:"keyboard"`
+	Jiggler          JigglerConfig     `json:"jiggler"`
+	GPIO             GPIOConfig        `json:"gpio"`
+	Sensors          SensorConfig      `json:"sensors"`
+	HostMetrics      HostMetricsConfig `json:"host_metrics"`
+	HostEventLog     hostevents.Config `json:"host_event_log"`
+	VFD              VFDConfig         `json:"vfd"`
+	VU               VUConfig          `json:"vu"`
+	Serial           SerialConfig      `json:"serial"`
+	ActiveExtension  string            `json:"active_extension"`
+	DefaultLogLevel  string            `json:"default_log_level"`
+	NativeMaxRestart uint              `json:"native_max_restart_attempts"`
 }
 
 var configPath = ConfigPath("kvm_config.json")
 
 func getDefaultConfig() Config {
 	return Config{
-		HostEventLog:      hostevents.Defaults(),
-		AutoUpdateEnabled: true,
-		KeyboardMacros:    []KeyboardMacro{},
-		KeyboardLayout:    "en-US",
-		JigglerConfig: JigglerConfig{
-			InactivityLimitSeconds: 60,
-			JitterPercentage:       25,
-			ScheduleCronTab:        "0 * * * * *",
-			Timezone:               "UTC",
+		Video: VideoConfig{Tuning: videostream.DefaultTuning()},
+		USB: USBConfig{
+			Identity: usbgadget.Config{
+				VendorId: "0x1d6b", ProductId: "0x0104", SerialNumber: GetDeviceID(),
+				Manufacturer: "XKVM", Product: "USB Emulation Device",
+			},
+			Devices: usbgadget.Devices{AbsoluteMouse: true, RelativeMouse: true, Keyboard: true, MassStorage: true},
 		},
-		UsbConfig: usbgadget.Config{
-			VendorId:     "0x1d6b",
-			ProductId:    "0x0104",
-			SerialNumber: GetDeviceID(),
-			Manufacturer: "XKVM",
-			Product:      "USB Emulation Device",
+		Keyboard: KeyboardConfig{Layout: "en-US", Macros: []KeyboardMacro{}},
+		Jiggler: JigglerConfig{
+			InactivityLimitSeconds: 60, JitterPercentage: 25, ScheduleCronTab: "0 * * * * *", Timezone: "UTC",
 		},
-		UsbDevices: usbgadget.Devices{
-			AbsoluteMouse: true,
-			RelativeMouse: true,
-			Keyboard:      true,
-			MassStorage:   true,
+		GPIO: GPIOConfig{
+			Power:    GPIOLine{Line: -1, ActiveHigh: true},
+			Reset:    GPIOLine{Line: -1, ActiveHigh: true},
+			PowerLED: GPIOLine{Line: -1},
+			HDDLED:   GPIOLine{Line: -1},
 		},
-		DefaultLogLevel:       "INFO",
-		Tuning:                videostream.DefaultTuning(),
-		GPIOPwrChip:           "",
-		GPIOPwrLine:           -1,
-		GPIOPwrActiveHigh:     true,
-		GPIORstChip:           "",
-		GPIORstLine:           -1,
-		GPIORstActiveHigh:     true,
-		GPIOPwrLedChip:        "",
-		GPIOPwrLedLine:        -1,
-		GPIOPwrLedActiveHigh:  false,
-		GPIOHddLedChip:        "",
-		GPIOHddLedLine:        -1,
-		GPIOHddLedActiveHigh:  false,
-		SensorEnvChip:         "sht4x-i2c-3-44",
-		SensorTempFeature:     "temp1.temp1_input",
-		SensorHumFeature:      "humidity1.humidity1_input",
-		SensorSocChip:         "soc_thermal-virtual-0",
-		SensorSocFeature:      "temp1.temp1_input",
-		HostMetricsEnabled:    false,
-		HostMetricsTransport:  hostMetricsUSB,
-		HostMetricsListenPort: 9101,
-		VFDEnabled:            false,
-		VFDDevicePath:         "",
-		VFDTheme:              "numeric",
-		VFDBrightness:         vfd.DefaultBrightness,
-		VU:                    defaultVUConfig(),
-		SerialPortPath:        "",
+		Sensors: SensorConfig{
+			EnvChip: "sht4x-i2c-3-44", TempFeature: "temp1.temp1_input", HumFeature: "humidity1.humidity1_input",
+			SocChip: "soc_thermal-virtual-0", SocFeature: "temp1.temp1_input",
+		},
+		HostMetrics:     HostMetricsConfig{Transport: hostMetricsUSB, ListenPort: 9101},
+		HostEventLog:    hostevents.Defaults(),
+		VFD:             VFDConfig{Theme: "numeric", Brightness: vfd.DefaultBrightness},
+		VU:              defaultVUConfig(),
+		DefaultLogLevel: "INFO",
 	}
 }
 
@@ -216,12 +186,11 @@ func cloneMacros(macros []KeyboardMacro) []KeyboardMacro {
 }
 
 func (c Config) clone() Config {
-	if c.PlayoutMaxMS != nil {
-		ms := *c.PlayoutMaxMS
-		c.PlayoutMaxMS = &ms
+	if c.Video.PlayoutMaxMS != nil {
+		ms := *c.Video.PlayoutMaxMS
+		c.Video.PlayoutMaxMS = &ms
 	}
-	c.KeyboardMacros = cloneMacros(c.KeyboardMacros)
-	c.WakeOnLanDevices = slices.Clone(c.WakeOnLanDevices)
+	c.Keyboard.Macros = cloneMacros(c.Keyboard.Macros)
 	return c
 }
 
@@ -258,8 +227,8 @@ func LoadConfig() {
 		liveConfig.Store(&cfg)
 		return
 	default:
-		// Old installations without a transport must retain their USB layout.
-		cfg.HostMetricsTransport = hostMetricsTCP
+		// Never energize default PWM routes from an enabled flag alone.
+		cfg.VU = VUConfig{}
 		if err := json.Unmarshal(data, &cfg); err != nil {
 			logger.Warn().Err(err).Msg("config file JSON parsing failed")
 			cfg = getDefaultConfig() // Discard even partially decoded nested fields.
@@ -267,18 +236,21 @@ func LoadConfig() {
 			liveConfig.Store(&cfg)
 			return
 		}
-		if !vfd.ValidBrightness(cfg.VFDBrightness) {
-			cfg.VFDBrightness = vfd.DefaultBrightness
+		if !vfd.ValidBrightness(cfg.VFD.Brightness) {
+			cfg.VFD.Brightness = vfd.DefaultBrightness
 		}
-		if cfg.KeyboardMacros == nil {
-			cfg.KeyboardMacros = []KeyboardMacro{}
+		if cfg.Keyboard.Macros == nil {
+			cfg.Keyboard.Macros = []KeyboardMacro{}
 		}
-		if cfg.KeyboardLayout == "en_US" {
-			cfg.KeyboardLayout = "en-US"
+		if cfg.VU.Meters == (VUMeters{}) {
+			cfg.VU = defaultVUConfig()
+		} else if err := validateVURoutes(cfg.VU); err != nil {
+			logger.Warn().Err(err).Msg("invalid VU routes; disabling outputs")
+			cfg.VU = defaultVUConfig()
 		}
-		if err := cfg.Tuning.Validate(); err != nil {
+		if err := cfg.Video.Tuning.Validate(); err != nil {
 			logger.Warn().Err(err).Msg("invalid video settings; using defaults")
-			cfg.Tuning = videostream.DefaultTuning()
+			cfg.Video.Tuning = videostream.DefaultTuning()
 		}
 		if err := cfg.HostEventLog.Validate(); err != nil {
 			logger.Warn().Err(err).Msg("invalid host event retention; using default limits")
@@ -286,8 +258,9 @@ func LoadConfig() {
 			cfg.HostEventLog = hostevents.Defaults()
 			cfg.HostEventLog.Enabled = enabled
 		}
-		if cfg.HostMetricsTransport != hostMetricsUSB {
-			cfg.HostMetricsTransport = hostMetricsTCP
+		if err := cfg.HostMetrics.Validate(); err != nil {
+			logger.Warn().Err(err).Msg("invalid metrics receiver; using defaults")
+			cfg.HostMetrics = getDefaultConfig().HostMetrics
 		}
 		logging.GetRootLogger().UpdateLogLevel(cfg.DefaultLogLevel)
 	}
@@ -315,9 +288,6 @@ func updateDeviceConfig(edit func(*Config) error, apply func(*Config) error) err
 	next := previous.clone()
 	if err := edit(&next); err != nil {
 		return err
-	}
-	if next.KeyboardLayout == "en_US" {
-		next.KeyboardLayout = "en-US"
 	}
 	if err := commitConfig(configPath, &next, apply); err != nil {
 		return err
@@ -414,19 +384,15 @@ func commitConfig(path string, cfg *Config, apply func(*Config) error) error {
 	return nil
 }
 
-func (c *Config) sameAuth(other *Config) bool {
-	return c.LocalAuthMode == other.LocalAuthMode && c.HashedPassword == other.HashedPassword && c.LocalAuthToken == other.LocalAuthToken
-}
-
 // Login rotates the in-memory session without forcing a config write.
 func setLoginToken(previous *Config, token string) bool {
 	configWriteMu.Lock()
 	defer configWriteMu.Unlock()
 	next := *currentConfig()
-	if !next.sameAuth(previous) {
+	if next.Auth != previous.Auth {
 		return false
 	}
-	next.LocalAuthToken = token
+	next.Auth.Token = token
 	liveConfig.Store(&next)
 	return true
 }

@@ -25,10 +25,9 @@ export default function SenderStats({ pipeline: p, tuning, playout, clock }: Sen
       <div className="space-y-1 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-700">
         <div className="flex justify-between gap-2">
           <span>
-            {tuning.video_rate_control.toUpperCase()} · {tuning.video_quality_factor} kbps · GOP{" "}
-            {tuning.video_gop}
+            {tuning.rate_control.toUpperCase()} · {tuning.bitrate_kbps} kbps · GOP {tuning.gop}
           </span>
-          <span>RTP Pacing · {tuning.video_pacing_ms} ms</span>
+          <span>RTP Pacing · {tuning.pacing_ms} ms</span>
         </div>
         <div className="flex flex-wrap justify-between gap-2 tabular-nums">
           <span>RKVENC · {frequency(clock?.currentHz)}</span>
@@ -41,7 +40,7 @@ export default function SenderStats({ pipeline: p, tuning, playout, clock }: Sen
         )}
         <div>
           Playout Delay · {playoutStatus(playout)}
-          {playout.id && " · " + playoutValue(tuning.video_playout_max_ms)}
+          {playout.id && " · " + playoutValue(tuning.playout_max_ms)}
         </div>
         {p && (
           <>

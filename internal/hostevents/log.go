@@ -11,8 +11,8 @@ import (
 
 type Config struct {
 	Enabled bool `json:"enabled"`
-	MaxDays int  `json:"maxDays"`
-	MaxMiB  int  `json:"maxMiB"`
+	MaxDays int  `json:"max_days"`
+	MaxMiB  int  `json:"max_mib"`
 }
 
 func Defaults() Config { return Config{Enabled: true, MaxDays: 30, MaxMiB: 32} }

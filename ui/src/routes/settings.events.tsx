@@ -56,20 +56,23 @@ export default function HostEventSettings() {
 function RetentionForm({ page, saved }: { page: EventPage; saved: (page: EventPage) => void }) {
   const { config } = page;
   const [enabled, setEnabled] = useState(config.enabled);
-  const [days, setDays] = useState(String(config.maxDays));
-  const [size, setSize] = useState(String(config.maxMiB));
+  const [days, setDays] = useState(String(config.max_days));
+  const [size, setSize] = useState(String(config.max_mib));
   const [saving, setSaving] = useState(false);
   const changed =
-    enabled !== config.enabled || Number(days) !== config.maxDays || Number(size) !== config.maxMiB;
-  const reduces = page.count > 0 && (Number(days) < config.maxDays || Number(size) < config.maxMiB);
+    enabled !== config.enabled ||
+    Number(days) !== config.max_days ||
+    Number(size) !== config.max_mib;
+  const reduces =
+    page.count > 0 && (Number(days) < config.max_days || Number(size) < config.max_mib);
   async function save() {
     if (!changed || saving) return;
     setSaving(true);
     try {
       const result = await saveEventConfig({
         enabled,
-        maxDays: Number(days),
-        maxMiB: Number(size),
+        max_days: Number(days),
+        max_mib: Number(size),
       });
       saved(result);
       if (result.storageError) notifications.error(m.host_events_storage_error());

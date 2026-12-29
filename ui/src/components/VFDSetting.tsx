@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 
-import type { HostDisplaySettings } from "@hooks/useHostDisplayConfig";
+import type { VFDSettings } from "@hooks/useVFDConfig";
 import { Button } from "@components/Button";
 import { CheckboxWithLabel } from "@components/Checkbox";
 import { InputFieldWithLabel } from "@components/InputField";
@@ -12,9 +12,9 @@ import { m } from "@localizations/messages.js";
 const defaultBrightness = 63;
 const maxBrightness = 240;
 
-function VFDBrightness({ settings }: { settings: HostDisplaySettings }) {
+function VFDBrightness({ settings }: { settings: VFDSettings }) {
   const { config, saving, saveConfig } = settings;
-  const saved = config.brightness ?? defaultBrightness;
+  const saved = config.brightness;
   const [draft, setDraft] = useState<number | null>(null);
   const dragging = useRef(false);
   const level = draft ?? saved;
@@ -64,7 +64,7 @@ function VFDBrightness({ settings }: { settings: HostDisplaySettings }) {
   );
 }
 
-export function VFDSetting({ settings }: { settings: HostDisplaySettings }) {
+export function VFDSetting({ settings }: { settings: VFDSettings }) {
   const { config, loaded, saving, saveConfig } = settings;
 
   return (
@@ -99,20 +99,20 @@ export function VFDSetting({ settings }: { settings: HostDisplaySettings }) {
           onChange={e => saveConfig({ theme: e.target.value as typeof config.theme })}
         />
         <InputFieldWithLabel
-          key={config.devicePath}
+          key={config.device_path}
           label={m.vfd_device_path()}
           placeholder={m.vfd_device_path_description()}
           title="/dev/hidrawN"
           className="min-w-0 placeholder:text-slate-500! dark:placeholder:text-slate-400!"
-          defaultValue={config.devicePath}
+          defaultValue={config.device_path}
           disabled={!loaded || saving || !config.enabled}
           onBlur={e => {
-            if (e.target.value !== config.devicePath) {
-              saveConfig({ devicePath: e.target.value });
+            if (e.target.value !== config.device_path) {
+              saveConfig({ device_path: e.target.value });
             }
           }}
         />
-        {loaded && config.brightness !== undefined && <VFDBrightness settings={settings} />}
+        {loaded && <VFDBrightness settings={settings} />}
       </div>
     </div>
   );

@@ -1,20 +1,55 @@
-import type { HostDisplaySettings } from "@hooks/useHostDisplayConfig";
+import { useEffect, useState } from "react";
+import { useJsonRpc } from "@hooks/useJsonRpc";
+import notifications from "@/notifications";
 import { CheckboxWithLabel } from "@components/Checkbox";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { InputFieldWithLabel } from "@components/InputField";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
 import { m } from "@localizations/messages.js";
 
-export function HostMetricsSetting({
-  settings,
-  vuEnabled,
-}: {
-  settings: HostDisplaySettings;
-  vuEnabled: boolean;
-}) {
-  const { config, loaded, saving, saveConfig } = settings;
-  const required = config.enabled || vuEnabled;
-  const enabled = config.hostMetricsEnabled || required;
+interface HostMetricsConfig {
+  enabled: boolean;
+  transport: "usb" | "tcp";
+  listen_port: number;
+}
+
+export function HostMetricsSetting({ required }: { required: boolean }) {
+  const { call, ready } = useJsonRpc();
+  const [config, setConfig] = useState<HostMetricsConfig>();
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    call<HostMetricsConfig>("getHostMetricsConfig", {}, { signal: controller.signal })
+      .then(setConfig)
+      .catch(error => {
+        if (!controller.signal.aborted)
+          console.error("Failed to load host metrics settings", error);
+      });
+    return () => controller.abort();
+  }, [call, ready]);
+
+  if (!config) return null;
+  const enabled = config.enabled || required;
+  const disabled = !ready || saving;
+  const saveConfig = async (changes: Partial<HostMetricsConfig>) => {
+    const settings = { ...config, ...changes };
+    setSaving(true);
+    try {
+      await call<void>("setHostMetricsConfig", { settings });
+      setConfig(settings);
+      notifications.success(m.host_metrics_saved_restart());
+    } catch (error) {
+      notifications.error(
+        m.host_metrics_save_error({
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -33,45 +68,38 @@ export function HostMetricsSetting({
                 : m.host_metrics_enabled_description()
             }
             checked={enabled}
-            disabled={!loaded || saving || required}
-            onChange={e => saveConfig({ hostMetricsEnabled: e.target.checked }, "hostMetrics")}
+            disabled={disabled || required}
+            onChange={e => saveConfig({ enabled: e.target.checked })}
           />
         </div>
-        {config.hostMetricsTransport && (
-          <div className="space-y-2">
-            <SelectMenuBasic
-              label={m.host_metrics_transport()}
-              value={config.hostMetricsTransport}
-              disabled={!loaded || saving || !enabled}
-              options={[
-                { value: "usb", label: m.host_metrics_transport_usb() },
-                { value: "tcp", label: m.host_metrics_transport_tcp() },
-              ]}
-              onChange={e =>
-                saveConfig(
-                  { hostMetricsTransport: e.target.value === "usb" ? "usb" : "tcp" },
-                  "hostMetrics",
-                )
-              }
-            />
-            <p className="text-sm text-slate-700 dark:text-slate-300">
-              {m.host_metrics_transport_description()}
-            </p>
-          </div>
-        )}
+        <div className="space-y-2">
+          <SelectMenuBasic
+            label={m.host_metrics_transport()}
+            value={config.transport}
+            disabled={disabled || !enabled}
+            options={[
+              { value: "usb", label: m.host_metrics_transport_usb() },
+              { value: "tcp", label: m.host_metrics_transport_tcp() },
+            ]}
+            onChange={e => saveConfig({ transport: e.target.value === "usb" ? "usb" : "tcp" })}
+          />
+          <p className="text-sm text-slate-700 dark:text-slate-300">
+            {m.host_metrics_transport_description()}
+          </p>
+        </div>
         <div className="space-y-2">
           <InputFieldWithLabel
-            key={config.hostMetricsListenPort}
+            key={config.listen_port}
             label={m.host_metrics_listen_port()}
             type="number"
             min={1}
             max={65535}
-            defaultValue={config.hostMetricsListenPort}
-            disabled={!loaded || saving || !enabled}
+            defaultValue={config.listen_port}
+            disabled={disabled || !enabled}
             onBlur={e => {
               const port = Number(e.target.value);
-              if (port !== config.hostMetricsListenPort) {
-                saveConfig({ hostMetricsListenPort: port }, "hostMetrics");
+              if (port !== config.listen_port) {
+                saveConfig({ listen_port: port });
               }
             }}
           />

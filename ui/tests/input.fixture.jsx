@@ -120,8 +120,8 @@ export async function exerciseRpc() {
   push(channel, {
     id: load.id,
     result: [
-      { id: "second", sortOrder: 1 },
-      { id: "first", sortOrder: 0 },
+      { id: "second", sort_order: 1 },
+      { id: "first", sort_order: 0 },
     ],
   });
   push(channel, { id: state.id, result: { phase: "checking" } });

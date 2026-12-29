@@ -11,7 +11,7 @@ import {
 import { cx } from "@/cva.config";
 import { StatusPopover } from "@components/StatusPopover";
 import { useEnvironmentMetrics } from "@hooks/useEnvironmentMetrics";
-import { useVFDHostMetrics } from "@hooks/useVFDHostMetrics";
+import { useHostMetrics } from "@hooks/useHostMetrics";
 import { m } from "@localizations/messages.js";
 
 function formatMetric(value: number | null | undefined, suffix: string) {
@@ -121,7 +121,7 @@ function MetricTile({
 
 export function EnvironmentMetricsBadge() {
   const { metrics, supported, stale } = useEnvironmentMetrics();
-  const { metrics: hostMetrics } = useVFDHostMetrics();
+  const { metrics: hostMetrics } = useHostMetrics();
 
   const caseTemp = formatMetric(metrics.caseTemperatureC, "°C");
   const humidity = formatMetric(metrics.caseHumidityPercent, "%");

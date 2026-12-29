@@ -89,7 +89,7 @@ print_info "Building DEB package..."
     cp packaging/systemd/xkvm.service "$DEB_DIR/etc/systemd/system/"
     
     # Copy documentation
-    cp LICENSE "$DEB_DIR/usr/share/doc/xkvm/"
+    cp LICENSE kvm_config.example.json "$DEB_DIR/usr/share/doc/xkvm/"
     cp packaging/deb/copyright "$DEB_DIR/usr/share/doc/xkvm/"
     
     # Create control file

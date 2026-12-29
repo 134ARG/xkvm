@@ -2,7 +2,6 @@ package videostream
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -14,37 +13,37 @@ import (
 // Tuning is one atomic set of video settings. The bitrate is the VBR cap
 // (nominal rate = cap/2) or the CBR target, in kbps.
 type Tuning struct {
-	VideoCodec         int32   `json:"video_codec"`
-	PerformanceMode    bool    `json:"video_performance_mode"`
-	MaxReencode        int32   `json:"video_max_reencode"`
-	VideoQualityFactor float64 `json:"video_quality_factor"`
-	RateControl        string  `json:"video_rate_control"`
-	GOP                int32   `json:"video_gop"`
-	PacingMS           int     `json:"video_pacing_ms"`
-	PlayoutMaxMS       *int    `json:"video_playout_max_ms"` // nil: no hint. Zero is an explicit request.
+	Codec           int32  `json:"codec"`
+	PerformanceMode bool   `json:"performance_mode"`
+	MaxReencode     int32  `json:"max_reencode"`
+	BitrateKbps     int32  `json:"bitrate_kbps"`
+	RateControl     string `json:"rate_control"`
+	GOP             int32  `json:"gop"`
+	PacingMS        int    `json:"pacing_ms"`
+	PlayoutMaxMS    *int   `json:"playout_max_ms"` // nil: no hint. Zero is an explicit request.
 }
 
 func DefaultTuning() Tuning {
 	return Tuning{
-		VideoCodec:         Auto,
-		PerformanceMode:    true,
-		MaxReencode:        0,
-		VideoQualityFactor: 5000,
-		RateControl:        "vbr",
-		GOP:                30,
-		PlayoutMaxMS:       new(int), // Request 0 ms only when negotiated; explicit JSON null stays Auto.
+		Codec:           Auto,
+		PerformanceMode: true,
+		MaxReencode:     0,
+		BitrateKbps:     5000,
+		RateControl:     "vbr",
+		GOP:             30,
+		PlayoutMaxMS:    new(int), // Request 0 ms only when negotiated; explicit JSON null stays Auto.
 	}
 }
 
 func (v Tuning) Validate() error {
-	if v.VideoCodec < Auto || v.VideoCodec > H265 {
-		return fmt.Errorf("invalid video codec: %d", v.VideoCodec)
+	if v.Codec < Auto || v.Codec > H265 {
+		return fmt.Errorf("invalid video codec: %d", v.Codec)
 	}
 	if v.MaxReencode < 0 || v.MaxReencode > 3 {
 		return fmt.Errorf("invalid max re-encode count: %d", v.MaxReencode)
 	}
-	if v.VideoQualityFactor < 1000 || v.VideoQualityFactor > 20000 || math.Trunc(v.VideoQualityFactor) != v.VideoQualityFactor {
-		return fmt.Errorf("invalid bitrate: %v kbps", v.VideoQualityFactor)
+	if v.BitrateKbps < 1000 || v.BitrateKbps > 20000 {
+		return fmt.Errorf("invalid bitrate: %v kbps", v.BitrateKbps)
 	}
 	if v.RateControl != "vbr" && v.RateControl != "cbr" {
 		return fmt.Errorf("invalid rate control: %q", v.RateControl)

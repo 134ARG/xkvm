@@ -12,7 +12,7 @@ interface PWMChip {
   channels: number;
 }
 
-interface VUChannelConfig {
+interface VUMeterConfig {
   chip: string;
   channel: number;
   mode: "scale_100" | "full_range";
@@ -21,21 +21,19 @@ interface VUChannelConfig {
 
 interface VUConfig {
   enabled: boolean;
-  djMode: boolean;
-  cpu: VUChannelConfig;
-  ram: VUChannelConfig;
+  dj_mode: boolean;
+  meters: [VUMeterConfig, VUMeterConfig];
 }
 
-const emptyChannel: VUChannelConfig = { chip: "", channel: -1, mode: "scale_100", source: "cpu" };
+const emptyMeter: VUMeterConfig = { chip: "", channel: -1, mode: "scale_100", source: "cpu" };
 
 export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: boolean) => void }) {
   const { send, ready } = useJsonRpc();
   const [chips, setChips] = useState<PWMChip[]>([]);
   const [vuConfig, setVUConfig] = useState<VUConfig>({
     enabled: false,
-    djMode: false,
-    cpu: { ...emptyChannel },
-    ram: { ...emptyChannel, source: "ram" },
+    dj_mode: false,
+    meters: [{ ...emptyMeter }, { ...emptyMeter, source: "ram" }],
   });
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -59,6 +57,7 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
         return;
       }
       const cfg = resp.result as VUConfig;
+      if (!Array.isArray(cfg.meters) || cfg.meters.length !== 2) return;
       setVUConfig(cfg);
       onEnabledChange(cfg.enabled);
       setLoaded(true);
@@ -104,27 +103,26 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
           label={m.vu_enabled()}
           description={m.vu_enabled_description()}
           checked={vuConfig.enabled}
-          disabled={!loaded || saving}
+          disabled={!ready || !loaded || saving}
           onChange={e => saveConfig({ ...vuConfig, enabled: e.target.checked })}
         />
         <CheckboxWithLabel
           label={m.vu_dj_mode()}
           description={m.vu_dj_mode_description()}
-          checked={vuConfig.djMode}
-          disabled={!loaded || saving || !vuConfig.enabled}
-          onChange={e => saveConfig({ ...vuConfig, djMode: e.target.checked })}
+          checked={vuConfig.dj_mode}
+          disabled={!ready || !loaded || saving || !vuConfig.enabled}
+          onChange={e => saveConfig({ ...vuConfig, dj_mode: e.target.checked })}
         />
       </div>
-      {(["cpu", "ram"] as const).map((meter, index) => {
-        const channel = vuConfig[meter];
-        const chip = chips.find(c => c.path === channel.chip);
+      {vuConfig.meters.map((meter, index) => {
+        const chip = chips.find(c => c.path === meter.chip);
         const chipOptions = [
           { label: m.hardware_gpio_none(), value: "" },
           ...chips.map(c => ({ label: c.path, value: c.path })),
         ];
         // Keep a saved selection visible when its controller is unavailable.
-        if (channel.chip && !chip) {
-          chipOptions.push({ label: channel.chip, value: channel.chip });
+        if (meter.chip && !chip) {
+          chipOptions.push({ label: meter.chip, value: meter.chip });
         }
         const channelOptions = [
           { label: m.hardware_gpio_none(), value: "-1" },
@@ -133,49 +131,46 @@ export function VUSetting({ onEnabledChange }: { onEnabledChange: (enabled: bool
             value: String(i),
           })),
         ];
-        if (
-          channel.channel >= 0 &&
-          !channelOptions.some(c => c.value === String(channel.channel))
-        ) {
-          channelOptions.push({ label: String(channel.channel), value: String(channel.channel) });
+        if (meter.channel >= 0 && !channelOptions.some(c => c.value === String(meter.channel))) {
+          channelOptions.push({ label: String(meter.channel), value: String(meter.channel) });
         }
-        const updateChannel = (updated: Partial<VUChannelConfig>) => {
-          saveConfig({ ...vuConfig, [meter]: { ...channel, ...updated } });
+        const updateMeter = (updated: Partial<VUMeterConfig>) => {
+          const meters: VUConfig["meters"] = [...vuConfig.meters];
+          meters[index] = { ...meter, ...updated };
+          saveConfig({ ...vuConfig, meters });
         };
 
         return (
-          <div key={meter} className="space-y-2">
+          <div key={index} className="space-y-2">
             <h3 className="text-sm font-semibold">{m.vu_meter({ number: String(index + 1) })}</h3>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
               <SelectMenuBasic
                 label={m.vu_source()}
                 options={sourceOptions}
-                value={channel.source}
-                disabled={!loaded || saving || vuConfig.djMode}
-                onChange={e =>
-                  updateChannel({ source: e.target.value as VUChannelConfig["source"] })
-                }
+                value={meter.source}
+                disabled={!ready || !loaded || saving || vuConfig.dj_mode}
+                onChange={e => updateMeter({ source: e.target.value as VUMeterConfig["source"] })}
               />
               <SelectMenuBasic
                 label={m.vu_pwm_chip()}
                 options={chipOptions}
-                value={channel.chip}
-                disabled={!loaded || saving}
-                onChange={e => updateChannel({ chip: e.target.value, channel: -1 })}
+                value={meter.chip}
+                disabled={!ready || !loaded || saving}
+                onChange={e => updateMeter({ chip: e.target.value, channel: -1 })}
               />
               <SelectMenuBasic
                 label={m.vu_pwm_channel()}
                 options={channelOptions}
-                value={String(channel.channel)}
-                disabled={!loaded || saving || !channel.chip}
-                onChange={e => updateChannel({ channel: Number(e.target.value) })}
+                value={String(meter.channel)}
+                disabled={!ready || !loaded || saving || !meter.chip}
+                onChange={e => updateMeter({ channel: Number(e.target.value) })}
               />
               <SelectMenuBasic
                 label={m.vu_mode()}
                 options={modeOptions}
-                value={channel.mode}
-                disabled={!loaded || saving || vuConfig.djMode}
-                onChange={e => updateChannel({ mode: e.target.value as VUChannelConfig["mode"] })}
+                value={meter.mode}
+                disabled={!ready || !loaded || saving || vuConfig.dj_mode}
+                onChange={e => updateMeter({ mode: e.target.value as VUMeterConfig["mode"] })}
               />
             </div>
           </div>

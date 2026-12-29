@@ -2,10 +2,10 @@ package kvm
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/rs/zerolog"
 )
 
 func useTestConfig(t *testing.T, dir string) {
@@ -41,40 +42,35 @@ func readTestConfig(t *testing.T, path string) Config {
 	return cfg
 }
 
-func TestConfigLoadCompatibility(t *testing.T) {
+func TestConfigDefaultsAndUnknownFields(t *testing.T) {
 	useTestConfig(t, t.TempDir())
-	load := func(text string) *Config {
+	load := func(data string) *Config {
 		t.Helper()
-		if text != "" {
-			if err := os.WriteFile(configPath, []byte(text), 0600); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.WriteFile(configPath, []byte(data), 0600); err != nil {
+			t.Fatal(err)
 		}
 		liveConfig.Store(nil)
 		LoadConfig()
 		return currentConfig()
 	}
-	fresh := load("")
-	if fresh.HostMetricsTransport != hostMetricsUSB {
-		t.Fatal("new installations must default to USB")
+	defaults := getDefaultConfig()
+	if got := load("{}"); !reflect.DeepEqual(*got, defaults) || got.HostMetrics.Transport != hostMetricsUSB || got.Auth.Mode != "" {
+		t.Fatal("empty file and fresh defaults differ")
 	}
-	legacy := load(`{"network_config":{"ipv4_mode":"disabled"},"keyboard_layout":"en_US","usb_devices":{"keyboard":false},"usb_config":null,"jiggler_config":null,"video_playout_max_ms":null}`)
-	if legacy.HostMetricsTransport != hostMetricsTCP || legacy.KeyboardLayout != "en-US" ||
-		legacy.UsbDevices.Keyboard || !legacy.UsbDevices.MassStorage ||
-		legacy.UsbConfig != fresh.UsbConfig || legacy.JigglerConfig != fresh.JigglerConfig ||
-		legacy.PlayoutMaxMS != nil {
-		t.Fatal("old file lost its defaults, migration or explicit null")
+	cfg := load(`{"auth":{"mode":"noPassword"},"video":{"playout_max_ms":null},"usb":{"devices":{"keyboard":false}},"unknown":1}`)
+	if cfg.Auth.Mode != "noPassword" || cfg.Video.PlayoutMaxMS != nil || cfg.USB.Devices.Keyboard || !cfg.USB.Devices.MassStorage {
+		t.Fatal("missing fields, explicit false or null lost")
 	}
 	if err := SaveConfig(); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(configPath)
-	if err != nil || bytes.Contains(data, []byte("network_config")) {
-		t.Fatal("persisted obsolete network settings", err)
+	if err != nil || bytes.Contains(data, []byte(`"unknown":`)) {
+		t.Fatal("saved unknown field", err)
 	}
-	invalid := load(`{"usb_devices":{"keyboard":false},"video_playout_max_ms":20,"vfd_enabled":"bad"}`)
-	if !reflect.DeepEqual(fresh, invalid) {
-		t.Fatal("partially decoded config leaked into fallback")
+	invalid := load(`{"video":{"playout_max_ms":20},"vfd":{"enabled":"invalid"}}`)
+	if !reflect.DeepEqual(defaults, *invalid) {
+		t.Fatal("partial decode leaked into defaults")
 	}
 }
 
@@ -97,7 +93,7 @@ func TestConfigAtomicReplacement(t *testing.T) {
 	if err = json.NewDecoder(oldFile).Decode(&original); err != nil || !reflect.DeepEqual(original, *prev) {
 		t.Fatal("save modified the previously opened file", err)
 	}
-	if got := readTestConfig(t, configPath); got.KeyboardLayout != "de-DE" || !reflect.DeepEqual(got, *currentConfig()) {
+	if got := readTestConfig(t, configPath); got.Keyboard.Layout != "de-DE" || !reflect.DeepEqual(got, *currentConfig()) {
 		t.Fatal("file and published snapshot disagree")
 	}
 	if err = SaveBackupConfig(); err != nil {
@@ -112,8 +108,7 @@ func TestConfigFailedEditAndSave(t *testing.T) {
 	dir := t.TempDir()
 	useTestConfig(t, dir)
 	if err := updateConfig(func(c *Config) error {
-		c.KeyboardMacros = []KeyboardMacro{{Steps: []KeyboardMacroStep{{Keys: []string{"A"}, Modifiers: []string{"Shift"}}}}}
-		c.WakeOnLanDevices = []WakeOnLanDevice{{Name: "old"}}
+		c.Keyboard.Macros = []KeyboardMacro{{Steps: []KeyboardMacroStep{{Keys: []string{"A"}, Modifiers: []string{"Shift"}}}}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -122,18 +117,17 @@ func TestConfigFailedEditAndSave(t *testing.T) {
 	initial := readTestConfig(t, configPath)
 	rejected := errors.New("invalid settings")
 	err := updateConfig(func(c *Config) error {
-		c.KeyboardMacros[0].Steps[0].Keys[0] = "B"
-		c.KeyboardMacros[0].Steps[0].Modifiers[0] = "Alt"
-		c.WakeOnLanDevices[0].Name = "new"
-		*c.PlayoutMaxMS = 20
-		c.UsbDevices.Keyboard = false
+		c.Keyboard.Macros[0].Steps[0].Keys[0] = "B"
+		c.Keyboard.Macros[0].Steps[0].Modifiers[0] = "Alt"
+		*c.Video.PlayoutMaxMS = 20
+		c.USB.Devices.Keyboard = false
 		return rejected
 	})
 	if !errors.Is(err, rejected) {
 		t.Fatal(err)
 	}
-	if err := updateConfig(func(c *Config) error { c.VideoQualityFactor = math.NaN(); return nil }); err == nil {
-		t.Fatal("accepted unencodable config")
+	if err := rpcSetVideoTuning(map[string]any{"bitrate_kbps": 5100.5}); err == nil {
+		t.Fatal("accepted fractional bitrate")
 	}
 	if prev != currentConfig() || !reflect.DeepEqual(*prev, initial) || !reflect.DeepEqual(readTestConfig(t, configPath), initial) {
 		t.Fatal("failed transaction modified the live or persisted config")
@@ -149,8 +143,8 @@ func TestConfigFailedRenameRestoresDevice(t *testing.T) {
 	useTestConfig(t, dir)
 	old := currentConfig()
 	var applied []int
-	err := updateDeviceConfig(func(c *Config) error { c.VFDBrightness = 100; return nil }, func(c *Config) error {
-		applied = append(applied, c.VFDBrightness)
+	err := updateDeviceConfig(func(c *Config) error { c.VFD.Brightness = 100; return nil }, func(c *Config) error {
+		applied = append(applied, c.VFD.Brightness)
 		// Fail at rename, after staging and applying the device setting.
 		if len(applied) == 1 {
 			if err := os.Mkdir(configPath, 0700); err != nil {
@@ -162,7 +156,7 @@ func TestConfigFailedRenameRestoresDevice(t *testing.T) {
 		}
 		return nil
 	})
-	if err == nil || currentConfig() != old || !reflect.DeepEqual(applied, []int{100, old.VFDBrightness}) {
+	if err == nil || currentConfig() != old || !reflect.DeepEqual(applied, []int{100, old.VFD.Brightness}) {
 		t.Fatalf("rollback: %v %v", applied, err)
 	}
 	files, err := os.ReadDir(dir)
@@ -197,13 +191,13 @@ func TestConfigConcurrentSnapshots(t *testing.T) {
 			default:
 			}
 			state, _ := rpcGetGPIOConfig()
-			if state.PwrLine != state.RstLine {
+			if state.Power.Line != state.Reset.Line {
 				t.Errorf("mixed GPIO snapshot: %+v", state)
 				return
 			}
 			data, err := os.ReadFile(configPath)
 			var disk Config
-			if err != nil || json.Unmarshal(data, &disk) != nil || disk.GPIOPwrLine != disk.GPIORstLine {
+			if err != nil || json.Unmarshal(data, &disk) != nil || disk.GPIO.Power.Line != disk.GPIO.Reset.Line {
 				t.Errorf("incomplete file during replacement: %v", err)
 				return
 			}
@@ -216,7 +210,7 @@ func TestConfigConcurrentSnapshots(t *testing.T) {
 			if err := updateConfig(func(c *Config) error { c.NativeMaxRestart++; return nil }); err != nil {
 				t.Error(err)
 			}
-			if err := rpcSetGPIOConfig(GPIOConfig{PwrLine: i, RstLine: i}); err != nil {
+			if err := rpcSetGPIOConfig(GPIOConfig{Power: GPIOLine{Line: i}, Reset: GPIOLine{Line: i}}); err != nil {
 				t.Error(err)
 			}
 			if err := rpcSetKeyboardLayout(fmt.Sprintf("layout-%d", i)); err != nil {
@@ -228,10 +222,10 @@ func TestConfigConcurrentSnapshots(t *testing.T) {
 	close(done)
 	reader.Wait()
 	got := currentConfig()
-	if got.NativeMaxRestart != n || got.GPIOPwrLine < 0 || got.KeyboardLayout == original.KeyboardLayout || !reflect.DeepEqual(*got, readTestConfig(t, configPath)) {
+	if got.NativeMaxRestart != n || got.GPIO.Power.Line < 0 || got.Keyboard.Layout == original.Keyboard.Layout || !reflect.DeepEqual(*got, readTestConfig(t, configPath)) {
 		t.Fatal("lost concurrent change")
 	}
-	if original.NativeMaxRestart != 0 || original.GPIOPwrLine != -1 {
+	if original.NativeMaxRestart != 0 || original.GPIO.Power.Line != -1 {
 		t.Fatal("modified original snapshot")
 	}
 }
@@ -256,7 +250,7 @@ func TestSetupPublishesOnlyAfterSave(t *testing.T) {
 		t.Fatalf("uncommitted session: status %d", w.Code)
 	}
 	configPath = path
-	if w := setup(`{"localAuthMode":"noPassword"}`); w.Code != 200 || currentConfig().LocalAuthMode != "noPassword" {
+	if w := setup(`{"localAuthMode":"noPassword"}`); w.Code != 200 || currentConfig().Auth.Mode != "noPassword" {
 		t.Fatal("failed to retry setup")
 	}
 	if setLoginToken(initial, "stale") {
@@ -279,7 +273,7 @@ func TestConfigSymlink(t *testing.T) {
 	if link, err := os.Readlink(configPath); err != nil || link != target {
 		t.Fatal("replaced symlink", err)
 	}
-	if readTestConfig(t, target).KeyboardLayout != "fr-FR" {
+	if readTestConfig(t, target).Keyboard.Layout != "fr-FR" {
 		t.Fatal("target not updated")
 	}
 }
@@ -294,7 +288,7 @@ func TestJigglerFailedReplacement(t *testing.T) {
 		}
 		scheduler = old
 	}()
-	settings := currentConfig().JigglerConfig
+	settings := currentConfig().Jiggler
 	if err := rpcSetJigglerConfig(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -321,14 +315,89 @@ func TestConfigDeviceReject(t *testing.T) {
 	previous := currentConfig()
 	rejected := errors.New("device rejected update")
 	var active string
-	err := updateDeviceConfig(func(c *Config) error { c.EdidString = "invalid"; return nil }, func(c *Config) error {
-		active = c.EdidString
+	err := updateDeviceConfig(func(c *Config) error { c.Video.EDID = "invalid"; return nil }, func(c *Config) error {
+		active = c.Video.EDID
 		if active == "invalid" {
 			return rejected
 		}
 		return nil
 	})
-	if !errors.Is(err, rejected) || active != previous.EdidString || currentConfig() != previous || !reflect.DeepEqual(readTestConfig(t, configPath), *previous) {
+	if !errors.Is(err, rejected) || active != previous.Video.EDID || currentConfig() != previous || !reflect.DeepEqual(readTestConfig(t, configPath), *previous) {
 		t.Fatal("device failure not rolled back", err)
+	}
+}
+
+//go:embed kvm_config.example.json
+var exampleConfig []byte
+
+func TestExampleConfig(t *testing.T) {
+	useTestConfig(t, t.TempDir())
+	cfg := getDefaultConfig()
+	decoder := json.NewDecoder(bytes.NewReader(exampleConfig))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	expected := getDefaultConfig()
+	expected.Auth.Mode = "noPassword"
+	if !reflect.DeepEqual(cfg, expected) {
+		t.Fatal("example should match defaults plus explicit passwordless setup")
+	}
+	if err := os.WriteFile(configPath, exampleConfig, 0600); err != nil {
+		t.Fatal(err)
+	}
+	liveConfig.Store(nil)
+	LoadConfig()
+	if !reflect.DeepEqual(*currentConfig(), expected) {
+		t.Fatal("sample did not load as documented")
+	}
+	if err := SaveConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readTestConfig(t, configPath); !reflect.DeepEqual(got, expected) {
+		t.Fatal("example did not round-trip")
+	}
+}
+
+func TestHardwareSettingsRPC(t *testing.T) {
+	useTestConfig(t, t.TempDir())
+	call := func(method, params string) any {
+		t.Helper()
+		var values map[string]any
+		if err := json.Unmarshal([]byte(params), &values); err != nil {
+			t.Fatal(err)
+		}
+		v, err := callRPCHandler(zerolog.Nop(), rpcHandlers[method], values)
+		if err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+		return v
+	}
+	call("setHostMetricsConfig", `{"settings":{"enabled":false,"transport":"tcp","listen_port":9200}}`)
+	call("setVFDConfig", `{"vfdConfig":{"enabled":true,"device_path":"/dev/example","brightness":180,"theme":"mika"}}`)
+	call("setVUConfig", `{"vuConfig":{"enabled":false,"dj_mode":true,"meters":[{"chip":"/sys/class/pwm/pwmchip4","channel":2,"source":"gpu_temp","mode":"full_range"},{"chip":"","channel":-1,"source":"net_tx","mode":"scale_100"}]}}`)
+	call("setGPIOConfig", `{"gpioConfig":{"power":{"chip":"gpiochip1","line":17,"active_high":true},"reset":{"line":-1},"power_led":{"line":-1},"hdd_led":{"line":-1}}}`)
+	call("setSensorConfig", `{"sensorConfig":{"env_chip":"case","temp_feature":"temp1","hum_feature":"hum1","soc_chip":"soc","soc_feature":"temp2"}}`)
+	call("setKeyboardMacros", `{"params":{"macros":[{"id":"m","name":"Example","sort_order":2,"steps":[{"keys":["A"],"modifiers":[],"delay":100}]}]}}`)
+	saved := readTestConfig(t, configPath)
+	if saved.HostMetrics.Enabled || saved.HostMetrics.Transport != "tcp" || saved.HostMetrics.ListenPort != 9200 || !saved.needsHostMetrics() {
+		t.Fatal("VFD overwrote receiver settings or failed to request metrics")
+	}
+	if saved.VFD.Brightness != 180 || saved.VFD.Theme != "mika" || saved.VFD.DevicePath != "/dev/example" || !saved.VU.DJMode || saved.VU.Meters[0].Source != "gpu_temp" || saved.VU.Meters[1].Source != "net_tx" {
+		t.Fatal("lost display settings")
+	}
+	if saved.GPIO.Power.Line != 17 || !saved.GPIO.Power.ActiveHigh || saved.Sensors.TempFeature != "temp1" || saved.Keyboard.Macros[0].SortOrder != 2 {
+		t.Fatal("lost hardware or macro settings")
+	}
+	liveConfig.Store(nil)
+	LoadConfig()
+	if !reflect.DeepEqual(*currentConfig(), saved) {
+		t.Fatal("different settings after restart")
+	}
+	if call("getHostMetricsConfig", "{}") != saved.HostMetrics || call("getVFDConfig", "{}") != saved.VFD || call("getVUConfig", "{}") != saved.VU || call("getGPIOConfig", "{}") != saved.GPIO || call("getSensorConfig", "{}") != saved.Sensors {
+		t.Fatal("RPC did not return the saved settings")
+	}
+	if _, err := callRPCHandler(zerolog.Nop(), rpcHandlers["setGPIOConfig"], map[string]any{"gpioConfig": map[string]any{"unrecognized": 1}}); err == nil || currentConfig().GPIO != saved.GPIO {
+		t.Fatal("incompatible write erased current routes")
 	}
 }

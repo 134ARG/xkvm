@@ -28,7 +28,7 @@ const (
 
 type nativeProxyOptions struct {
 	Disable               bool          `env:"XKVM_NATIVE_DISABLE"`
-	DefaultQualityFactor  float64       `env:"XKVM_NATIVE_DEFAULT_QUALITY_FACTOR"`
+	DefaultBitrateKbps    int32         `env:"XKVM_NATIVE_DEFAULT_BITRATE_KBPS"`
 	CtrlUnixSocket        string        `env:"XKVM_NATIVE_CTRL_UNIX_SOCKET"`
 	VideoStreamUnixSocket string        `env:"XKVM_NATIVE_VIDEO_STREAM_UNIX_SOCKET"`
 	BinaryPath            string        `env:"XKVM_NATIVE_BINARY_PATH"`
@@ -60,7 +60,7 @@ func (n *NativeOptions) toProxyOptions() *nativeProxyOptions {
 		maxRestartAttempts = n.MaxRestartAttempts
 	}
 	return &nativeProxyOptions{
-		DefaultQualityFactor: n.DefaultQualityFactor,
+		DefaultBitrateKbps:   n.DefaultBitrateKbps,
 		OnVideoFrameReceived: n.OnVideoFrameReceived,
 		OnVideoStateChange:   n.OnVideoStateChange,
 		OnNativeRestart:      n.OnNativeRestart,
@@ -460,12 +460,12 @@ func (p *NativeProxy) Stop() error {
 	return nil
 }
 
-func zeroValue[V string | bool | float64 | int32]() V {
+func zeroValue[V string | bool | int32]() V {
 	var v V
 	return v
 }
 
-func nativeProxyClientExec[K comparable, V string | bool | float64 | int32](p *NativeProxy, fn func(*GRPCClient) (V, error)) (V, error) {
+func nativeProxyClientExec[K comparable, V string | bool | int32](p *NativeProxy, fn func(*GRPCClient) (V, error)) (V, error) {
 	p.clientMu.RLock()
 	defer p.clientMu.RUnlock()
 
@@ -507,15 +507,15 @@ func (p *NativeProxy) VideoSleepModeSupported() bool {
 	return result
 }
 
-func (p *NativeProxy) VideoSetRateControl(factor float64, cbr bool, gop, maxReencode int32) error {
+func (p *NativeProxy) VideoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
 	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
-		return client.VideoSetRateControl(factor, cbr, gop, maxReencode)
+		return client.VideoSetRateControl(bitrateKbps, cbr, gop, maxReencode)
 	})
 }
 
-func (p *NativeProxy) VideoGetQualityFactor() (float64, error) {
-	return nativeProxyClientExec[float64](p, func(client *GRPCClient) (float64, error) {
-		return client.VideoGetQualityFactor()
+func (p *NativeProxy) VideoGetBitrateKbps() (int32, error) {
+	return nativeProxyClientExec[int32](p, func(client *GRPCClient) (int32, error) {
+		return client.VideoGetBitrateKbps()
 	})
 }
 

@@ -51,53 +51,54 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 
 ## `/etc/xkvm/kvm_config.json` 选项
 
-缺失字段会使用内置默认值。标记为废弃的字段仅为兼容旧配置保留。大多数选项都可以在 WebUI 的 Settings 页面配置；只有在 WebUI 配置被弄乱时，才需要手动编辑这里。
+**本版本使用分组配置，不自动迁移旧文件。** 升级前先另存现有配置，再按[无密码配置示例](kvm_config.example.json)填写。示例明确选择了 `auth.mode: "noPassword"`；新装、重置或没有设置 `auth.mode` 时仍进入首次设置。请先确认访问方式、GPIO 引脚与极性、PWM 路由、USB 身份和功能、VFD 路径及键盘宏，再重启服务。独立的 Tauri 客户端需要同步更新。
+
+Debian 包将示例放在 `/usr/share/doc/xkvm/kvm_config.example.json`，不会覆盖实际配置。若自定义过事件日志保留策略，请在首次启动前填好 `host_event_log.max_days` 和 `host_event_log.max_mib`，以免按默认值清理历史记录。
+
+表中用点号表示 JSON 层级，例如 `video.bitrate_kbps` 位于 `video` 对象内。缺失字段使用内置默认值；未知字段忽略，下一次保存时会丢弃。省略 `usb.identity.serial_number` 时使用设备 ID。
 
 | 键 | 简介 | 取值 |
 |---|---|---|
-| `public_ipv4_endpoint`<br>`public_ipv6_endpoint` | 公网 IP 查询端点 | 返回纯文本 IP 的 URL/域名；<br>`""` 表示禁用该地址族 |
-| `localAuthMode` | 本地认证模式 | `""`, `"password"`, `"noPassword"` |
-| `hashed_password`<br>`local_auth_token` | 本地认证凭据 | 字符串，由本地认证逻辑维护 |
-| `local_loopback_only` | 本地访问仅绑定 loopback | 布尔值 |
-| `tls_mode` | HTTPS 证书模式 | `""`, `"self-signed"`, `"user-defined"` |
+| `web.public_ipv4_endpoint`<br>`web.public_ipv6_endpoint` | 公网 IP 查询端点 | 返回纯文本 IP 的 URL/域名；<br>`""` 表示禁用该地址族 |
+| `auth.mode` | 本地认证模式 | `""`, `"password"`, `"noPassword"` |
+| `auth.hashed_password`<br>`auth.token` | 本地认证凭据 | 字符串，由本地认证逻辑维护 |
+| `web.loopback_only` | 本地访问仅绑定 loopback | 布尔值 |
+| `web.tls_mode` | HTTPS 证书模式 | `""`, `"self-signed"`, `"custom"` |
 | `default_log_level` | 默认日志级别 | `DISABLE`, `NOLEVEL`, `PANIC`, `FATAL`,<br>`ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE` |
-| `auto_update_enabled`<br>`include_pre_release` | 已废弃的 OTA 更新行为 | 已废弃/已禁用；布尔值，仅兼容旧配置 |
-| `video_quality_factor` | 视频码率 | 1000–20000 kbps，默认 5000；VBR 为上限（目标取一半），CBR 为目标 |
-| `video_rate_control` | 码率控制 | `vbr`（默认）或 `cbr` |
-| `video_gop` | 周期关键帧间隔 | 30（默认）、60、120 或 300 帧；PLI/FIR 可提前触发 IDR |
-| `video_performance_mode` | 编码器性能模式 | 默认 `true`。有视频会话和输入信号时请求系统允许的最高 RKVENC 频率 |
-| `video_max_reencode` | 最大重编码次数 | 0（默认，关闭）至 3。1 可恢复原来的重编码上限 |
-| `video_pacing_ms` | RTP 帧内调度窗口 | 0（默认，立即发送）、2、4 或 8 ms |
-| `video_playout_max_ms` | RTP 播放延迟上限提示 | 0 ms（默认）、10、20、50 ms 或 `null`（自动，不发送）；未协商时回退到自动，已有配置保持不变 |
-| `video_codec` | 视频编码器 | `-1` = 自动（按客户端 SDP 顺序），`0` = H.264，`1` = H.265 |
-| `video_sleep_after_sec` | HDMI 睡眠超时 | `0` = 默认 60 秒，正数为秒数，负数禁用 |
+| `video.bitrate_kbps` | 视频码率 | 1000–20000 kbps，默认 5000；VBR 为上限（目标取一半），CBR 为目标 |
+| `video.rate_control` | 码率控制 | `vbr`（默认）或 `cbr` |
+| `video.gop` | 周期关键帧间隔 | 30（默认）、60、120 或 300 帧；PLI/FIR 可提前触发 IDR |
+| `video.performance_mode` | 编码器性能模式 | 默认 `true`。有视频会话和输入信号时请求系统允许的最高 RKVENC 频率 |
+| `video.max_reencode` | 最大重编码次数 | 0（默认，关闭）至 3。1 可恢复原来的重编码上限 |
+| `video.pacing_ms` | RTP 帧内调度窗口 | 0（默认，立即发送）、2、4 或 8 ms |
+| `video.playout_max_ms` | RTP 播放延迟上限提示 | 0 ms（默认）、10、20、50 ms 或 `null`（自动，不发送）；未协商时回退到自动，已有配置保持不变 |
+| `video.codec` | 视频编码器 | `-1` = 自动（按客户端 SDP 顺序），`0` = H.264，`1` = H.265 |
+| `video.sleep_after_sec` | HDMI 睡眠超时 | `0` = 默认 60 秒，正数为秒数，负数禁用 |
 | `native_max_restart_attempts` | native helper 重启上限 | 无符号整数 |
-| `keyboard_layout` | 键盘映射 | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
-| `keyboard_macros` | 保存的键盘宏 | `{id,name,sortOrder,steps}` 数组；<br>最多 25 个宏、每个宏 10 步、每步 10 个按键 |
-| `hdmi_edid_string` | 保存的 HDMI EDID | UI 保存的 EDID hex/base64 字符串 |
+| `keyboard.layout` | 键盘映射 | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
+| `keyboard.macros` | 保存的键盘宏 | `{id,name,sort_order,steps}` 数组；<br>最多 25 个宏、每个宏 10 步、每步 10 个按键 |
+| `video.edid` | 保存的 HDMI EDID | UI 保存的 EDID hex/base64 字符串 |
 | `active_extension` | 当前加载的控制扩展 | `""`, `"dc-power"`, `"serial-console"` |
-| `jiggler_enabled` | 启用鼠标 jiggler | 布尔值 |
-| `jiggler_config` | 鼠标 jiggler 调度/限制 | `{inactivity_limit_seconds,jitter_percentage,`<br>`schedule_cron_tab,timezone}`；<br>时区为 IANA/`UTC` |
-| `usb_config` | USB gadget 身份信息 | `{vendor_id,product_id,serial_number,`<br>`manufacturer,product}`；<br>ID 为 `0x1d6b` 这类十六进制字符串 |
-| `usb_devices` | USB gadget 功能开关 | `{absolute_mouse,relative_mouse,`<br>`keyboard,mass_storage}` 布尔值 |
-| `network_config` | 已废弃的网络设置 | 加载时忽略，保存时不会写回 |
-| `gpio_pwr_chip/line/active_high`<br>`gpio_rst_chip/line/active_high`<br>`gpio_pwr_led_chip/line/active_high`<br>`gpio_hdd_led_chip/line/active_high` | GPIO ATX/LED 映射 | `chip` 字符串、`line` 整数（`-1` 禁用）、<br>`active_high` 布尔值 |
-| `sensor_env_chip`<br>`sensor_soc_chip` | hwmon 芯片选择 | hwmon 芯片名 |
-| `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature 选择 | hwmon feature 名 |
-| `host_event_log` | 主机事件日志，设置保存后立即生效 | `enabled` 默认开启；`maxDays` 为 1–3650 天（默认 30），`maxMiB` 为 1–256 MiB（默认 32）。 |
-| `host_metrics_transport` | [主机指标传输方式](agents/host/README.md)（设置 → 硬件，重启 XKVM 后生效） | `usb`：USB 优先，保留 TCP 回退；`tcp`：仅 TCP。新配置默认 `usb`，旧配置未设置时保持 `tcp`。 |
-| `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | 主机指标接收器与 VFD 显示支持 | 布尔值、TCP 端口、设备路径；<br>主题为 `numeric`、`smart_trends`、`smart_numeric`、`dense`、`triple_bar`、`cpu`、`mika` |
-| `vu` | PWM VU 表 | `{enabled,djMode,cpu:{chip,channel,mode,source},ram:{chip,channel,mode,source}}`；<br>`mode` 为 `scale_100` 或 `full_range`，`channel: -1` 禁用该路输出；<br>`source` 为 `cpu`、`ram`、`gpu`、`cpu_temp`、`gpu_temp`、`net_tx` 或 `net_rx` |
-| `serial_port_path` | 串口控制台设备 | 串口设备路径；`""` 禁用串口控制台 |
-| `wake_on_lan_devices` | 已废弃的 Wake-on-LAN 列表 | 已废弃的 `{name,macAddress}` 数组 |
+| `jiggler.enabled` | 启用鼠标 jiggler | 布尔值 |
+| `jiggler` | 鼠标 jiggler 调度/限制 | `{enabled,inactivity_limit_seconds,jitter_percentage,`<br>`schedule_cron_tab,timezone}`；<br>时区为 IANA/`UTC` |
+| `usb.identity` | USB gadget 身份信息 | `{vendor_id,product_id,serial_number,`<br>`manufacturer,product}`；<br>ID 为 `0x1d6b` 这类十六进制字符串 |
+| `usb.devices` | USB gadget 功能开关 | `{absolute_mouse,relative_mouse,`<br>`keyboard,mass_storage}` 布尔值 |
+| `gpio.power`<br>`gpio.reset`<br>`gpio.power_led`<br>`gpio.hdd_led` | GPIO ATX/LED 映射 | `chip` 字符串、`line` 整数（`-1` 禁用）、<br>`active_high` 布尔值 |
+| `sensors.env_chip`<br>`sensors.soc_chip` | hwmon 芯片选择 | hwmon 芯片名 |
+| `sensors.temp_feature`<br>`sensors.hum_feature`<br>`sensors.soc_feature` | hwmon feature 选择 | hwmon feature 名 |
+| `host_event_log` | 主机事件日志，设置保存后立即生效 | `enabled` 默认开启；`max_days` 为 1–3650 天（默认 30），`max_mib` 为 1–256 MiB（默认 32）。 |
+| `host_metrics.transport` | [主机指标传输方式](agents/host/README.md)（设置 → 硬件，重启 XKVM 后生效） | `usb`：USB 优先，保留 TCP 回退；`tcp`：仅 TCP。默认 `usb`，仅使用 TCP 时须明确指定 `tcp`。 |
+| `host_metrics.enabled`<br>`host_metrics.listen_port`<br>`vfd.enabled`<br>`vfd.device_path`<br>`vfd.theme`<br>`vfd.brightness` | 主机指标接收器与 VFD 显示支持 | 启用 VFD 或 VU 时也会运行接收器。亮度 1–240（默认 63）；<br>主题为 `numeric`、`smart_trends`、`smart_numeric`、`dense`、`triple_bar`、`cpu`、`mika` |
+| `vu` | PWM VU 表 | `{enabled,dj_mode,meters:[{chip,channel,mode,source},…]}`；<br>`mode` 为 `scale_100` 或 `full_range`，`channel: -1` 禁用该路输出；<br>`source` 为 `cpu`、`ram`、`gpu`、`cpu_temp`、`gpu_temp`、`net_tx` 或 `net_rx` |
+| `serial.port_path` | 串口控制台设备 | 串口设备路径；`""` 禁用串口控制台 |
 
 VU 表可在硬件设置中分别选择两路的数据源、PWM 芯片、通道和显示模式，更改即时生效。数据源支持 CPU／内存／GPU 占用率、CPU／GPU 温度和网络 TX／RX。占用率按实际 0～100%、温度按 0～100°C 线性映射；网络以固定 1 Gbps（125 MB/s）为满量程，采用与 VFD 趋势相同的对数映射。两路可以选择同一数据源，但不能共用 PWM 输出。
 
-为兼容旧配置，两路仍保存为 `vu.cpu` 和 `vu.ram`；缺少 `source` 时分别使用 `cpu` 和 `ram`，保留原 PWM 路由。固定标定使用 1 kHz、normal 极性：`scale_100` 最大读数以 43% PWM 指向 0 dB，`full_range` 最大读数以 97% PWM 指向 +6 dB。主机指标超过 3 秒未更新或所选指标缺失时指针平滑回零；网络计数器重置后重新建立速率基线。
+`vu.meters` 固定为两项，顺序对应表 1、表 2。每项都要填写 `source` 和 `mode`。CPU 和内存只是默认数据源。固定标定使用 1 kHz、normal 极性：`scale_100` 最大读数以 43% PWM 指向 0 dB，`full_range` 最大读数以 97% PWM 指向 +6 dB。主机指标超过 3 秒未更新或所选指标缺失时指针平滑回零；网络计数器重置后重新建立速率基线。
 
 DJ 模式下，两只表针以半周期相位差反向摆动，完整周期为 2 秒，PWM 占空比范围为 8%～84%，开启和退出均有半秒平滑过渡。该模式不依赖主机遥测，关闭后恢复最新实时读数。
 
-在「设置 → 硬件 → VFD 显示」拖动亮度滑条时，只有页面上的百分比随之变化。松开后保存一次，保存成功后屏幕亮度生效。点击「恢复默认」会将亮度恢复到 63。配置项 `vfd_brightness` 取值为 1–240，界面百分比按 240 为满量程计算。
+在「设置 → 硬件 → VFD 显示」拖动亮度滑条时，只有页面上的百分比随之变化。松开后保存一次，保存成功后屏幕亮度生效。点击「恢复默认」会将亮度恢复到 63。配置项 `vfd.brightness` 取值为 1–240，界面百分比按 240 为满量程计算。
 
 VFD 主题可在硬件设置中即时切换，默认仍为八行数字 `numeric`。智能趋势 `smart_trends` 面向竖放：四组标签与图形自动选择 CPU、RAM、GPU、CPU/GPU 温度和 TX/RX；CP/RM/GP 表示占用率，TC/TG 表示温度。温度图形统一使用 0–100°C 刻度，量化为 0–5 点高度。每组保留七列一秒峰值，左旧右新；未上屏及切换其他主题期间也继续记录历史。
 

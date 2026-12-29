@@ -21,7 +21,7 @@ export default function SettingsMacrosAddRoute() {
         id: generateMacroId(),
         name: macro.name!.trim(),
         steps: macro.steps || [],
-        sortOrder: macros.length + 1,
+        sort_order: macros.length + 1,
       };
 
       await saveMacros(normalizeSortOrders([...macros, newMacro]));

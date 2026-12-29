@@ -6,8 +6,8 @@ type NativeInterface interface {
 	VideoSetSleepMode(enabled bool) error
 	VideoGetSleepMode() (bool, error)
 	VideoSleepModeSupported() bool
-	VideoSetRateControl(factor float64, cbr bool, gop, maxReencode int32) error
-	VideoGetQualityFactor() (float64, error)
+	VideoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error
+	VideoGetBitrateKbps() (int32, error)
 	VideoSetEncoder(encoder int32) error
 	VideoGetEncoder() (int32, error)
 	VideoSetEDID(edid string) error

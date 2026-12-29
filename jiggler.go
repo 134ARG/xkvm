@@ -13,6 +13,7 @@ import (
 )
 
 type JigglerConfig struct {
+	Enabled                bool   `json:"enabled"`
 	InactivityLimitSeconds int    `json:"inactivity_limit_seconds"`
 	JitterPercentage       int    `json:"jitter_percentage"`
 	ScheduleCronTab        string `json:"schedule_cron_tab"`
@@ -23,17 +24,17 @@ var jigglerMu sync.Mutex
 var scheduler gocron.Scheduler
 
 func rpcSetJigglerState(enabled bool) error {
-	return updateConfig(func(c *Config) error { c.JigglerEnabled = enabled; return nil })
+	return updateConfig(func(c *Config) error { c.Jiggler.Enabled = enabled; return nil })
 }
 
-func rpcGetJigglerState() bool { return currentConfig().JigglerEnabled }
+func rpcGetJigglerState() bool { return currentConfig().Jiggler.Enabled }
 
 func rpcGetTimezones() []string {
 	return tzdata.TimeZones
 }
 
 func rpcGetJigglerConfig() (JigglerConfig, error) {
-	return currentConfig().JigglerConfig, nil
+	return currentConfig().Jiggler, nil
 }
 
 func rpcSetJigglerConfig(settings JigglerConfig) error {
@@ -44,7 +45,7 @@ func rpcSetJigglerConfig(settings JigglerConfig) error {
 		return fmt.Errorf("error scheduling jiggler crontab: %w", err)
 	}
 	if err = updateConfig(func(c *Config) error {
-		c.JigglerConfig = settings
+		c.Jiggler = settings
 		return nil
 	}); err != nil {
 		_ = next.Shutdown()
@@ -59,7 +60,7 @@ func rpcSetJigglerConfig(settings JigglerConfig) error {
 }
 
 func initJiggler() {
-	s, err := newJigglerScheduler(currentConfig().JigglerConfig)
+	s, err := newJigglerScheduler(currentConfig().Jiggler)
 	if err != nil {
 		logger.Error().Err(err).Msg("error scheduling jiggler crontab")
 		return
@@ -99,10 +100,10 @@ func newJigglerScheduler(settings JigglerConfig) (gocron.Scheduler, error) {
 
 func runJiggler(ctx context.Context, job gocron.Job) {
 	config := currentConfig()
-	if !config.JigglerEnabled {
+	if !config.Jiggler.Enabled {
 		return
 	}
-	if pct := config.JigglerConfig.JitterPercentage; pct != 0 {
+	if pct := config.Jiggler.JitterPercentage; pct != 0 {
 		runs, err := job.NextRuns(2)
 		if err != nil || len(runs) < 2 {
 			return
@@ -114,8 +115,8 @@ func runJiggler(ctx context.Context, job gocron.Job) {
 		case <-time.After(jitter):
 		}
 	}
-	if currentConfig().JigglerEnabled {
-		inactivitySeconds := config.JigglerConfig.InactivityLimitSeconds
+	if currentConfig().Jiggler.Enabled {
+		inactivitySeconds := config.Jiggler.InactivityLimitSeconds
 		timeSinceLastInput := time.Since(gadget.GetLastUserInputTime())
 		logger.Debug().Msgf("Time since last user input %v", timeSinceLastInput)
 		if timeSinceLastInput > time.Duration(inactivitySeconds)*time.Second {

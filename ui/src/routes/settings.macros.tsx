@@ -58,7 +58,7 @@ export default function SettingsMacrosRoute() {
         ...structuredClone(macro),
         id: generateMacroId(),
         name: `${macro.name} ${COPY_SUFFIX}`,
-        sortOrder: macros.length + 1,
+        sort_order: macros.length + 1,
       };
 
       try {

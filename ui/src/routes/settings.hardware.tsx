@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useHostDisplayConfig } from "@hooks/useHostDisplayConfig";
+import { useVFDConfig } from "@hooks/useVFDConfig";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { UsbDeviceSetting } from "@components/UsbDeviceSetting";
 import { UsbInfoSetting } from "@components/UsbInfoSetting";
@@ -13,7 +13,7 @@ import { m } from "@localizations/messages.js";
 
 export default function SettingsHardwareRoute() {
   const [vuEnabled, setVUEnabled] = useState(false);
-  const displaySettings = useHostDisplayConfig(vuEnabled);
+  const vfd = useVFDConfig();
   return (
     <div className="space-y-4">
       <SettingsPageHeader title={m.hardware_title()} description={m.hardware_page_description()} />
@@ -26,9 +26,9 @@ export default function SettingsHardwareRoute() {
 
       <SensorSetting />
 
-      <HostMetricsSetting settings={displaySettings} vuEnabled={vuEnabled} />
+      <HostMetricsSetting required={vfd.config.enabled || vuEnabled} />
 
-      <VFDSetting settings={displaySettings} />
+      <VFDSetting settings={vfd} />
 
       <VUSetting onEnabledChange={setVUEnabled} />
     </div>

@@ -124,8 +124,8 @@ func rpcGetPublicIPAddresses(_ bool) ([]RpcPublicIP, error) {
 	now := time.Now()
 
 	return []RpcPublicIP{
-		queryPublicIPRow("ipv4", config.PublicIPv4Endpoint, "tcp4", true, now),
-		queryPublicIPRow("ipv6", config.PublicIPv6Endpoint, "tcp6", false, now),
+		queryPublicIPRow("ipv4", config.Web.PublicIPv4Endpoint, "tcp4", true, now),
+		queryPublicIPRow("ipv6", config.Web.PublicIPv6Endpoint, "tcp6", false, now),
 	}, nil
 }
 

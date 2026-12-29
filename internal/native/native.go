@@ -12,7 +12,7 @@ import (
 type Native struct {
 	ready                chan struct{}
 	l                    *zerolog.Logger
-	defaultQualityFactor float64
+	defaultBitrateKbps   int32
 	onVideoStateChange   func(state VideoState)
 	onVideoFrameReceived func(frame videostream.Frame)
 	sleepModeSupported   bool
@@ -20,7 +20,7 @@ type Native struct {
 }
 
 type NativeOptions struct {
-	DefaultQualityFactor float64
+	DefaultBitrateKbps   int32
 	MaxRestartAttempts   uint
 	OnVideoStateChange   func(state VideoState)
 	OnVideoFrameReceived func(frame videostream.Frame)
@@ -69,16 +69,16 @@ func NewNative(opts NativeOptions) *Native {
 
 	sleepModeSupported := isSleepModeSupported()
 
-	defaultQualityFactor := opts.DefaultQualityFactor
+	defaultBitrateKbps := opts.DefaultBitrateKbps
 	// Validate bitrate range (1000-20000 kbps)
-	if defaultQualityFactor < 1000 || defaultQualityFactor > 20000 {
-		defaultQualityFactor = 5000.0 // Default to 5000 kbps
+	if defaultBitrateKbps < 1000 || defaultBitrateKbps > 20000 {
+		defaultBitrateKbps = 5000 // Default to 5000 kbps
 	}
 
 	return &Native{
 		ready:                make(chan struct{}),
 		l:                    &nativeSubLogger,
-		defaultQualityFactor: defaultQualityFactor,
+		defaultBitrateKbps:   defaultBitrateKbps,
 		onVideoStateChange:   onVideoStateChange,
 		onVideoFrameReceived: onVideoFrameReceived,
 		sleepModeSupported:   sleepModeSupported,
@@ -96,7 +96,7 @@ func (n *Native) Start() error {
 	go n.handleVideoStateChan()
 	go n.handleVideoFrameChan()
 
-	if err := videoInit(n.defaultQualityFactor); err != nil {
+	if err := videoInit(n.defaultBitrateKbps); err != nil {
 		n.l.Error().Err(err).Msg("failed to initialize video")
 		return err
 	}

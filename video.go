@@ -17,7 +17,7 @@ var encoderClock = vencclock.New("/sys/class/devfreq/fdf40000.rkvenc", "/run/xkv
 
 // Call with videoSessionMu held. Missing devfreq must not block video.
 func syncEncoderClock() {
-	enabled := getActiveSessions() > 0 && currentVideoState().Ready && currentConfig().Tuning.PerformanceMode
+	enabled := getActiveSessions() > 0 && currentVideoState().Ready && currentConfig().Video.PerformanceMode
 	if err := encoderClock.Set(enabled); err != nil {
 		nativeLogger.Warn().Err(err).Msg("could not update VENC frequency floor")
 	}
@@ -58,7 +58,7 @@ type videoStateResponse struct {
 func rpcGetVideoState() (videoStateResponse, error) {
 	session := getCurrentSession()
 	notifyFailsafeMode(session)
-	state := videoStateResponse{Clock: encoderClock.Status(), VideoState: currentVideoState(), Tuning: currentConfig().Tuning}
+	state := videoStateResponse{Clock: encoderClock.Status(), VideoState: currentVideoState(), Tuning: currentConfig().Video.Tuning}
 	if session != nil {
 		state.Pipeline = session.videoStats.Snapshot()
 		state.ActiveCodec = &session.videoCodec
@@ -68,7 +68,7 @@ func rpcGetVideoState() (videoStateResponse, error) {
 }
 
 func applyRateControl(v videostream.Tuning) error {
-	return nativeInstance.VideoSetRateControl(v.VideoQualityFactor, v.RateControl == "cbr", v.GOP, v.MaxReencode)
+	return nativeInstance.VideoSetRateControl(v.BitrateKbps, v.RateControl == "cbr", v.GOP, v.MaxReencode)
 }
 
 // Serialize updates with session replacement. Don't restart the encoder
@@ -85,11 +85,11 @@ func rpcSetVideoTuning(settings map[string]any) error {
 	var tuning videostream.Tuning
 	err = updateDeviceConfig(func(c *Config) error {
 		// Merge the patch into a private copy, including the nullable playout hint.
-		previous := currentConfig().Tuning
-		if err := json.Unmarshal(data, &c.Tuning); err != nil {
+		previous := currentConfig().Video.Tuning
+		if err := decodeRPCFields(data, &c.Video.Tuning); err != nil {
 			return err
 		}
-		tuning = c.Tuning
+		tuning = c.Video.Tuning
 		if err := tuning.Validate(); err != nil {
 			return err
 		}
@@ -97,13 +97,13 @@ func rpcSetVideoTuning(settings map[string]any) error {
 			(previous.PlayoutMaxMS == nil || *tuning.PlayoutMaxMS != *previous.PlayoutMaxMS) {
 			return fmt.Errorf("RTP playout-delay was not negotiated")
 		}
-		rateChanged = previous.VideoQualityFactor != tuning.VideoQualityFactor ||
+		rateChanged = previous.BitrateKbps != tuning.BitrateKbps ||
 			previous.RateControl != tuning.RateControl || previous.GOP != tuning.GOP || previous.MaxReencode != tuning.MaxReencode
 		performanceChanged = previous.PerformanceMode != tuning.PerformanceMode
 		return nil
 	}, func(c *Config) error {
 		if rateChanged {
-			return applyRateControl(c.Tuning)
+			return applyRateControl(c.Video.Tuning)
 		}
 		return nil
 	})
@@ -130,7 +130,7 @@ func rpcGetVideoSleepMode() rpcVideoSleepModeResponse {
 	return rpcVideoSleepModeResponse{
 		Supported: nativeInstance.VideoSleepModeSupported(),
 		Enabled:   sleepMode,
-		Duration:  currentConfig().VideoSleepAfterSec,
+		Duration:  currentConfig().Video.SleepAfterSec,
 	}
 }
 
@@ -141,7 +141,7 @@ func rpcSetVideoSleepMode(duration int) error {
 
 	// The active session restarts the ticker on disconnect.
 	return updateConfig(func(c *Config) error {
-		c.VideoSleepAfterSec = duration
+		c.Video.SleepAfterSec = duration
 		return nil
 	})
 }
@@ -165,10 +165,10 @@ func startVideoSleepModeTicker() {
 
 	var duration time.Duration
 
-	if config.VideoSleepAfterSec == 0 {
+	if config.Video.SleepAfterSec == 0 {
 		duration = defaultVideoSleepModeDuration
-	} else if config.VideoSleepAfterSec > 0 {
-		duration = time.Duration(config.VideoSleepAfterSec) * time.Second
+	} else if config.Video.SleepAfterSec > 0 {
+		duration = time.Duration(config.Video.SleepAfterSec) * time.Second
 	} else {
 		stopVideoSleepModeTicker()
 		return

@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -204,11 +205,11 @@ func rpcGetDeviceID() (string, error) {
 }
 
 func rpcGetVideoCodec() (int32, error) {
-	return currentConfig().VideoCodec, nil
+	return currentConfig().Video.Codec, nil
 }
 
 func rpcSetVideoCodec(codec int32) error {
-	return rpcSetVideoTuning(map[string]any{"video_codec": codec})
+	return rpcSetVideoTuning(map[string]any{"codec": codec})
 }
 
 func rpcGetEDID() (string, error) {
@@ -226,9 +227,9 @@ func rpcSetEDID(edid string) error {
 		logger.Info().Str("edid", edid).Msg("Setting EDID")
 	}
 	return updateDeviceConfig(func(next *Config) error {
-		next.EdidString = edid
+		next.Video.EDID = edid
 		return nil
-	}, func(c *Config) error { return nativeInstance.VideoSetEDID(c.EdidString) })
+	}, func(c *Config) error { return nativeInstance.VideoSetEDID(c.Video.EDID) })
 }
 
 func rpcGetVideoLogStatus() (string, error) {
@@ -241,6 +242,14 @@ func rpcGetTLSState() TLSState {
 
 func rpcSetTLSState(state TLSState) error {
 	return setTLSState(state)
+}
+
+// The on-disk loader ignores extra keys, but RPC writes must not silently
+// zero a device setting when the caller uses a different field layout.
+func decodeRPCFields(data []byte, dst any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(dst)
 }
 
 type RPCHandler struct {
@@ -330,7 +339,7 @@ func riskyCallRPCHandler(logger zerolog.Logger, handler RPCHandler, params map[s
 				}
 
 				newStruct := reflect.New(paramType).Interface()
-				if err := json.Unmarshal(jsonData, newStruct); err != nil {
+				if err := decodeRPCFields(jsonData, newStruct); err != nil {
 					return nil, fmt.Errorf("failed to unmarshal JSON into struct: %v for parameter %s", err, paramName)
 				}
 				args[i] = reflect.ValueOf(newStruct).Elem()
@@ -391,12 +400,12 @@ func rpcSetUsbEmulationState(enabled bool) error {
 }
 
 func rpcGetUsbConfig() (usbgadget.Config, error) {
-	return currentConfig().UsbConfig, nil
+	return currentConfig().USB.Identity, nil
 }
 
 func rpcSetUsbConfig(usbConfig usbgadget.Config) error {
 	return updateUSB(func(c *Config) error {
-		c.UsbConfig = usbConfig
+		c.USB.Identity = usbConfig
 		return nil
 	})
 }
@@ -570,16 +579,14 @@ func rpcSetDCRestoreState(state int) error {
 }
 
 func rpcGetActiveExtension() (string, error) {
-	config := currentConfig()
-	if config.ActiveExtension == "atx-power" {
-		return "", nil
-	}
-	return config.ActiveExtension, nil
+	return currentConfig().ActiveExtension, nil
 }
 
 func rpcSetActiveExtension(extensionId string) error {
-	if extensionId == "atx-power" {
-		extensionId = ""
+	switch extensionId {
+	case "", "dc-power", "serial-console":
+	default:
+		return fmt.Errorf("invalid extension: %q", extensionId)
 	}
 	extensionMu.Lock()
 	defer extensionMu.Unlock()
@@ -636,19 +643,17 @@ func rpcGetATXState() (ATXState, error) {
 	return currentATXState(), nil
 }
 
+type GPIOLine struct {
+	Chip       string `json:"chip"`
+	Line       int    `json:"line"`
+	ActiveHigh bool   `json:"active_high"`
+}
+
 type GPIOConfig struct {
-	PwrChip          string `json:"pwrChip"`
-	PwrLine          int    `json:"pwrLine"`
-	PwrActiveHigh    bool   `json:"pwrActiveHigh"`
-	RstChip          string `json:"rstChip"`
-	RstLine          int    `json:"rstLine"`
-	RstActiveHigh    bool   `json:"rstActiveHigh"`
-	PwrLedChip       string `json:"pwrLedChip"`
-	PwrLedLine       int    `json:"pwrLedLine"`
-	PwrLedActiveHigh bool   `json:"pwrLedActiveHigh"`
-	HddLedChip       string `json:"hddLedChip"`
-	HddLedLine       int    `json:"hddLedLine"`
-	HddLedActiveHigh bool   `json:"hddLedActiveHigh"`
+	Power    GPIOLine `json:"power"`
+	Reset    GPIOLine `json:"reset"`
+	PowerLED GPIOLine `json:"power_led"`
+	HDDLED   GPIOLine `json:"hdd_led"`
 }
 
 func rpcGetGPIOChips() ([]HardwarePort, error) {
@@ -660,37 +665,12 @@ func rpcGetGPIOChipLines(chip string) (int, error) {
 }
 
 func rpcGetGPIOConfig() (GPIOConfig, error) {
-	config := currentConfig()
-	return GPIOConfig{
-		PwrChip:          config.GPIOPwrChip,
-		PwrLine:          config.GPIOPwrLine,
-		PwrActiveHigh:    config.GPIOPwrActiveHigh,
-		RstChip:          config.GPIORstChip,
-		RstLine:          config.GPIORstLine,
-		RstActiveHigh:    config.GPIORstActiveHigh,
-		PwrLedChip:       config.GPIOPwrLedChip,
-		PwrLedLine:       config.GPIOPwrLedLine,
-		PwrLedActiveHigh: config.GPIOPwrLedActiveHigh,
-		HddLedChip:       config.GPIOHddLedChip,
-		HddLedLine:       config.GPIOHddLedLine,
-		HddLedActiveHigh: config.GPIOHddLedActiveHigh,
-	}, nil
+	return currentConfig().GPIO, nil
 }
 
-func rpcSetGPIOConfig(gpioConfig GPIOConfig) error {
-	return updateConfig(func(config *Config) error {
-		config.GPIOPwrChip = gpioConfig.PwrChip
-		config.GPIOPwrLine = gpioConfig.PwrLine
-		config.GPIOPwrActiveHigh = gpioConfig.PwrActiveHigh
-		config.GPIORstChip = gpioConfig.RstChip
-		config.GPIORstLine = gpioConfig.RstLine
-		config.GPIORstActiveHigh = gpioConfig.RstActiveHigh
-		config.GPIOPwrLedChip = gpioConfig.PwrLedChip
-		config.GPIOPwrLedLine = gpioConfig.PwrLedLine
-		config.GPIOPwrLedActiveHigh = gpioConfig.PwrLedActiveHigh
-		config.GPIOHddLedChip = gpioConfig.HddLedChip
-		config.GPIOHddLedLine = gpioConfig.HddLedLine
-		config.GPIOHddLedActiveHigh = gpioConfig.HddLedActiveHigh
+func rpcSetGPIOConfig(settings GPIOConfig) error {
+	return updateConfig(func(c *Config) error {
+		c.GPIO = settings
 		return nil
 	})
 }
@@ -700,12 +680,12 @@ func rpcGetSerialPorts() ([]HardwarePort, error) {
 }
 
 func rpcGetSerialPortPath() (string, error) {
-	return currentConfig().SerialPortPath, nil
+	return currentConfig().Serial.PortPath, nil
 }
 
 func rpcSetSerialPortPath(path string) error {
 	if err := updateConfig(func(c *Config) error {
-		c.SerialPortPath = path
+		c.Serial.PortPath = path
 		return nil
 	}); err != nil {
 		return err
@@ -811,12 +791,12 @@ func rpcSetSerialSettings(settings SerialSettings) error {
 }
 
 func rpcGetUsbDevices() (usbgadget.Devices, error) {
-	return currentConfig().UsbDevices, nil
+	return currentConfig().USB.Devices, nil
 }
 
 func rpcSetUsbDevices(usbDevices usbgadget.Devices) error {
 	return updateUSB(func(c *Config) error {
-		c.UsbDevices = usbDevices
+		c.USB.Devices = usbDevices
 		return nil
 	})
 }
@@ -825,13 +805,13 @@ func rpcSetUsbDeviceState(device string, enabled bool) error {
 	return updateUSB(func(c *Config) error {
 		switch device {
 		case "absoluteMouse":
-			c.UsbDevices.AbsoluteMouse = enabled
+			c.USB.Devices.AbsoluteMouse = enabled
 		case "relativeMouse":
-			c.UsbDevices.RelativeMouse = enabled
+			c.USB.Devices.RelativeMouse = enabled
 		case "keyboard":
-			c.UsbDevices.Keyboard = enabled
+			c.USB.Devices.Keyboard = enabled
 		case "massStorage":
-			c.UsbDevices.MassStorage = enabled
+			c.USB.Devices.MassStorage = enabled
 		default:
 			return fmt.Errorf("invalid device: %s", device)
 		}
@@ -840,110 +820,48 @@ func rpcSetUsbDeviceState(device string, enabled bool) error {
 }
 
 func rpcGetKeyboardLayout() (string, error) {
-	return currentConfig().KeyboardLayout, nil
+	return currentConfig().Keyboard.Layout, nil
 }
 
 func rpcSetKeyboardLayout(layout string) error {
 	return updateConfig(func(c *Config) error {
-		c.KeyboardLayout = layout
+		c.Keyboard.Layout = layout
 		return nil
 	})
 }
 
 func getKeyboardMacros() (any, error) {
-	return cloneMacros(currentConfig().KeyboardMacros), nil
+	return cloneMacros(currentConfig().Keyboard.Macros), nil
 }
 
 type KeyboardMacrosParams struct {
-	Macros []any `json:"macros"`
+	Macros []KeyboardMacro `json:"macros"`
 }
 
-func setKeyboardMacros(params KeyboardMacrosParams) (any, error) {
-	if params.Macros == nil {
-		return nil, fmt.Errorf("missing or invalid macros parameter")
+func setKeyboardMacros(params KeyboardMacrosParams) error {
+	if params.Macros == nil || len(params.Macros) > MaxMacrosPerDevice {
+		return fmt.Errorf("expected up to %d keyboard macros", MaxMacrosPerDevice)
 	}
-
-	newMacros := make([]KeyboardMacro, 0, len(params.Macros))
-
-	for i, item := range params.Macros {
-		macroMap, ok := item.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("invalid macro at index %d", i)
+	macros := cloneMacros(params.Macros)
+	for i := range macros {
+		macro := &macros[i]
+		if macro.ID == "" {
+			macro.ID = fmt.Sprintf("macro-%d", time.Now().UnixNano())
 		}
-
-		id, _ := macroMap["id"].(string)
-		if id == "" {
-			id = fmt.Sprintf("macro-%d", time.Now().UnixNano())
-		}
-
-		name, _ := macroMap["name"].(string)
-
-		sortOrder := i + 1
-		if sortOrderFloat, ok := macroMap["sortOrder"].(float64); ok {
-			sortOrder = int(sortOrderFloat)
-		}
-
-		steps := []KeyboardMacroStep{}
-		if stepsArray, ok := macroMap["steps"].([]any); ok {
-			for _, stepItem := range stepsArray {
-				stepMap, ok := stepItem.(map[string]any)
-				if !ok {
-					continue
-				}
-
-				step := KeyboardMacroStep{}
-
-				if keysArray, ok := stepMap["keys"].([]any); ok {
-					for _, k := range keysArray {
-						if keyStr, ok := k.(string); ok {
-							step.Keys = append(step.Keys, keyStr)
-						}
-					}
-				}
-
-				if modsArray, ok := stepMap["modifiers"].([]any); ok {
-					for _, m := range modsArray {
-						if modStr, ok := m.(string); ok {
-							step.Modifiers = append(step.Modifiers, modStr)
-						}
-					}
-				}
-
-				if delay, ok := stepMap["delay"].(float64); ok {
-					step.Delay = int(delay)
-				}
-
-				steps = append(steps, step)
-			}
-		}
-
-		macro := KeyboardMacro{
-			ID:        id,
-			Name:      name,
-			Steps:     steps,
-			SortOrder: sortOrder,
-		}
-
 		if err := macro.Validate(); err != nil {
-			return nil, fmt.Errorf("invalid macro at index %d: %w", i, err)
+			return fmt.Errorf("invalid macro at index %d: %w", i, err)
 		}
-
-		newMacros = append(newMacros, macro)
 	}
-
-	return nil, updateConfig(func(c *Config) error {
-		c.KeyboardMacros = newMacros
-		return nil
-	})
+	return updateConfig(func(c *Config) error { c.Keyboard.Macros = macros; return nil })
 }
 
 func rpcGetLocalLoopbackOnly() (bool, error) {
-	return currentConfig().LocalLoopbackOnly, nil
+	return currentConfig().Web.LoopbackOnly, nil
 }
 
 func rpcSetLocalLoopbackOnly(enabled bool) error {
 	return updateConfig(func(c *Config) error {
-		c.LocalLoopbackOnly = enabled
+		c.Web.LoopbackOnly = enabled
 		return nil
 	})
 }
@@ -1066,7 +984,9 @@ var rpcHandlers = map[string]RPCHandler{
 	"getEnvironmentMetrics":  {Func: rpcGetEnvironmentMetrics},
 	"getVFDConfig":           {Func: rpcGetVFDConfig},
 	"setVFDConfig":           {Func: rpcSetVFDConfig, Params: []string{"vfdConfig"}},
-	"getVFDHostMetrics":      {Func: rpcGetVFDHostMetrics},
+	"getHostMetrics":         {Func: currentHostMetrics},
+	"getHostMetricsConfig":   {Func: rpcGetHostMetricsConfig},
+	"setHostMetricsConfig":   {Func: rpcSetHostMetricsConfig, Params: []string{"settings"}},
 	"getPWMChips":            {Func: rpcGetPWMChips},
 	"getVUConfig":            {Func: rpcGetVUConfig},
 	"setVUConfig":            {Func: rpcSetVUConfig, Params: []string{"vuConfig"}},

@@ -12,16 +12,9 @@ import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsItem } from "@components/SettingsItem";
 import SettingsNestedSection from "@components/SettingsNestedSection";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { JigglerSetting } from "@components/JigglerSetting";
+import { JigglerSetting, type JigglerConfig } from "@components/JigglerSetting";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
-
-export interface JigglerConfig {
-  inactivity_limit_seconds: number;
-  jitter_percentage: number;
-  schedule_cron_tab: string;
-  timezone?: string;
-}
 
 const jigglerOptions = [
   { value: "disabled", label: m.mouse_jiggler_disabled(), config: null },
@@ -88,28 +81,20 @@ export default function SettingsMouseRoute() {
   const { send } = useJsonRpc();
 
   const syncJigglerSettings = useCallback(() => {
-    send("getJigglerState", {}, (resp: JsonRpcResponse) => {
+    send("getJigglerConfig", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
-      const isEnabled = resp.result as boolean;
-      console.log("Jiggler is enabled:", isEnabled);
+      const result = resp.result as JigglerConfig & { enabled: boolean };
+      if (!result.enabled) return setSelectedJigglerOption("disabled");
+      setCurrentJigglerConfig(result);
 
-      // If the jiggler is disabled, set the selected option to "disabled" and nothing else
-      if (!isEnabled) return setSelectedJigglerOption("disabled");
+      const value = jigglerOptions.find(
+        o =>
+          o?.config?.inactivity_limit_seconds === result.inactivity_limit_seconds &&
+          o?.config?.jitter_percentage === result.jitter_percentage &&
+          o?.config?.schedule_cron_tab === result.schedule_cron_tab,
+      )?.value;
 
-      send("getJigglerConfig", {}, (resp: JsonRpcResponse) => {
-        if ("error" in resp) return;
-        const result = resp.result as JigglerConfig;
-        setCurrentJigglerConfig(result);
-
-        const value = jigglerOptions.find(
-          o =>
-            o?.config?.inactivity_limit_seconds === result.inactivity_limit_seconds &&
-            o?.config?.jitter_percentage === result.jitter_percentage &&
-            o?.config?.schedule_cron_tab === result.schedule_cron_tab,
-        )?.value;
-
-        setSelectedJigglerOption(value || "custom");
-      });
+      setSelectedJigglerOption(value || "custom");
     });
   }, [send]);
 
@@ -119,34 +104,29 @@ export default function SettingsMouseRoute() {
 
   const saveJigglerConfig = useCallback(
     (jigglerConfig: JigglerConfig) => {
-      // We assume the jiggler should be set to enabled if the config is being updated
-      send("setJigglerState", { enabled: true }, (resp: JsonRpcResponse) => {
-        if ("error" in resp) {
-          return notifications.error(
-            m.mouse_jiggler_failed_state({ error: resp.error.data || m.unknown_error() }),
-          );
-        }
-      });
+      send(
+        "setJigglerConfig",
+        { jigglerConfig: { ...jigglerConfig, enabled: true } },
+        (resp: JsonRpcResponse) => {
+          if ("error" in resp) {
+            const errorMsg = resp.error.data || m.unknown_error();
 
-      send("setJigglerConfig", { jigglerConfig }, (resp: JsonRpcResponse) => {
-        if ("error" in resp) {
-          const errorMsg = resp.error.data || m.unknown_error();
+            // Check for cron syntax errors and provide user-friendly message
+            if (
+              errorMsg.includes("invalid syntax") ||
+              errorMsg.includes("parse failure") ||
+              errorMsg.includes("invalid cron")
+            ) {
+              return notifications.error(m.mouse_jiggler_invalid_cron());
+            }
 
-          // Check for cron syntax errors and provide user-friendly message
-          if (
-            errorMsg.includes("invalid syntax") ||
-            errorMsg.includes("parse failure") ||
-            errorMsg.includes("invalid cron")
-          ) {
-            return notifications.error(m.mouse_jiggler_invalid_cron());
+            return notifications.error(m.mouse_jiggler_error_config({ error: errorMsg }));
           }
 
-          return notifications.error(m.mouse_jiggler_error_config({ error: errorMsg }));
-        }
-
-        notifications.success(m.mouse_jiggler_config_updated());
-        syncJigglerSettings();
-      });
+          notifications.success(m.mouse_jiggler_config_updated());
+          syncJigglerSettings();
+        },
+      );
     },
     [send, syncJigglerSettings],
   );
@@ -158,7 +138,7 @@ export default function SettingsMouseRoute() {
       return;
     }
 
-    // We don't need to update the device jiggler state when the option is "disabled"
+    // Disabling does not replace the saved schedule.
     if (option === "disabled") {
       send("setJigglerState", { enabled: false }, (resp: JsonRpcResponse) => {
         if ("error" in resp) {
@@ -166,10 +146,10 @@ export default function SettingsMouseRoute() {
             m.mouse_jiggler_failed_state({ error: resp.error.data || m.unknown_error() }),
           );
         }
+        notifications.success(m.mouse_jiggler_config_updated());
+        setSelectedJigglerOption("disabled");
       });
-
-      notifications.success(m.mouse_jiggler_config_updated());
-      return setSelectedJigglerOption("disabled");
+      return;
     }
 
     const jigglerConfig = jigglerOptions.find(o => o.value === option)?.config;

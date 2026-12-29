@@ -25,7 +25,7 @@ func restoreNativeVideo() {
 	videoSessionMu.Lock()
 	defer videoSessionMu.Unlock()
 	if cs := getCurrentSession(); cs != nil {
-		if err := applyRateControl(currentConfig().Tuning); err != nil {
+		if err := applyRateControl(currentConfig().Video.Tuning); err != nil {
 			nativeLogger.Warn().Err(err).Msg("restoring rate control")
 			return
 		}
@@ -50,9 +50,9 @@ func initNative() {
 	nativeLogger.Info().Msg("initializing native proxy")
 	var err error
 	nativeInstance, err = native.NewNativeProxy(native.NativeOptions{
-		DefaultQualityFactor: config.VideoQualityFactor,
-		MaxRestartAttempts:   config.NativeMaxRestart,
-		OnNativeRestart:      restoreNativeVideo,
+		DefaultBitrateKbps: config.Video.BitrateKbps,
+		MaxRestartAttempts: config.NativeMaxRestart,
+		OnNativeRestart:    restoreNativeVideo,
 		OnVideoStateChange: func(state native.VideoState) {
 			events.HDMI(state.Ready, state.Error, state.Width, state.Height, state.FramePerSecond)
 			previous := lastVideoState.Swap(&state)
@@ -105,7 +105,7 @@ func initNative() {
 		nativeLogger.Fatal().Err(err).Msg("failed to start native proxy")
 	}
 	go func() {
-		if err := nativeInstance.VideoSetEDID(currentConfig().EdidString); err != nil {
+		if err := nativeInstance.VideoSetEDID(currentConfig().Video.EDID); err != nil {
 			nativeLogger.Warn().Err(err).Msg("error setting EDID")
 		}
 	}()

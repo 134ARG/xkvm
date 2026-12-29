@@ -13,9 +13,9 @@ and restart XKVM. Restarting re-enumerates USB; eject virtual media first.
   9101). If the USB interface cannot be added, XKVM tries the standard gadget
   without it so keyboard, mouse and virtual media still work.
 - **TCP only** does not add the USB interface. Use this for a network-only
-  setup. Existing device configurations without a transport keep this mode.
+  setup. Set `host_metrics.transport` to `tcp` explicitly.
 
-New configurations default to USB preferred when metrics are enabled. The
+Missing transport settings default to USB preferred when metrics are enabled. The
 host section of the environment monitor shows the **active** transport.
 
 ## Run manually

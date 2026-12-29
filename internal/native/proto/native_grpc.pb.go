@@ -24,7 +24,7 @@ const (
 	NativeService_VideoGetSleepMode_FullMethodName                 = "/native.NativeService/VideoGetSleepMode"
 	NativeService_VideoSleepModeSupported_FullMethodName           = "/native.NativeService/VideoSleepModeSupported"
 	NativeService_VideoSetRateControl_FullMethodName               = "/native.NativeService/VideoSetRateControl"
-	NativeService_VideoGetQualityFactor_FullMethodName             = "/native.NativeService/VideoGetQualityFactor"
+	NativeService_VideoGetBitrateKbps_FullMethodName               = "/native.NativeService/VideoGetBitrateKbps"
 	NativeService_VideoSetEncoder_FullMethodName                   = "/native.NativeService/VideoSetEncoder"
 	NativeService_VideoGetEncoder_FullMethodName                   = "/native.NativeService/VideoGetEncoder"
 	NativeService_VideoSetEDID_FullMethodName                      = "/native.NativeService/VideoSetEDID"
@@ -48,7 +48,7 @@ type NativeServiceClient interface {
 	VideoGetSleepMode(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetSleepModeResponse, error)
 	VideoSleepModeSupported(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoSleepModeSupportedResponse, error)
 	VideoSetRateControl(ctx context.Context, in *VideoSetRateControlRequest, opts ...grpc.CallOption) (*Empty, error)
-	VideoGetQualityFactor(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetQualityFactorResponse, error)
+	VideoGetBitrateKbps(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetBitrateKbpsResponse, error)
 	VideoSetEncoder(ctx context.Context, in *VideoSetEncoderRequest, opts ...grpc.CallOption) (*Empty, error)
 	VideoGetEncoder(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetEncoderResponse, error)
 	VideoSetEDID(ctx context.Context, in *VideoSetEDIDRequest, opts ...grpc.CallOption) (*Empty, error)
@@ -116,9 +116,9 @@ func (c *nativeServiceClient) VideoSetRateControl(ctx context.Context, in *Video
 	return out, nil
 }
 
-func (c *nativeServiceClient) VideoGetQualityFactor(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetQualityFactorResponse, error) {
-	out := new(VideoGetQualityFactorResponse)
-	err := c.cc.Invoke(ctx, NativeService_VideoGetQualityFactor_FullMethodName, in, out, opts...)
+func (c *nativeServiceClient) VideoGetBitrateKbps(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetBitrateKbpsResponse, error) {
+	out := new(VideoGetBitrateKbpsResponse)
+	err := c.cc.Invoke(ctx, NativeService_VideoGetBitrateKbps_FullMethodName, in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +249,7 @@ type NativeServiceServer interface {
 	VideoGetSleepMode(context.Context, *Empty) (*VideoGetSleepModeResponse, error)
 	VideoSleepModeSupported(context.Context, *Empty) (*VideoSleepModeSupportedResponse, error)
 	VideoSetRateControl(context.Context, *VideoSetRateControlRequest) (*Empty, error)
-	VideoGetQualityFactor(context.Context, *Empty) (*VideoGetQualityFactorResponse, error)
+	VideoGetBitrateKbps(context.Context, *Empty) (*VideoGetBitrateKbpsResponse, error)
 	VideoSetEncoder(context.Context, *VideoSetEncoderRequest) (*Empty, error)
 	VideoGetEncoder(context.Context, *Empty) (*VideoGetEncoderResponse, error)
 	VideoSetEDID(context.Context, *VideoSetEDIDRequest) (*Empty, error)
@@ -284,8 +284,8 @@ func (UnimplementedNativeServiceServer) VideoSleepModeSupported(context.Context,
 func (UnimplementedNativeServiceServer) VideoSetRateControl(context.Context, *VideoSetRateControlRequest) (*Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method VideoSetRateControl not implemented")
 }
-func (UnimplementedNativeServiceServer) VideoGetQualityFactor(context.Context, *Empty) (*VideoGetQualityFactorResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method VideoGetQualityFactor not implemented")
+func (UnimplementedNativeServiceServer) VideoGetBitrateKbps(context.Context, *Empty) (*VideoGetBitrateKbpsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method VideoGetBitrateKbps not implemented")
 }
 func (UnimplementedNativeServiceServer) VideoSetEncoder(context.Context, *VideoSetEncoderRequest) (*Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method VideoSetEncoder not implemented")
@@ -420,20 +420,20 @@ func _NativeService_VideoSetRateControl_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
-func _NativeService_VideoGetQualityFactor_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _NativeService_VideoGetBitrateKbps_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(Empty)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(NativeServiceServer).VideoGetQualityFactor(ctx, in)
+		return srv.(NativeServiceServer).VideoGetBitrateKbps(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: NativeService_VideoGetQualityFactor_FullMethodName,
+		FullMethod: NativeService_VideoGetBitrateKbps_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(NativeServiceServer).VideoGetQualityFactor(ctx, req.(*Empty))
+		return srv.(NativeServiceServer).VideoGetBitrateKbps(ctx, req.(*Empty))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -649,8 +649,8 @@ var NativeService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _NativeService_VideoSetRateControl_Handler,
 		},
 		{
-			MethodName: "VideoGetQualityFactor",
-			Handler:    _NativeService_VideoGetQualityFactor_Handler,
+			MethodName: "VideoGetBitrateKbps",
+			Handler:    _NativeService_VideoGetBitrateKbps_Handler,
 		},
 		{
 			MethodName: "VideoSetEncoder",

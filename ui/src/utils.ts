@@ -255,7 +255,7 @@ export function isChromeOS() {
 export function normalizeSortOrders(macros: KeySequence[]): KeySequence[] {
   return macros.map((macro, index) => ({
     ...macro,
-    sortOrder: index + 1,
+    sort_order: index + 1,
   }));
 }
 

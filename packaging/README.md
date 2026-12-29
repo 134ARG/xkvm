@@ -40,6 +40,7 @@ The `xkvm` package installs:
 - `/usr/lib/xkvm/xkvm_app` - Main binary
 - `/usr/lib/xkvm/*.so*` - Bundled libraries (librockit, libgraphic_lsf, librockchip_mpp)
 - `/etc/systemd/system/xkvm.service` - Systemd service (not enabled by default)
+- `/usr/share/doc/xkvm/kvm_config.example.json` - Passwordless example; never installed as the active configuration
 - `/usr/share/doc/xkvm/LICENSE` - License file
 - `/usr/share/doc/xkvm/copyright` - Copyright file
 

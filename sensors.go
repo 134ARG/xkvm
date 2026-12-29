@@ -24,11 +24,11 @@ type SensorChip struct {
 }
 
 type SensorConfig struct {
-	EnvChip     string `json:"envChip"`
-	TempFeature string `json:"tempFeature"`
-	HumFeature  string `json:"humFeature"`
-	SocChip     string `json:"socChip"`
-	SocFeature  string `json:"socFeature"`
+	EnvChip     string `json:"env_chip"`
+	TempFeature string `json:"temp_feature"`
+	HumFeature  string `json:"hum_feature"`
+	SocChip     string `json:"soc_chip"`
+	SocFeature  string `json:"soc_feature"`
 }
 
 type EnvironmentMetrics struct {
@@ -50,23 +50,12 @@ func rpcGetSensorChips() ([]SensorChip, error) {
 }
 
 func rpcGetSensorConfig() (SensorConfig, error) {
-	config := currentConfig()
-	return SensorConfig{
-		EnvChip:     config.SensorEnvChip,
-		TempFeature: config.SensorTempFeature,
-		HumFeature:  config.SensorHumFeature,
-		SocChip:     config.SensorSocChip,
-		SocFeature:  config.SensorSocFeature,
-	}, nil
+	return currentConfig().Sensors, nil
 }
 
-func rpcSetSensorConfig(sensorConfig SensorConfig) error {
-	return updateConfig(func(config *Config) error {
-		config.SensorEnvChip = sensorConfig.EnvChip
-		config.SensorTempFeature = sensorConfig.TempFeature
-		config.SensorHumFeature = sensorConfig.HumFeature
-		config.SensorSocChip = sensorConfig.SocChip
-		config.SensorSocFeature = sensorConfig.SocFeature
+func rpcSetSensorConfig(settings SensorConfig) error {
+	return updateConfig(func(c *Config) error {
+		c.Sensors = settings
 		return nil
 	})
 }
@@ -79,9 +68,9 @@ func rpcGetEnvironmentMetrics() (EnvironmentMetrics, error) {
 
 	config := currentConfig()
 	metrics := EnvironmentMetrics{
-		CaseTemperatureC:   lookupSensorValue(chips, config.SensorEnvChip, config.SensorTempFeature),
-		CaseHumidityPct:    lookupSensorValue(chips, config.SensorEnvChip, config.SensorHumFeature),
-		SocTemperatureC:    lookupSensorValue(chips, config.SensorSocChip, config.SensorSocFeature),
+		CaseTemperatureC:   lookupSensorValue(chips, config.Sensors.EnvChip, config.Sensors.TempFeature),
+		CaseHumidityPct:    lookupSensorValue(chips, config.Sensors.EnvChip, config.Sensors.HumFeature),
+		SocTemperatureC:    lookupSensorValue(chips, config.Sensors.SocChip, config.Sensors.SocFeature),
 		UpdatedAtUnixMilli: time.Now().UnixMilli(),
 	}
 	return metrics, nil

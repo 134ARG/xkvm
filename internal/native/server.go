@@ -94,7 +94,7 @@ func RunNativeProcess(binaryName string) {
 	}
 	logger.Info().Str("videoStreamSocketPath", proxyOptions.VideoStreamUnixSocket).Msg("connected to video stream socket")
 
-	nativeOptions := NativeOptions{DefaultQualityFactor: proxyOptions.DefaultQualityFactor}
+	nativeOptions := NativeOptions{DefaultBitrateKbps: proxyOptions.DefaultBitrateKbps}
 	nativeOptions.OnVideoFrameReceived = func(frame videostream.Frame) {
 		if err := videostream.WriteFrame(conn, frame); err != nil {
 			logger.Fatal().Err(err).Msg("failed to write video frame")

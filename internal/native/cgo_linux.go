@@ -95,13 +95,13 @@ func setUpNativeHandlers() {
 	C.xkvm_cgo_setup_video_handler()
 }
 
-func videoInit(factor float64) error {
+func videoInit(bitrateKbps int32) error {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()
 
-	factorC := C.float(factor)
+	bitrateC := C.int32_t(bitrateKbps)
 
-	ret := C.xkvm_video_init(factorC)
+	ret := C.xkvm_video_init(bitrateC)
 	if ret != 0 {
 		return fmt.Errorf("failed to initialize video: %d", ret)
 	}
@@ -153,20 +153,20 @@ func videoLogStatus() string {
 	return C.GoString(logStatus)
 }
 
-func videoGetStreamQualityFactor() (float64, error) {
+func videoGetBitrateKbps() (int32, error) {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()
 
-	factor := C.xkvm_video_get_quality_factor()
-	return float64(factor), nil
+	bitrateKbps := C.xkvm_video_get_bitrate_kbps()
+	return int32(bitrateKbps), nil
 }
 
-func videoSetRateControl(factor float64, cbr bool, gop, maxReencode int32) error {
+func videoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()
 
-	if C.xkvm_video_set_rate_control(C.float(factor), C.bool(cbr), C.int32_t(gop), C.int32_t(maxReencode)) != 0 {
-		return fmt.Errorf("invalid bitrate/GOP/re-encode limit: %v/%d/%d", factor, gop, maxReencode)
+	if C.xkvm_video_set_rate_control(C.int32_t(bitrateKbps), C.bool(cbr), C.int32_t(gop), C.int32_t(maxReencode)) != 0 {
+		return fmt.Errorf("invalid bitrate/GOP/re-encode limit: %v/%d/%d", bitrateKbps, gop, maxReencode)
 	}
 	return nil
 }

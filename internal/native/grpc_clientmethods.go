@@ -30,17 +30,17 @@ func (c *GRPCClient) VideoSleepModeSupported() bool {
 	return resp.Supported
 }
 
-func (c *GRPCClient) VideoSetRateControl(factor float64, cbr bool, gop, maxReencode int32) error {
-	_, err := c.client.VideoSetRateControl(context.Background(), &pb.VideoSetRateControlRequest{Factor: factor, Cbr: cbr, Gop: gop, MaxReencode: maxReencode})
+func (c *GRPCClient) VideoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
+	_, err := c.client.VideoSetRateControl(context.Background(), &pb.VideoSetRateControlRequest{BitrateKbps: bitrateKbps, Cbr: cbr, Gop: gop, MaxReencode: maxReencode})
 	return err
 }
 
-func (c *GRPCClient) VideoGetQualityFactor() (float64, error) {
-	resp, err := c.client.VideoGetQualityFactor(context.Background(), &pb.Empty{})
+func (c *GRPCClient) VideoGetBitrateKbps() (int32, error) {
+	resp, err := c.client.VideoGetBitrateKbps(context.Background(), &pb.Empty{})
 	if err != nil {
 		return 0, err
 	}
-	return resp.Factor, nil
+	return resp.BitrateKbps, nil
 }
 
 func (c *GRPCClient) VideoSetEncoder(encoder int32) error {

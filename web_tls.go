@@ -56,7 +56,7 @@ func initCertStore() {
 func getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	tlsMu.Lock()
 	defer tlsMu.Unlock()
-	switch currentConfig().TLSMode {
+	switch currentConfig().Web.TLSMode {
 	case "self-signed":
 		return certSigner.GetCertificate(info)
 	case "custom":
@@ -71,7 +71,7 @@ func getTLSState() TLSState {
 	s := TLSState{}
 	tlsMu.Lock()
 	defer tlsMu.Unlock()
-	switch currentConfig().TLSMode {
+	switch currentConfig().Web.TLSMode {
 	case "", "disabled":
 		s.Mode = "disabled"
 	case "custom":
@@ -119,7 +119,7 @@ func setTLSState(s TLSState) error {
 	tlsMu.Lock()
 	defer tlsMu.Unlock()
 	if err := updateConfig(func(c *Config) error {
-		c.TLSMode = mode
+		c.Web.TLSMode = mode
 		return nil
 	}); err != nil {
 		return err
@@ -147,7 +147,7 @@ func RunWebSecureServer() {
 	var server *http.Server
 	for {
 		tlsMu.Lock()
-		enabled := currentConfig().TLSMode != ""
+		enabled := currentConfig().Web.TLSMode != ""
 		if enabled && certStore == nil {
 			initCertStore()
 		}

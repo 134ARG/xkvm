@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net"
@@ -14,84 +15,97 @@ import (
 
 const vuDJTransition = 500 * time.Millisecond
 
-type VUChannelConfig struct {
+type VUMeterConfig struct {
 	Chip    string `json:"chip"`
 	Channel int    `json:"channel"`
 	Mode    string `json:"mode"`
 	Source  string `json:"source"`
 }
 
+// The JSON decoder otherwise silently discards a third route or pads a
+// missing one with zeroes. Invalid pairs are never allowed to drive PWM.
+type VUMeters [2]VUMeterConfig
+
+func (m *VUMeters) UnmarshalJSON(data []byte) error {
+	var entries []VUMeterConfig
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return err
+	}
+	if len(entries) != len(m) {
+		*m = VUMeters{} // Disabled by the file loader; rejected by the RPC validator.
+		return nil
+	}
+	copy(m[:], entries)
+	return nil
+}
+
 type VUConfig struct {
-	Enabled bool `json:"enabled"`
-	DJMode  bool `json:"djMode"`
-	// Keep the original JSON keys for existing PWM routes; each now selects its source.
-	CPU VUChannelConfig `json:"cpu"`
-	RAM VUChannelConfig `json:"ram"`
+	Enabled bool     `json:"enabled"`
+	DJMode  bool     `json:"dj_mode"`
+	Meters  VUMeters `json:"meters"`
 }
 
 func defaultVUConfig() VUConfig {
-	return VUConfig{
-		CPU: VUChannelConfig{Chip: "/sys/class/pwm/pwmchip0", Channel: 0, Mode: vumeter.Scale100, Source: vumeter.SourceCPU},
-		RAM: VUChannelConfig{Chip: "/sys/class/pwm/pwmchip1", Channel: 0, Mode: vumeter.Scale100, Source: vumeter.SourceRAM},
-	}
-}
-
-func (cfg VUConfig) withDefaultSources() VUConfig {
-	if cfg.CPU.Source == "" {
-		cfg.CPU.Source = vumeter.SourceCPU
-	}
-	if cfg.RAM.Source == "" {
-		cfg.RAM.Source = vumeter.SourceRAM
-	}
-	return cfg
+	return VUConfig{Meters: VUMeters{
+		{Chip: "/sys/class/pwm/pwmchip0", Channel: 0, Mode: vumeter.Scale100, Source: vumeter.SourceCPU},
+		{Chip: "/sys/class/pwm/pwmchip1", Channel: 0, Mode: vumeter.Scale100, Source: vumeter.SourceRAM},
+	}}
 }
 
 func rpcGetPWMChips() ([]vumeter.Chip, error) {
 	return vumeter.Chips()
 }
 
-func rpcGetVUConfig() (VUConfig, error) {
-	return currentConfig().VU.withDefaultSources(), nil
-}
+func rpcGetVUConfig() VUConfig { return currentConfig().VU }
 
-func validateVUConfig(cfg VUConfig) error {
-	for _, channel := range []VUChannelConfig{cfg.CPU, cfg.RAM} {
-		if !vumeter.ValidSource(channel.Source) {
-			return fmt.Errorf("invalid VU data source: %q", channel.Source)
+// Loading a saved route must not depend on a controller being online.
+func validateVURoutes(cfg VUConfig) error {
+	for _, meter := range cfg.Meters {
+		if !vumeter.ValidSource(meter.Source) {
+			return fmt.Errorf("invalid VU data source: %q", meter.Source)
 		}
-		if channel.Mode != vumeter.Scale100 && channel.Mode != vumeter.FullRange {
-			return fmt.Errorf("invalid VU mode: %q", channel.Mode)
+		if meter.Mode != vumeter.Scale100 && meter.Mode != vumeter.FullRange {
+			return fmt.Errorf("invalid VU mode: %q", meter.Mode)
 		}
-		if channel.Channel < -1 {
-			return fmt.Errorf("invalid PWM channel: %d", channel.Channel)
+		if meter.Channel < -1 {
+			return fmt.Errorf("invalid PWM channel: %d", meter.Channel)
 		}
-		if channel.Chip == "" {
+		if meter.Chip == "" {
 			continue
 		}
-		name := strings.TrimPrefix(filepath.Base(channel.Chip), "pwmchip")
+		name := strings.TrimPrefix(filepath.Base(meter.Chip), "pwmchip")
 		index, err := strconv.Atoi(name)
-		if err != nil || index < 0 || channel.Chip != fmt.Sprintf("/sys/class/pwm/pwmchip%d", index) {
-			return fmt.Errorf("invalid PWM chip: %q", channel.Chip)
-		}
-		if cfg.Enabled && channel.Channel >= 0 {
-			count, err := vumeter.ChannelCount(channel.Chip)
-			if err != nil {
-				return fmt.Errorf("read PWM chip %s: %w", channel.Chip, err)
-			}
-			if channel.Channel >= count {
-				return fmt.Errorf("PWM channel %d outside 0..%d on %s", channel.Channel, count-1, channel.Chip)
-			}
+		if err != nil || index < 0 || meter.Chip != fmt.Sprintf("/sys/class/pwm/pwmchip%d", index) {
+			return fmt.Errorf("invalid PWM chip: %q", meter.Chip)
 		}
 	}
-	if cfg.CPU.Chip != "" && cfg.CPU.Channel >= 0 &&
-		cfg.CPU.Chip == cfg.RAM.Chip && cfg.CPU.Channel == cfg.RAM.Channel {
+	a, b := cfg.Meters[0], cfg.Meters[1]
+	if a.Chip != "" && a.Channel >= 0 && a.Chip == b.Chip && a.Channel == b.Channel {
 		return fmt.Errorf("VU meters cannot share the same PWM channel")
 	}
 	return nil
 }
 
+func validateVUConfig(cfg VUConfig) error {
+	if err := validateVURoutes(cfg); err != nil {
+		return err
+	}
+	for _, meter := range cfg.Meters {
+		if !cfg.Enabled || meter.Chip == "" || meter.Channel < 0 {
+			continue
+		}
+		count, err := vumeter.ChannelCount(meter.Chip)
+		if err != nil {
+			return fmt.Errorf("read PWM chip %s: %w", meter.Chip, err)
+		}
+		if meter.Channel >= count {
+			return fmt.Errorf("PWM channel %d outside 0..%d on %s", meter.Channel, count-1, meter.Chip)
+		}
+	}
+	return nil
+}
+
 func rpcSetVUConfig(vuConfig VUConfig) error {
-	vuConfig = vuConfig.withDefaultSources()
 	if err := validateVUConfig(vuConfig); err != nil {
 		return err
 	}
@@ -103,7 +117,7 @@ func rpcSetVUConfig(vuConfig VUConfig) error {
 	err := updateConfig(func(c *Config) error {
 		if vuConfig.Enabled && hostMetricsListener.listener == nil {
 			var err error
-			listener, err = listenHostMetrics(c.HostMetricsListenPort)
+			listener, err = listenHostMetrics(c.HostMetrics.ListenPort)
 			if err != nil {
 				return err
 			}
@@ -135,7 +149,7 @@ func shutdownVU() {
 	<-vuDone
 }
 
-func vuSourceLevel(source string, metrics VFDHostMetrics, tx, rx float64) float64 {
+func vuSourceLevel(source string, metrics HostMetrics, tx, rx float64) float64 {
 	var value *float64
 	switch source {
 	case vumeter.SourceCPU:
@@ -194,12 +208,17 @@ func runVUWorker() {
 		case now := <-ticker.C:
 			dt := now.Sub(previousTick).Seconds()
 			previousTick = now
-			cfg, _ := rpcGetVUConfig()
+			cfg := currentConfig().VU
 			// Release both old routes before opening new ones, including swaps.
 			// Changing only the source or mode does not reinitialize the hardware.
-			if cfg.Enabled != applied.Enabled || cfg.CPU.Chip != applied.CPU.Chip ||
-				cfg.CPU.Channel != applied.CPU.Channel || cfg.RAM.Chip != applied.RAM.Chip ||
-				cfg.RAM.Channel != applied.RAM.Channel {
+			routesChanged := cfg.Enabled != applied.Enabled
+			for i, meter := range cfg.Meters {
+				prev := applied.Meters[i]
+				if meter.Chip != prev.Chip || meter.Channel != prev.Channel {
+					routesChanged = true
+				}
+			}
+			if routesChanged {
 				closeOutputs()
 			}
 			applied = cfg
@@ -213,7 +232,7 @@ func runVUWorker() {
 			if !djStart.IsZero() {
 				djTargets = vumeter.DJDuties(now.Sub(djStart))
 			}
-			metrics, _ := rpcGetVFDHostMetrics()
+			metrics := currentHostMetrics()
 			fresh := metrics.Connected && metrics.UpdatedAt > 0 && now.UnixMilli()-metrics.UpdatedAt <= 3000
 			var tx, rx float64
 			if fresh {
@@ -222,8 +241,8 @@ func runVUWorker() {
 			} else {
 				txRate, rxRate = vumeter.Rate{}, vumeter.Rate{}
 			}
-			for i, channel := range [2]VUChannelConfig{cfg.CPU, cfg.RAM} {
-				if channel.Chip == "" || channel.Channel < 0 {
+			for i, meter := range cfg.Meters {
+				if meter.Chip == "" || meter.Channel < 0 {
 					continue
 				}
 				if outputs[i] == nil {
@@ -231,9 +250,9 @@ func runVUWorker() {
 						continue
 					}
 					lastAttempt[i] = now
-					output, err := vumeter.Open(channel.Chip, channel.Channel)
+					output, err := vumeter.Open(meter.Chip, meter.Channel)
 					if err != nil {
-						logger.Warn().Err(err).Str("chip", channel.Chip).Int("channel", channel.Channel).Msg("failed to initialize VU output")
+						logger.Warn().Err(err).Str("chip", meter.Chip).Int("channel", meter.Channel).Msg("failed to initialize VU output")
 						continue
 					}
 					outputs[i] = output
@@ -242,11 +261,11 @@ func runVUWorker() {
 				}
 				target := 0.0
 				if fresh {
-					target = vumeter.Duty(vuSourceLevel(channel.Source, metrics, tx, rx), channel.Mode)
+					target = vumeter.Duty(vuSourceLevel(meter.Source, metrics, tx, rx), meter.Mode)
 				}
 				tau := 0.5
 				if target > duties[i] {
-					switch channel.Source {
+					switch meter.Source {
 					case vumeter.SourceCPU, vumeter.SourceGPU, vumeter.SourceTX, vumeter.SourceRX:
 						tau = 0.2
 					}
@@ -267,7 +286,7 @@ func runVUWorker() {
 				blend := djBlend[i] * djBlend[i] * (3 - 2*djBlend[i])
 				duty := duties[i]*(1-blend) + djTargets[i]*blend
 				if err := outputs[i].Set(duty); err != nil {
-					logger.Warn().Err(err).Str("chip", channel.Chip).Int("channel", channel.Channel).Msg("failed to update VU output")
+					logger.Warn().Err(err).Str("chip", meter.Chip).Int("channel", meter.Channel).Msg("failed to update VU output")
 					_ = outputs[i].Close()
 					outputs[i] = nil
 					djBlend[i] = 0

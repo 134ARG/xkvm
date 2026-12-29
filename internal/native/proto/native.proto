@@ -14,7 +14,7 @@ service NativeService {
   rpc VideoGetSleepMode(Empty) returns (VideoGetSleepModeResponse);
   rpc VideoSleepModeSupported(Empty) returns (VideoSleepModeSupportedResponse);
   rpc VideoSetRateControl(VideoSetRateControlRequest) returns (Empty);
-  rpc VideoGetQualityFactor(Empty) returns (VideoGetQualityFactorResponse);
+  rpc VideoGetBitrateKbps(Empty) returns (VideoGetBitrateKbpsResponse);
   rpc VideoSetEncoder(VideoSetEncoderRequest) returns (Empty);
   rpc VideoGetEncoder(Empty) returns (VideoGetEncoderResponse);
   rpc VideoSetEDID(VideoSetEDIDRequest) returns (Empty);
@@ -64,14 +64,15 @@ message VideoSleepModeSupportedResponse {
 }
 
 message VideoSetRateControlRequest {
-  double factor = 1;
+  reserved 1;
+  int32 bitrate_kbps = 5;
   bool cbr = 2;
   int32 gop = 3;
   int32 max_reencode = 4;
 }
 
-message VideoGetQualityFactorResponse {
-  double factor = 1;
+message VideoGetBitrateKbpsResponse {
+  int32 bitrate_kbps = 1;
 }
 
 message VideoSetEncoderRequest {

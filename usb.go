@@ -16,13 +16,13 @@ func initUsbGadget() {
 	config := *currentConfig()
 	var err error
 	var receiver usbgadget.HostMetricsHandler
-	if config.HostMetricsTransport == hostMetricsUSB && (config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled) {
+	if config.HostMetrics.Transport == hostMetricsUSB && config.needsHostMetrics() {
 		receiver = receiveUSBMetrics
 	}
 	gadget, err = usbgadget.NewUsbGadget(
 		"xkvm",
-		&config.UsbDevices,
-		&config.UsbConfig,
+		&config.USB.Devices,
+		&config.USB.Identity,
 		usbLogger,
 		usbgadget.WithHostMetrics(receiver),
 	)
@@ -172,7 +172,7 @@ func updateUSB(edit func(*Config) error) error {
 	}
 	return updateDeviceConfig(edit, func(c *Config) error {
 		return events.USBChange("usb.reconfigured", func() error {
-			return gadget.UpdateGadgetConfig(c.UsbConfig, c.UsbDevices)
+			return gadget.UpdateGadgetConfig(c.USB.Identity, c.USB.Devices)
 		})
 	})
 }

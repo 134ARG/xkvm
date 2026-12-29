@@ -1,0 +1,71 @@
+{
+  "auth": { "mode": "noPassword" },
+  "web": {
+    "loopback_only": false,
+    "tls_mode": "",
+    "public_ipv4_endpoint": "",
+    "public_ipv6_endpoint": ""
+  },
+  "video": {
+    "codec": -1,
+    "performance_mode": true,
+    "max_reencode": 0,
+    "bitrate_kbps": 5000,
+    "rate_control": "vbr",
+    "gop": 30,
+    "pacing_ms": 0,
+    "playout_max_ms": 0,
+    "sleep_after_sec": 0,
+    "edid": ""
+  },
+  "usb": {
+    "identity": {
+      "vendor_id": "0x1d6b",
+      "product_id": "0x0104",
+      "manufacturer": "XKVM",
+      "product": "USB Emulation Device"
+    },
+    "devices": {
+      "absolute_mouse": true,
+      "relative_mouse": true,
+      "keyboard": true,
+      "mass_storage": true
+    }
+  },
+  "keyboard": { "layout": "en-US", "macros": [] },
+  "jiggler": {
+    "enabled": false,
+    "inactivity_limit_seconds": 60,
+    "jitter_percentage": 25,
+    "schedule_cron_tab": "0 * * * * *",
+    "timezone": "UTC"
+  },
+  "gpio": {
+    "power":     { "chip": "", "line": -1, "active_high": true },
+    "reset":     { "chip": "", "line": -1, "active_high": true },
+    "power_led": { "chip": "", "line": -1, "active_high": false },
+    "hdd_led":   { "chip": "", "line": -1, "active_high": false }
+  },
+  "sensors": {
+    "env_chip": "sht4x-i2c-3-44",
+    "temp_feature": "temp1.temp1_input",
+    "hum_feature": "humidity1.humidity1_input",
+    "soc_chip": "soc_thermal-virtual-0",
+    "soc_feature": "temp1.temp1_input"
+  },
+  "host_metrics": { "enabled": false, "transport": "usb", "listen_port": 9101 },
+  "host_event_log": { "enabled": true, "max_days": 30, "max_mib": 32 },
+  "vfd": { "enabled": false, "device_path": "", "theme": "numeric", "brightness": 63 },
+  "vu": {
+    "enabled": false,
+    "dj_mode": false,
+    "meters": [
+      { "chip": "/sys/class/pwm/pwmchip0", "channel": 0, "mode": "scale_100", "source": "cpu" },
+      { "chip": "/sys/class/pwm/pwmchip1", "channel": 0, "mode": "scale_100", "source": "ram" }
+    ]
+  },
+  "serial": { "port_path": "" },
+  "active_extension": "",
+  "default_log_level": "INFO",
+  "native_max_restart_attempts": 0
+}

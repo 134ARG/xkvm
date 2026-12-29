@@ -51,49 +51,50 @@ When running through systemd, these directories are automatically created by `Co
 
 ## `/etc/xkvm/kvm_config.json`
 
-Missing keys use built-in defaults. Deprecated rows are kept for old config compatibility. Most of the options could be configured in WebUI Settings page. Only edit them in case you messed up something with the WebUI.
+**This release uses grouped settings. Old files are not migrated automatically.** Back up the current file before upgrading and adapt the [passwordless example](kvm_config.example.json). It explicitly selects `auth.mode: "noPassword"`. Fresh installs, resets and files without a configured auth mode still open first-run setup. Check access settings, GPIO lines and polarity, PWM routes, USB identity and functions, VFD path and keyboard macros before restarting. Update standalone Tauri clients alongside the backend.
+
+The Debian package includes the example under `/usr/share/doc/xkvm/kvm_config.example.json`; it never overwrites the active file. Before first startup, carry over any custom event retention limits into `host_event_log.max_days` and `host_event_log.max_mib` to avoid pruning older records with the default limits.
+
+Dots below denote nesting: `video.bitrate_kbps` is a field of the `video` object. Missing fields use built-in defaults. Unknown keys are ignored and dropped on the next save. Omit `usb.identity.serial_number` to use the device ID.
 
 | Key | Description | Values |
 |---|---|---|
-| `public_ipv4_endpoint`<br>`public_ipv6_endpoint` | Public IP lookup endpoints | URL/domain returning plain IP text;<br>`""` disables that family |
-| `localAuthMode` | Local authentication mode | `""`, `"password"`, `"noPassword"` |
-| `hashed_password`<br>`local_auth_token` | Local auth credentials | strings managed by local auth |
-| `local_loopback_only` | Bind local access to loopback only | boolean |
-| `tls_mode` | HTTPS certificate mode | `""`, `"self-signed"`, `"user-defined"` |
+| `web.public_ipv4_endpoint`<br>`web.public_ipv6_endpoint` | Public IP lookup endpoints | URL/domain returning plain IP text;<br>`""` disables that family |
+| `auth.mode` | Local authentication mode | `""`, `"password"`, `"noPassword"` |
+| `auth.hashed_password`<br>`auth.token` | Local auth credentials | strings managed by local auth |
+| `web.loopback_only` | Bind local access to loopback only | boolean |
+| `web.tls_mode` | HTTPS certificate mode | `""`, `"self-signed"`, `"custom"` |
 | `default_log_level` | Default logger level | `DISABLE`, `NOLEVEL`, `PANIC`, `FATAL`,<br>`ERROR`, `WARN`, `INFO`, `DEBUG`, `TRACE` |
-| `auto_update_enabled`<br>`include_pre_release` | Deprecated OTA update behavior | deprecated/disabled; booleans kept for old configs |
-| `video_quality_factor` | Video bitrate | 1000–20000 kbps, default 5000. VBR cap (target is half) or CBR target |
-| `video_rate_control` | Rate control | `vbr` (default) or `cbr` |
-| `video_gop` | Periodic keyframe interval | 30 (default), 60, 120 or 300 frames. PLI/FIR can trigger an earlier IDR |
-| `video_performance_mode` | Encoder performance mode | Default `true`. Requests the highest permitted RKVENC frequency during an active session with input signal |
-| `video_max_reencode` | Maximum re-encode attempts | 0 (default, disabled) to 3. Set 1 to restore the original retry limit |
-| `video_pacing_ms` | Intra-frame RTP scheduling window | 0 (default, immediate), 2, 4 or 8 ms |
-| `video_playout_max_ms` | RTP playout delay hint | 0 ms (default), 10, 20, 50 ms or `null` (Auto, no hint). Unnegotiated sessions fall back to Auto. Saved preferences are preserved |
-| `video_codec` | Video encoder | `-1` = Auto (client SDP order), `0` = H.264, `1` = H.265 |
-| `video_sleep_after_sec` | HDMI sleep timeout | `0` = default 60s, positive seconds, negative disables |
+| `video.bitrate_kbps` | Video bitrate | 1000–20000 kbps, default 5000. VBR cap (target is half) or CBR target |
+| `video.rate_control` | Rate control | `vbr` (default) or `cbr` |
+| `video.gop` | Periodic keyframe interval | 30 (default), 60, 120 or 300 frames. PLI/FIR can trigger an earlier IDR |
+| `video.performance_mode` | Encoder performance mode | Default `true`. Requests the highest permitted RKVENC frequency during an active session with input signal |
+| `video.max_reencode` | Maximum re-encode attempts | 0 (default, disabled) to 3. Set 1 to restore the original retry limit |
+| `video.pacing_ms` | Intra-frame RTP scheduling window | 0 (default, immediate), 2, 4 or 8 ms |
+| `video.playout_max_ms` | RTP playout delay hint | 0 ms (default), 10, 20, 50 ms or `null` (Auto, no hint). Unnegotiated sessions fall back to Auto. Saved preferences are preserved |
+| `video.codec` | Video encoder | `-1` = Auto (client SDP order), `0` = H.264, `1` = H.265 |
+| `video.sleep_after_sec` | HDMI sleep timeout | `0` = default 60s, positive seconds, negative disables |
 | `native_max_restart_attempts` | Native helper restart limit | unsigned integer |
-| `keyboard_layout` | Keyboard mapping | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
-| `keyboard_macros` | Saved keyboard macros | array of `{id,name,sortOrder,steps}`;<br>max 25 macros, 10 steps, 10 keys per step |
-| `hdmi_edid_string` | Saved HDMI EDID | EDID hex/base64 string as stored by the UI |
+| `keyboard.layout` | Keyboard mapping | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
+| `keyboard.macros` | Saved keyboard macros | array of `{id,name,sort_order,steps}`;<br>max 25 macros, 10 steps, 10 keys per step |
+| `video.edid` | Saved HDMI EDID | EDID hex/base64 string as stored by the UI |
 | `active_extension` | Loaded UI/control extension | `""`, `"dc-power"`, `"serial-console"` |
-| `jiggler_enabled` | Mouse jiggler enable | boolean |
-| `jiggler_config` | Mouse jiggler schedule/limits | `{inactivity_limit_seconds,jitter_percentage,`<br>`schedule_cron_tab,timezone}`;<br>timezone is IANA/`UTC` |
-| `usb_config` | USB gadget identity | `{vendor_id,product_id,serial_number,`<br>`manufacturer,product}`;<br>IDs are hex strings like `0x1d6b` |
-| `usb_devices` | USB gadget function switches | `{absolute_mouse,relative_mouse,`<br>`keyboard,mass_storage}` booleans |
-| `network_config` | Deprecated network settings | ignored on load and omitted on save |
-| `gpio_pwr_chip/line/active_high`<br>`gpio_rst_chip/line/active_high`<br>`gpio_pwr_led_chip/line/active_high`<br>`gpio_hdd_led_chip/line/active_high` | GPIO ATX/LED mappings | `chip` string, `line` integer (`-1` disables),<br>`active_high` boolean |
-| `sensor_env_chip`<br>`sensor_soc_chip` | hwmon chip selectors | hwmon chip names |
-| `sensor_temp_feature`<br>`sensor_hum_feature`<br>`sensor_soc_feature` | hwmon feature selectors | hwmon feature names |
-| `host_event_log` | Host event log, applied on save | `enabled` defaults to true; `maxDays` 1–3650 (default 30), `maxMiB` 1–256 (default 32). |
-| `host_metrics_transport` | [Host metrics transport](agents/host/README.md) (Settings → Hardware; restart XKVM to apply) | `usb`: prefer USB with TCP fallback; `tcp`: TCP only. New configurations default to `usb`; upgrades without this setting retain `tcp`. |
-| `host_metrics_enabled`<br>`host_metrics_listen_port`<br>`vfd_enabled`<br>`vfd_device_path`<br>`vfd_theme` | Host metrics receiver and VFD display support | booleans, TCP port, device path;<br>theme: `numeric`, `smart_trends`, `smart_numeric`, `dense`, `triple_bar`, `cpu`, `mika` |
-| `vu` | PWM VU meters | `{enabled,djMode,cpu:{chip,channel,mode,source},ram:{chip,channel,mode,source}}`;<br>`mode`: `scale_100` or `full_range`; `channel: -1` disables that output;<br>`source`: `cpu`, `ram`, `gpu`, `cpu_temp`, `gpu_temp`, `net_tx` or `net_rx` |
-| `serial_port_path` | Serial console device | serial device path; `""` disables serial console |
-| `wake_on_lan_devices` | Deprecated Wake-on-LAN list | deprecated array of `{name,macAddress}` |
+| `jiggler.enabled` | Mouse jiggler enable | boolean |
+| `jiggler` | Mouse jiggler schedule/limits | `{enabled,inactivity_limit_seconds,jitter_percentage,`<br>`schedule_cron_tab,timezone}`;<br>timezone is IANA/`UTC` |
+| `usb.identity` | USB gadget identity | `{vendor_id,product_id,serial_number,`<br>`manufacturer,product}`;<br>IDs are hex strings like `0x1d6b` |
+| `usb.devices` | USB gadget function switches | `{absolute_mouse,relative_mouse,`<br>`keyboard,mass_storage}` booleans |
+| `gpio.power`<br>`gpio.reset`<br>`gpio.power_led`<br>`gpio.hdd_led` | GPIO ATX/LED mappings | `chip` string, `line` integer (`-1` disables),<br>`active_high` boolean |
+| `sensors.env_chip`<br>`sensors.soc_chip` | hwmon chip selectors | hwmon chip names |
+| `sensors.temp_feature`<br>`sensors.hum_feature`<br>`sensors.soc_feature` | hwmon feature selectors | hwmon feature names |
+| `host_event_log` | Host event log, applied on save | `enabled` defaults to true; `max_days` 1–3650 (default 30), `max_mib` 1–256 (default 32). |
+| `host_metrics.transport` | [Host metrics transport](agents/host/README.md) (Settings → Hardware; restart XKVM to apply) | `usb`: prefer USB with TCP fallback; `tcp`: TCP only. Defaults to `usb`. Set `tcp` explicitly for TCP only. |
+| `host_metrics.enabled`<br>`host_metrics.listen_port`<br>`vfd.enabled`<br>`vfd.device_path`<br>`vfd.theme`<br>`vfd.brightness` | Host metrics receiver and VFD display support | Enabling VFD or VU also runs the receiver. Brightness 1–240 (default 63);<br>theme: `numeric`, `smart_trends`, `smart_numeric`, `dense`, `triple_bar`, `cpu`, `mika` |
+| `vu` | PWM VU meters | `{enabled,dj_mode,meters:[{chip,channel,mode,source},…]}`;<br>`mode`: `scale_100` or `full_range`; `channel: -1` disables that output;<br>`source`: `cpu`, `ram`, `gpu`, `cpu_temp`, `gpu_temp`, `net_tx` or `net_rx` |
+| `serial.port_path` | Serial console device | serial device path; `""` disables serial console |
 
 VU meters have independent data source, PWM chip, channel, and mode selectors in Hardware settings. Changes apply immediately. Sources include CPU/memory/GPU usage, CPU/GPU temperatures, and network TX/RX. Usage maps linearly from 0–100%, temperatures from 0–100°C. Network rates use a fixed 1 Gbps (125 MB/s) maximum with the same logarithmic mapping as VFD trends. Both meters may select the same source but must use distinct PWM outputs.
 
-The two routes retain the `vu.cpu` and `vu.ram` config keys for compatibility. Missing `source` fields default to `cpu` and `ram`, preserving existing PWM routes. The fixed calibration uses 1 kHz, normal polarity: `scale_100` reaches 0 dB at 43% PWM; `full_range` reaches +6 dB at 97% PWM. Missing or stale host metrics (over 3 seconds) smoothly return the needles to zero; reset network counters establish a new rate baseline.
+`vu.meters` contains exactly two entries in physical meter order. Specify `source` and `mode` for both. CPU and RAM are only the default sources. The fixed calibration uses 1 kHz, normal polarity: `scale_100` reaches 0 dB at 43% PWM; `full_range` reaches +6 dB at 97% PWM. Missing or stale host metrics (over 3 seconds) smoothly return the needles to zero; reset network counters establish a new rate baseline.
 
 DJ mode swings both needles 180 degrees out of phase over a two-second cycle, using 8–84% PWM duty with a half-second transition in and out. It runs independently of host telemetry and returns to the latest live readings when disabled.
 

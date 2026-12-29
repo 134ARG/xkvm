@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"strconv"
@@ -17,56 +16,10 @@ import (
 )
 
 type VFDConfig struct {
-	Enabled               bool   `json:"enabled"`
-	HostMetricsEnabled    bool   `json:"hostMetricsEnabled"`
-	HostMetricsTransport  string `json:"hostMetricsTransport"`
-	DevicePath            string `json:"devicePath"`
-	Theme                 string `json:"theme"`
-	Brightness            *int   `json:"brightness,omitempty"`
-	HostMetricsListenPort int    `json:"hostMetricsListenPort"`
-}
-
-type VFDHostMetrics struct {
-	Transport   string   `json:"transport,omitempty"`
-	CPUUtil     *float64 `json:"cpuUtil"`
-	RAMUtil     *float64 `json:"ramUtil"`
-	GPUUtil     *float64 `json:"gpuUtil"`
-	CPUTemp     *float64 `json:"cpuTemp"`
-	GPUTemp     *float64 `json:"gpuTemp"`
-	NetRxBytes  *float64 `json:"netRxBytes"`
-	NetTxBytes  *float64 `json:"netTxBytes"`
-	UptimeSec   *int     `json:"uptimeSec"`
-	FailedUnits *int     `json:"failedUnits"`
-	Connected   bool     `json:"connected"`
-	UpdatedAt   int64    `json:"updatedAt"`
-}
-
-type hostMetricsPayload struct {
-	Seq     uint64 `json:"seq,omitempty"`
-	Metrics *struct {
-		CPU struct {
-			Util float64 `json:"util"`
-		} `json:"cpu"`
-		RAM struct {
-			Util float64 `json:"util"`
-		} `json:"ram"`
-		GPU struct {
-			Util float64  `json:"util"`
-			Temp *float64 `json:"temp"`
-		} `json:"gpu"`
-		Temp struct {
-			CPU *float64 `json:"cpu"`
-			GPU *float64 `json:"gpu"`
-		} `json:"temp"`
-		Net struct {
-			RxBytes float64 `json:"rx_bytes"`
-			TxBytes float64 `json:"tx_bytes"`
-		} `json:"net"`
-		Sys struct {
-			Uptime      int `json:"uptime"`
-			FailedUnits int `json:"failed_units"`
-		} `json:"sys"`
-	} `json:"metrics"`
+	Enabled    bool   `json:"enabled"`
+	DevicePath string `json:"device_path"`
+	Theme      string `json:"theme"`
+	Brightness int    `json:"brightness"`
 }
 
 var vfdState = struct {
@@ -75,76 +28,24 @@ var vfdState = struct {
 }{}
 
 const (
-	vfdChildReadyMessage   = "READY"
-	vfdChildReadyTimeout   = 10 * time.Second
-	vfdChildRestartDelay   = 2 * time.Second
-	vfdChildMaxBackoff     = 30 * time.Second
-	hostMetricsReadTimeout = 5 * time.Second
+	vfdChildReadyMessage = "READY"
+	vfdChildReadyTimeout = 10 * time.Second
+	vfdChildRestartDelay = 2 * time.Second
+	vfdChildMaxBackoff   = 30 * time.Second
 )
 
-func initHostMetricsListener() {
+func initVFD() {
+	config := currentConfig()
+	if !config.VFD.Enabled {
+		return
+	}
+
 	go func() {
 		for range metricsChanged {
 			syncVFDChildMetrics()
 		}
 	}()
-	config := currentConfig()
-	enabled := config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled
-	port := config.HostMetricsListenPort
-	if !enabled {
-		return
-	}
-	if err := startHostMetricsListener(port); err != nil {
-		logger.Warn().Err(err).Msg("failed to start host metrics listener")
-	}
-}
-
-var hostMetricsListener struct {
-	sync.Mutex
-	listener net.Listener
-}
-
-// VU can be enabled live. Reuse the existing listener if already running;
-// changing its port still requires a restart, as in the existing settings.
-func startHostMetricsListener(port int) error {
-	hostMetricsListener.Lock()
-	defer hostMetricsListener.Unlock()
-	if hostMetricsListener.listener != nil {
-		return nil
-	}
-	listener, err := listenHostMetrics(port)
-	if err != nil {
-		return err
-	}
-	serveHostMetrics(listener)
-	return nil
-}
-
-func listenHostMetrics(port int) (net.Listener, error) {
-	if port <= 0 {
-		port = 9101
-	}
-	listener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
-	if err != nil {
-		return nil, fmt.Errorf("listen for host metrics on %d: %w", port, err)
-	}
-	return listener, nil
-}
-
-// Called with hostMetricsListener locked.
-func serveHostMetrics(listener net.Listener) {
-	hostMetricsListener.listener = listener
-	go runVFDHostMetricsServer(listener)
-	logger.Info().Str("address", listener.Addr().String()).Msg("host metrics server started")
-}
-
-func initVFD() {
-	config := currentConfig()
-	if !config.VFDEnabled {
-		return
-	}
-
-	go superviseVFDChild(config.VFDDevicePath)
+	go superviseVFDChild(config.VFD.DevicePath)
 	logger.Info().Msg("VFD renderer supervisor started")
 }
 
@@ -186,7 +87,7 @@ func startVFDChildAttempt(devicePath string) (func(), bool) {
 	}
 
 	config := currentConfig()
-	brightness := config.VFDBrightness
+	brightness := config.VFD.Brightness
 	cmd := exec.Command(binaryPath, "-subcomponent=vfd", "-vfd-device", devicePath,
 		"-vfd-brightness", strconv.Itoa(brightness))
 	cmd.Stderr = os.Stderr
@@ -270,67 +171,6 @@ func startVFDChildAttempt(devicePath string) (func(), bool) {
 	return waitExit, true
 }
 
-func runVFDHostMetricsServer(listener net.Listener) {
-	defer listener.Close()
-
-	for {
-		conn, err := listener.Accept()
-		if err != nil {
-			logger.Warn().Err(err).Msg("host metrics accept failed")
-			time.Sleep(time.Second)
-			continue
-		}
-		go handleVFDHostMetricsConn(conn)
-	}
-}
-
-func handleVFDHostMetricsConn(conn net.Conn) {
-	defer conn.Close()
-	logger.Info().Str("remote", conn.RemoteAddr().String()).Msg("host metrics connected")
-
-	scanner := bufio.NewScanner(conn)
-	scanner.Buffer(make([]byte, 0, 4096), 1024*1024)
-	_ = conn.SetReadDeadline(time.Now().Add(hostMetricsReadTimeout))
-	for scanner.Scan() {
-		payload, err := decodeMetrics(scanner.Bytes())
-		if err != nil {
-			logger.Debug().Err(err).Msg("invalid host metrics payload")
-			continue
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(hostMetricsReadTimeout))
-		publishMetrics(conn, hostMetricsFromPayload(payload, true))
-	}
-	if err := scanner.Err(); err != nil {
-		logger.Debug().Err(err).Str("remote", conn.RemoteAddr().String()).Msg("host metrics read ended")
-	}
-
-	publishMetrics(conn, VFDHostMetrics{})
-	logger.Info().Str("remote", conn.RemoteAddr().String()).Msg("host metrics disconnected")
-}
-
-func hostMetricsFromPayload(payload hostMetricsPayload, connected bool) VFDHostMetrics {
-	return VFDHostMetrics{
-		CPUUtil:     ptr(payload.Metrics.CPU.Util),
-		RAMUtil:     ptr(payload.Metrics.RAM.Util),
-		GPUUtil:     ptr(payload.Metrics.GPU.Util),
-		CPUTemp:     payload.Metrics.Temp.CPU,
-		GPUTemp:     gpuTempFromPayload(payload),
-		NetRxBytes:  ptr(payload.Metrics.Net.RxBytes),
-		NetTxBytes:  ptr(payload.Metrics.Net.TxBytes),
-		UptimeSec:   ptr(payload.Metrics.Sys.Uptime),
-		FailedUnits: ptr(payload.Metrics.Sys.FailedUnits),
-		Connected:   connected,
-		UpdatedAt:   time.Now().UnixMilli(),
-	}
-}
-
-func gpuTempFromPayload(payload hostMetricsPayload) *float64 {
-	if payload.Metrics.Temp.GPU != nil {
-		return payload.Metrics.Temp.GPU
-	}
-	return payload.Metrics.GPU.Temp
-}
-
 func syncVFDChildMetrics() {
 	vfdState.childMu.Lock()
 	defer vfdState.childMu.Unlock()
@@ -338,8 +178,7 @@ func syncVFDChildMetrics() {
 		return
 	}
 
-	metrics, _ := rpcGetVFDHostMetrics()
-	writeVFDChildMessageLocked(metrics)
+	writeVFDChildMessageLocked(currentHostMetrics())
 }
 
 func syncVFDChildConfig() {
@@ -349,8 +188,8 @@ func syncVFDChildConfig() {
 		return
 	}
 	config := currentConfig()
-	theme := config.VFDTheme
-	brightness := config.VFDBrightness
+	theme := config.VFD.Theme
+	brightness := config.VFD.Brightness
 	writeVFDChildMessageLocked(struct {
 		Type       string `json:"type"`
 		Theme      string `json:"theme"`
@@ -379,63 +218,18 @@ func writeVFDChildMessageLocked(message any) {
 	}
 }
 
-func ptr[T any](value T) *T {
-	return &value
-}
+func rpcGetVFDConfig() VFDConfig { return currentConfig().VFD }
 
-func rpcGetVFDConfig() (VFDConfig, error) {
-	config := currentConfig()
-	return VFDConfig{
-		Enabled:               config.VFDEnabled,
-		HostMetricsEnabled:    config.HostMetricsEnabled || config.VFDEnabled || config.VU.Enabled,
-		DevicePath:            config.VFDDevicePath,
-		Theme:                 config.VFDTheme,
-		Brightness:            ptr(config.VFDBrightness),
-		HostMetricsListenPort: config.HostMetricsListenPort,
-		HostMetricsTransport:  config.HostMetricsTransport,
-	}, nil
-}
-
-func rpcSetVFDConfig(vfdConfig VFDConfig) error {
-	if vfdConfig.Brightness != nil && !vfd.ValidBrightness(*vfdConfig.Brightness) {
-		return fmt.Errorf("invalid VFD brightness: %d", *vfdConfig.Brightness)
+func rpcSetVFDConfig(settings VFDConfig) error {
+	if !vfd.ValidBrightness(settings.Brightness) {
+		return fmt.Errorf("invalid VFD brightness: %d", settings.Brightness)
 	}
-	switch vfdConfig.HostMetricsTransport {
-	case "", hostMetricsUSB, hostMetricsTCP:
+	switch settings.Theme {
+	case "numeric", "smart_trends", "smart_numeric", "dense", "triple_bar", "cpu", "mika":
 	default:
-		return fmt.Errorf("invalid host metrics transport: %q", vfdConfig.HostMetricsTransport)
+		return fmt.Errorf("invalid VFD theme: %q", settings.Theme)
 	}
-	if vfdConfig.HostMetricsListenPort <= 0 || vfdConfig.HostMetricsListenPort > 65535 {
-		return fmt.Errorf("invalid host metrics listen port: %d", vfdConfig.HostMetricsListenPort)
-	}
-	if vfdConfig.Theme != "" {
-		switch vfdConfig.Theme {
-		case "numeric", "smart_trends", "smart_numeric", "dense", "triple_bar", "cpu", "mika":
-		default:
-			return fmt.Errorf("invalid VFD theme: %q", vfdConfig.Theme)
-		}
-	}
-
-	if err := updateConfig(func(config *Config) error {
-		config.VFDEnabled = vfdConfig.Enabled
-		config.HostMetricsEnabled = vfdConfig.HostMetricsEnabled
-		if config.VFDEnabled || config.VU.Enabled {
-			config.HostMetricsEnabled = true
-		}
-		config.VFDDevicePath = vfdConfig.DevicePath
-		if vfdConfig.Brightness != nil {
-			config.VFDBrightness = *vfdConfig.Brightness
-		}
-		if vfdConfig.Theme != "" {
-			config.VFDTheme = vfdConfig.Theme
-		}
-		config.HostMetricsListenPort = vfdConfig.HostMetricsListenPort
-		// Older clients save VFD settings without a transport field.
-		if vfdConfig.HostMetricsTransport != "" {
-			config.HostMetricsTransport = vfdConfig.HostMetricsTransport
-		}
-		return nil
-	}); err != nil {
+	if err := updateConfig(func(c *Config) error { c.VFD = settings; return nil }); err != nil {
 		return err
 	}
 	syncVFDChildConfig()

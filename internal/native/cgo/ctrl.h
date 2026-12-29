@@ -34,13 +34,13 @@ void xkvm_set_video_handler(xkvm_video_handler_t *handler);
 void xkvm_set_video_state_handler(xkvm_video_state_handler_t *handler);
 void xkvm_crash();
 
-int xkvm_video_init(float quality_factor);
+int xkvm_video_init(int32_t kbps);
 void xkvm_video_shutdown();
 void xkvm_video_start();
 void xkvm_video_stop();
 uint8_t xkvm_video_get_streaming_status();
-int xkvm_video_set_rate_control(float factor, bool cbr, int32_t gop, int32_t max_reencode);
-float xkvm_video_get_quality_factor();
+int xkvm_video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reencode);
+int32_t xkvm_video_get_bitrate_kbps(void);
 void xkvm_video_set_encoder(int32_t encoder);
 int32_t xkvm_video_get_encoder();
 int xkvm_video_set_edid(const char *edid_hex);

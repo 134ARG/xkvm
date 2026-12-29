@@ -3,14 +3,14 @@ import { m } from "@localizations/messages.js";
 import type { Timing } from "./timing";
 
 export interface VideoTuning {
-  video_codec: number;
-  video_performance_mode: boolean;
-  video_max_reencode: number;
-  video_quality_factor: number;
-  video_rate_control: "cbr" | "vbr";
-  video_gop: number;
-  video_pacing_ms: number;
-  video_playout_max_ms: number | null;
+  codec: number;
+  performance_mode: boolean;
+  max_reencode: number;
+  bitrate_kbps: number;
+  rate_control: "cbr" | "vbr";
+  gop: number;
+  pacing_ms: number;
+  playout_max_ms: number | null;
 }
 
 export interface Playout {
@@ -66,14 +66,14 @@ export function frequency(hz?: number) {
 }
 
 export const defaults: VideoTuning = {
-  video_codec: -1,
-  video_performance_mode: true,
-  video_max_reencode: 0,
-  video_quality_factor: 5000,
-  video_rate_control: "vbr",
-  video_gop: 30,
-  video_pacing_ms: 0,
-  video_playout_max_ms: 0,
+  codec: -1,
+  performance_mode: true,
+  max_reencode: 0,
+  bitrate_kbps: 5000,
+  rate_control: "vbr",
+  gop: 30,
+  pacing_ms: 0,
+  playout_max_ms: 0,
 };
 
 export function playoutStatus(playout: Playout) {

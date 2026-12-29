@@ -135,12 +135,12 @@ uint8_t xkvm_video_get_streaming_status() {
     return video_get_streaming_status();
 }
 
-int xkvm_video_set_rate_control(float factor, bool cbr, int32_t gop, int32_t max_reencode) {
-    return video_set_rate_control(factor, cbr, gop, max_reencode);
+int xkvm_video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reencode) {
+    return video_set_rate_control(kbps, cbr, gop, max_reencode);
 }
 
-float xkvm_video_get_quality_factor() {
-    return video_get_quality_factor();
+int32_t xkvm_video_get_bitrate_kbps(void) {
+    return video_get_bitrate_kbps();
 }
 
 void xkvm_video_set_encoder(int32_t encoder) {
@@ -178,8 +178,8 @@ char *xkvm_video_log_status() {
     return (char *)videoc_log_status();
 }
 
-int xkvm_video_init(float factor) {
-    return video_init(factor);
+int xkvm_video_init(int32_t kbps) {
+    return video_init(kbps);
 }
 
 void xkvm_video_shutdown() {

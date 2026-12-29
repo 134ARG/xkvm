@@ -32,18 +32,18 @@ func (s *grpcServer) VideoSleepModeSupported(ctx context.Context, req *pb.Empty)
 }
 
 func (s *grpcServer) VideoSetRateControl(ctx context.Context, req *pb.VideoSetRateControlRequest) (*pb.Empty, error) {
-	if err := s.native.VideoSetRateControl(req.Factor, req.Cbr, req.Gop, req.MaxReencode); err != nil {
+	if err := s.native.VideoSetRateControl(req.BitrateKbps, req.Cbr, req.Gop, req.MaxReencode); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	return &pb.Empty{}, nil
 }
 
-func (s *grpcServer) VideoGetQualityFactor(ctx context.Context, req *pb.Empty) (*pb.VideoGetQualityFactorResponse, error) {
-	factor, err := s.native.VideoGetQualityFactor()
+func (s *grpcServer) VideoGetBitrateKbps(ctx context.Context, req *pb.Empty) (*pb.VideoGetBitrateKbpsResponse, error) {
+	bitrateKbps, err := s.native.VideoGetBitrateKbps()
 	if err != nil {
 		return nil, status.Error(codes.Internal, err.Error())
 	}
-	return &pb.VideoGetQualityFactorResponse{Factor: factor}, nil
+	return &pb.VideoGetBitrateKbpsResponse{BitrateKbps: bitrateKbps}, nil
 }
 
 func (s *grpcServer) VideoSetEncoder(ctx context.Context, req *pb.VideoSetEncoderRequest) (*pb.Empty, error) {

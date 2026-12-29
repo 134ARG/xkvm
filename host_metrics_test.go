@@ -10,14 +10,14 @@ func TestHostMetricInputs(t *testing.T) {
 	first, second := net.Pipe()
 	defer first.Close()
 	defer second.Close()
-	up := func(ms int64) VFDHostMetrics { return VFDHostMetrics{Connected: true, UpdatedAt: ms} }
+	up := func(ms int64) HostMetrics { return HostMetrics{Connected: true, UpdatedAt: ms} }
 	m.update(first, up(100))
 	if got := m.current(100).Transport; got != "tcp" {
 		t.Fatal(got)
 	}
 	m.update(nil, up(101))
 	m.update(second, up(1200))
-	m.update(first, VFDHostMetrics{})
+	m.update(first, HostMetrics{})
 	if got := m.current(1200).Transport; got != "usb" {
 		t.Fatal("TCP takeover hid fresh USB input")
 	}
@@ -25,11 +25,11 @@ func TestHostMetricInputs(t *testing.T) {
 		t.Fatal("did not fall back after stale USB")
 	}
 	m.update(nil, up(5200))
-	m.update(nil, VFDHostMetrics{})
+	m.update(nil, HostMetrics{})
 	if got := m.current(5300).Transport; got != "tcp" {
 		t.Fatal("unplug discarded TCP")
 	}
-	m.update(second, VFDHostMetrics{})
+	m.update(second, HostMetrics{})
 	if m.current(5301).Connected {
 		t.Fatal("still connected")
 	}
@@ -46,18 +46,18 @@ func TestUSBMetricsPayload(t *testing.T) {
 	if receiveUSBMetrics(line) != 1234 {
 		t.Fatal("missing ACK")
 	}
-	m, _ := rpcGetVFDHostMetrics()
+	m := currentHostMetrics()
 	if m.Transport != "usb" || !m.Connected || *m.CPUUtil != 31.2 || *m.CPUTemp != 61 || *m.NetRxBytes != 500 || *m.UptimeSec != 128 {
 		t.Fatalf("wrong snapshot: %+v", m)
 	}
 	receiveUSBMetrics(nil)
-	if m, _ := rpcGetVFDHostMetrics(); m.Connected {
+	if m := currentHostMetrics(); m.Connected {
 		t.Fatal("connection kept on unplug")
 	}
 }
 
 func TestRejectUnknownMetricsTransport(t *testing.T) {
-	if rpcSetVFDConfig(VFDConfig{HostMetricsListenPort: 9101, HostMetricsTransport: "other"}) == nil {
+	if rpcSetHostMetricsConfig(HostMetricsConfig{ListenPort: 9101, Transport: "other"}) == nil {
 		t.Fatal("unsupported transport saved")
 	}
 }

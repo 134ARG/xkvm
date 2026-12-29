@@ -21,8 +21,8 @@ export default function VideoTuningControls({
   const [saved, setSaved] = useState(tuning);
   const [draft, setDraft] = useState(tuning);
   const [saving, setSaving] = useState(false);
-  const cap = draft.video_quality_factor;
-  const isVbr = draft.video_rate_control === "vbr";
+  const cap = draft.bitrate_kbps;
+  const isVbr = draft.rate_control === "vbr";
   const dirty = Object.keys(saved).some(
     key => saved[key as keyof typeof saved] !== draft[key as keyof typeof draft],
   );
@@ -30,9 +30,8 @@ export default function VideoTuningControls({
   // Entering that mode on an existing timeline can stall presentation;
   // leaving it can retain the last hint. Start a fresh receiver either way.
   const reconnect =
-    saved.video_codec !== draft.video_codec ||
-    (!!playout.id &&
-      (saved.video_playout_max_ms === null) !== (draft.video_playout_max_ms === null));
+    saved.codec !== draft.codec ||
+    (!!playout.id && (saved.playout_max_ms === null) !== (draft.playout_max_ms === null));
 
   function apply() {
     setSaving(true);
@@ -69,8 +68,8 @@ export default function VideoTuningControls({
         <SelectMenuBasic
           size="SM"
           label=""
-          value={String(draft.video_codec)}
-          onChange={e => setDraft({ ...draft, video_codec: Number(e.target.value) })}
+          value={String(draft.codec)}
+          onChange={e => setDraft({ ...draft, codec: Number(e.target.value) })}
           options={[
             { value: "-1", label: m.video_codec_auto() },
             { value: "0", label: m.video_codec_h264_avc() },
@@ -82,9 +81,9 @@ export default function VideoTuningControls({
         <SelectMenuBasic
           size="SM"
           label=""
-          value={draft.video_rate_control}
+          value={draft.rate_control}
           onChange={e =>
-            setDraft({ ...draft, video_rate_control: e.target.value === "vbr" ? "vbr" : "cbr" })
+            setDraft({ ...draft, rate_control: e.target.value === "vbr" ? "vbr" : "cbr" })
           }
           options={[
             { value: "vbr", label: "VBR" },
@@ -106,14 +105,14 @@ export default function VideoTuningControls({
         value={cap}
         valueText={`${cap} kbps`}
         valueClassName="min-w-[90px]"
-        onChange={e => setDraft({ ...draft, video_quality_factor: e.currentTarget.valueAsNumber })}
+        onChange={e => setDraft({ ...draft, bitrate_kbps: e.currentTarget.valueAsNumber })}
       />
       <SettingsItem title="GOP" description={m.video_gop_help()}>
         <SelectMenuBasic
           size="SM"
           label=""
-          value={String(draft.video_gop)}
-          onChange={e => setDraft({ ...draft, video_gop: Number(e.target.value) })}
+          value={String(draft.gop)}
+          onChange={e => setDraft({ ...draft, gop: Number(e.target.value) })}
           options={[30, 60, 120, 300].map(n => ({ value: String(n), label: String(n) }))}
         />
       </SettingsItem>
@@ -129,9 +128,9 @@ export default function VideoTuningControls({
         }
       >
         <Checkbox
-          checked={!!clock?.available && draft.video_performance_mode}
+          checked={!!clock?.available && draft.performance_mode}
           disabled={!clock?.available}
-          onChange={e => setDraft({ ...draft, video_performance_mode: e.currentTarget.checked })}
+          onChange={e => setDraft({ ...draft, performance_mode: e.currentTarget.checked })}
         />
       </SettingsItem>
       {clock?.failed && (
@@ -143,8 +142,8 @@ export default function VideoTuningControls({
         <SelectMenuBasic
           size="SM"
           label=""
-          value={String(draft.video_max_reencode)}
-          onChange={e => setDraft({ ...draft, video_max_reencode: Number(e.target.value) })}
+          value={String(draft.max_reencode)}
+          onChange={e => setDraft({ ...draft, max_reencode: Number(e.target.value) })}
           options={[0, 1, 2, 3].map(n => ({ value: String(n), label: String(n) }))}
         />
       </SettingsItem>
@@ -155,8 +154,8 @@ export default function VideoTuningControls({
         <SelectMenuBasic
           size="SM"
           label=""
-          value={String(draft.video_pacing_ms)}
-          onChange={e => setDraft({ ...draft, video_pacing_ms: Number(e.target.value) })}
+          value={String(draft.pacing_ms)}
+          onChange={e => setDraft({ ...draft, pacing_ms: Number(e.target.value) })}
           options={[0, 2, 4, 8].map(n => ({ value: String(n), label: n + " ms" }))}
         />
       </SettingsItem>
@@ -167,12 +166,12 @@ export default function VideoTuningControls({
         <SelectMenuBasic
           size="SM"
           label=""
-          value={playout.id ? String(draft.video_playout_max_ms ?? "auto") : "auto"}
+          value={playout.id ? String(draft.playout_max_ms ?? "auto") : "auto"}
           disabled={!playout.id}
           onChange={e =>
             setDraft({
               ...draft,
-              video_playout_max_ms: e.target.value === "auto" ? null : Number(e.target.value),
+              playout_max_ms: e.target.value === "auto" ? null : Number(e.target.value),
             })
           }
           options={[null, 0, 10, 20, 50].map(n => ({
@@ -191,13 +190,11 @@ export default function VideoTuningControls({
           onClick={() =>
             setDraft({
               ...defaults,
-              video_performance_mode: clock?.available
-                ? defaults.video_performance_mode
-                : saved.video_performance_mode,
+              performance_mode: clock?.available
+                ? defaults.performance_mode
+                : saved.performance_mode,
               // This device-wide preference may belong to a different, capable client.
-              video_playout_max_ms: playout.id
-                ? defaults.video_playout_max_ms
-                : saved.video_playout_max_ms,
+              playout_max_ms: playout.id ? defaults.playout_max_ms : saved.playout_max_ms,
             })
           }
         />

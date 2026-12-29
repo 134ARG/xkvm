@@ -612,7 +612,7 @@ export interface KeySequence {
   id: string;
   name: string;
   steps: KeySequenceStep[];
-  sortOrder?: number;
+  sort_order?: number;
 }
 
 export interface MacrosState {
@@ -638,7 +638,7 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
     try {
       const macros = await rpc.call<KeySequence[]>("getKeyboardMacros");
       const sorted = [...(macros ?? [])].sort(
-        (a, b) => (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity),
+        (a, b) => (a.sort_order ?? Infinity) - (b.sort_order ?? Infinity),
       );
       set({ macros: sorted, initialized: true });
     } catch (error) {
@@ -682,7 +682,7 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
     try {
       const macrosWithSortOrder = macros.map((macro, index) => ({
         ...macro,
-        sortOrder: macro.sortOrder !== undefined ? macro.sortOrder : index,
+        sort_order: macro.sort_order !== undefined ? macro.sort_order : index,
       }));
 
       await rpc.call<void>("setKeyboardMacros", { params: { macros: macrosWithSortOrder } });

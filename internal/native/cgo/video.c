@@ -83,7 +83,7 @@ MB_POOL memPool = MB_INVALID_POOLID;
 
 bool sleep_mode_available = false;
 static atomic_bool should_exit;
-float bitrate_kbps = 5000.0f; // Store bitrate in kbps (1000-20000)
+static int32_t bitrate_kbps = 5000; // Store bitrate in kbps (1000-20000)
 int32_t rk_encoder = 0; // 0=H.264, 1=H.265
 static bool use_cbr = false;
 static RK_U32 gop_frames = 30;
@@ -237,29 +237,6 @@ static void detect_sleep_mode()
     }
     sleep_mode_available = true;
     ensure_sleep_mode_disabled();
-}
-
-double calculate_bitrate(float bitrate_factor, int width, int height)
-{
-    const int32_t base_bitrate_high = 2000;
-    const int32_t base_bitrate_low = 512;
-
-    double pixels = (double)width * height;
-    double ref_pixels = 1920.0 * 1080.0;
-
-    double scale_factor = pixels / ref_pixels;
-
-    int32_t base_bitrate = base_bitrate_low + (int32_t)((base_bitrate_high - base_bitrate_low) * bitrate_factor);
-
-    int32_t bitrate = (int32_t)(base_bitrate * scale_factor);
-
-    const int32_t min_bitrate = 100;
-    if (bitrate < min_bitrate)
-    {
-        bitrate = min_bitrate;
-    }
-
-    return bitrate;
 }
 
 static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 fps, RK_U32 width,
@@ -546,15 +523,14 @@ static int32_t buf_init()
 
 pthread_t *format_thread = NULL;
 
-int video_init(float factor)
+int video_init(int32_t kbps)
 {
     detect_sleep_mode();
 
-    // Validate and set bitrate (factor is now bitrate in kbps)
-    if (factor < 1000 || factor > 20000) {
-        bitrate_kbps = 5000.0f; // Default to 5000 kbps
+    if (kbps < 1000 || kbps > 20000) {
+        bitrate_kbps = 5000; // Default to 5000 kbps
     } else {
-        bitrate_kbps = factor;
+        bitrate_kbps = kbps;
     }
 
     if (RK_MPI_SYS_Init() != RK_SUCCESS)
@@ -1202,18 +1178,18 @@ exit:
 }
 
 
-int video_set_rate_control(float factor, bool cbr, int32_t gop, int32_t max_reencode)
+int video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reencode)
 {
-    if (max_reencode < 0 || max_reencode > 3 || !(factor >= 1000 && factor <= 20000) ||
+    if (max_reencode < 0 || max_reencode > 3 || !(kbps >= 1000 && kbps <= 20000) ||
         (gop != 30 && gop != 60 && gop != 120 && gop != 300)) {
         return -1;
     }
     pthread_mutex_lock(&lifecycle_mutex);
-    if (bitrate_kbps != factor || use_cbr != cbr || gop_frames != (RK_U32)gop ||
+    if (bitrate_kbps != kbps || use_cbr != cbr || gop_frames != (RK_U32)gop ||
         reencode_limit != max_reencode) {
         bool restart = streaming_thread != NULL;
         if (restart) stop_streaming_locked();
-        bitrate_kbps = factor;
+        bitrate_kbps = kbps;
         use_cbr = cbr;
         gop_frames = (RK_U32)gop;
         reencode_limit = max_reencode;
@@ -1223,7 +1199,7 @@ int video_set_rate_control(float factor, bool cbr, int32_t gop, int32_t max_reen
     return 0;
 }
 
-float video_get_quality_factor() {
+int32_t video_get_bitrate_kbps(void) {
     return bitrate_kbps;
 }
 
