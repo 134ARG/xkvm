@@ -13,7 +13,8 @@ import Container from "@components/Container";
 import { ToolbarPopoverPanel } from "@components/ToolbarPopoverPanel";
 import PasteModal from "@components/popovers/PasteModal";
 import MountPopopover from "@components/popovers/MountPopover";
-import ExtensionPopover from "@components/popovers/ExtensionPopover";
+import { SerialConsole } from "@components/popovers/SerialConsole";
+import { StatusPopover } from "@components/StatusPopover";
 import { ATXPowerControlBadge } from "@components/ATXPowerControlBadge";
 import { EnvironmentMetricsBadge } from "@components/EnvironmentMetricsBadge";
 import { HostEventsPopover } from "@components/HostEventsPopover";
@@ -139,25 +140,18 @@ export default function Actionbar({
           <ATXPowerControlBadge />
           <HostEventsPopover />
 
-          <Popover>
-            <PopoverButton as={Fragment}>
-              <Button
-                size="XS"
-                theme="light"
-                text={m.action_bar_extension()}
-                LeadingIcon={LuCable}
-                onClick={() => {
-                  setDisableVideoFocusTrap(true);
-                }}
-              />
-            </PopoverButton>
-            <ToolbarPopoverPanel>
-              {({ open }) => {
-                checkIfStateChanged(open);
-                return <ExtensionPopover />;
-              }}
-            </ToolbarPopoverPanel>
-          </Popover>
+          <StatusPopover
+            title={m.serial_console()}
+            label={
+              <>
+                <LuCable className="size-3.5 shrink-0" />
+                <span>{m.serial_console()}</span>
+              </>
+            }
+            panelClassName="w-[420px] max-w-[95vw] max-h-[80dvh]"
+          >
+            <SerialConsole />
+          </StatusPopover>
 
           <div className="block lg:hidden">
             <Button

@@ -28,23 +28,20 @@ export default function PublicIPCard() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [publicIPs, setPublicIPs] = useState<PublicIP[]>([]);
-  const refreshPublicIPs = useCallback(
-    () => {
-      send("getPublicIPAddresses", {}, (resp: JsonRpcResponse) => {
-        setIsLoading(false);
-        setPublicIPs([]);
-        if ("error" in resp) {
-          notifications.error(
-            m.public_ip_card_refresh_error({ error: resp.error.data || m.unknown_error() }),
-          );
-          return;
-        }
-        const publicIPs = resp.result as PublicIP[];
-        setPublicIPs(publicIPs);
-      });
-    },
-    [send, setPublicIPs],
-  );
+  const refreshPublicIPs = useCallback(() => {
+    send("getPublicIPAddresses", {}, (resp: JsonRpcResponse) => {
+      setIsLoading(false);
+      setPublicIPs([]);
+      if ("error" in resp) {
+        notifications.error(
+          m.public_ip_card_refresh_error({ error: resp.error.data || m.unknown_error() }),
+        );
+        return;
+      }
+      const publicIPs = resp.result as PublicIP[];
+      setPublicIPs(publicIPs);
+    });
+  }, [send, setPublicIPs]);
 
   useEffect(() => {
     if (!ready) return;

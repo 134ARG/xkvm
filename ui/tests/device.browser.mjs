@@ -250,7 +250,25 @@ test("console channels are lazy and follow the current peer", async t => {
       const stream = document.createElement("canvas").captureStream(1);
       receiver.addTrack(stream.getVideoTracks()[0], stream);
       receiver.ondatachannel = ({ channel }) => {
-        if (channel.label === "rpc") window.rpc = channel;
+        if (channel.label === "rpc") {
+          window.rpc = channel;
+          channel.onmessage = ({ data }) => {
+            const { method, id } = JSON.parse(data);
+            const results = {
+              getSerialPorts: [{ path: "/dev/ttyS1", type: "serial", info: "UART" }],
+              getSerialPortPath: "/dev/ttyS1",
+              getSerialSettings: {
+                baudRate: "115200",
+                dataBits: "8",
+                parity: "none",
+                stopBits: "1",
+              },
+            };
+            if (method in results) {
+              channel.send(JSON.stringify({ jsonrpc: "2.0", id, result: results[method] }));
+            }
+          };
+        }
         if (!["terminal", "serial"].includes(channel.label)) return;
         const name = channel.label + index;
         window.consoleEvents.push("open " + name);
@@ -281,5 +299,14 @@ test("console channels are lazy and follow the current peer", async t => {
   await page.getByRole("button", { name: "Try again" }).click();
   await connect(1);
   await open.click();
-  await expect.poll(events).toEqual(["open terminal0", "close terminal0", "open terminal1"]);
+  const beforeSerial = ["open terminal0", "close terminal0", "open terminal1"];
+  await expect.poll(events).toEqual(beforeSerial);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Serial Console", exact: true }).click();
+  await expect(page.getByRole("button", { name: "ATX Power Control" })).toBeVisible();
+  await expect(page.locator('select:has(option[value="/dev/ttyS1"])')).toHaveValue("/dev/ttyS1");
+  await expect.poll(events).toEqual([...beforeSerial, "close terminal1"]);
+  await page.getByRole("button", { name: "Open Console" }).click();
+  await expect.poll(events).toEqual([...beforeSerial, "close terminal1", "open serial1"]);
+  await expect(page.getByRole("button", { name: "Open Console" })).toHaveCount(0);
 });

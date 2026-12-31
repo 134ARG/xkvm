@@ -64,7 +64,6 @@
     ]
   },
   "serial": { "port_path": "" },
-  "active_extension": "",
   "default_log_level": "INFO",
   "native_max_restart_attempts": 0
 }

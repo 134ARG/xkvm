@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useClose } from "@headlessui/react";
 import { LuTerminal } from "react-icons/lu";
 
 import { m } from "@localizations/messages.js";
@@ -25,6 +26,7 @@ interface SerialPort {
 
 export function SerialConsole() {
   const { send, ready } = useJsonRpc();
+  const close = useClose();
   const [settings, setSettings] = useState<SerialSettings>({
     baudRate: "9600",
     dataBits: "8",
@@ -78,9 +80,9 @@ export function SerialConsole() {
   const { setTerminalType } = useUiStore();
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 p-4">
       <SettingsPageHeader
-        title={m.extension_serial_console()}
+        title={m.serial_console()}
         description={m.serial_console_configure_description()}
       />
 
@@ -122,7 +124,7 @@ export function SerialConsole() {
               text={m.serial_console_open_console()}
               disabled={!selectedPort}
               onClick={() => {
-                console.log("Opening serial console with settings: ", settings);
+                close();
                 setTerminalType("serial");
               }}
             />

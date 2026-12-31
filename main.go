@@ -96,7 +96,7 @@ func Main() {
 	}
 	initJiggler()
 
-	initSerialPort()
+	go runATXControl(ctx)
 	initHostMetricsListener()
 	waitVFD := initVFD(ctx)
 	initVU()

@@ -140,7 +140,9 @@ export class JsonRpcClient {
       });
     }
     try {
-      channel.send(JSON.stringify({ jsonrpc: "2.0", method, params, id: callback ? id : undefined }));
+      channel.send(
+        JSON.stringify({ jsonrpc: "2.0", method, params, id: callback ? id : undefined }),
+      );
     } catch {
       this.pending.get(id)?.(failure(id, RpcDisconnected, "Failed to send RPC request"));
     }

@@ -323,11 +323,6 @@ var rpcHandlers = map[string]rpcMethod{
 	"deleteStorageFile":      {rpcAsync, command("filename", rpcDeleteStorageFile)},
 	"startStorageFileUpload": {rpcAsync, startUpload},
 
-	"getDCPowerState":       {rpcAsync, query(rpcGetDCPowerState)},
-	"setDCPowerState":       {rpcAsync, command("enabled", rpcSetDCPowerState)},
-	"setDCRestoreState":     {rpcWrite, command("state", rpcSetDCRestoreState)},
-	"getActiveExtension":    {rpcAsync, query(rpcGetActiveExtension)},
-	"setActiveExtension":    {rpcWrite, command("extensionId", rpcSetActiveExtension)},
 	"getATXState":           {rpcAsync, value(currentATXState)},
 	"setATXPowerAction":     {rpcAsync, command("action", rpcSetATXPowerAction)},
 	"getGPIOChips":          {rpcAsync, value(discoverGPIOChips)},

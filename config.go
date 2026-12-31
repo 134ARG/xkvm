@@ -122,7 +122,6 @@ type Config struct {
 	VFD              VFDConfig         `json:"vfd"`
 	VU               VUConfig          `json:"vu"`
 	Serial           SerialConfig      `json:"serial"`
-	ActiveExtension  string            `json:"active_extension"`
 	DefaultLogLevel  string            `json:"default_log_level"`
 	NativeMaxRestart uint              `json:"native_max_restart_attempts"`
 }

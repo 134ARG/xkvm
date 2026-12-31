@@ -77,7 +77,6 @@ Dots below denote nesting: `video.bitrate_kbps` is a field of the `video` object
 | `keyboard.layout` | Keyboard mapping | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
 | `keyboard.macros` | Saved keyboard macros | array of `{id,name,sort_order,steps}`;<br>max 25 macros, 10 steps, 10 keys per step |
 | `video.edid` | Saved HDMI EDID | EDID hex/base64 string as stored by the UI |
-| `active_extension` | Loaded UI/control extension | `""`, `"dc-power"`, `"serial-console"` |
 | `jiggler.enabled` | Mouse jiggler enable | boolean |
 | `jiggler` | Mouse jiggler schedule/limits | `{enabled,inactivity_limit_seconds,jitter_percentage,`<br>`schedule_cron_tab,timezone}`;<br>timezone is IANA/`UTC` |
 | `usb.identity` | USB gadget identity | `{vendor_id,product_id,serial_number,`<br>`manufacturer,product}`;<br>IDs are hex strings like `0x1d6b` |
@@ -109,7 +108,7 @@ The original numeric theme and smart numeric share vertical digit rolls. Only ch
 
 Only one client receives video and controls the keyboard and mouse at a time. A new client takes over once its RPC channel opens. Failed negotiations and signaling reconnects leave a working session in place. When the active client disconnects without a replacement, video capture and encoding stop, but HDMI signal monitoring continues.
 
-The web terminal and serial console open on demand. Closing the panel (including with Esc) ends the shell or releases the serial port.
+The web terminal and serial console open on demand. Select **Serial Console** on the toolbar to choose a port, configure it and open the console. Closing the panel (including with Esc) ends the shell or releases the serial port.
 
 ## Host event log
 

@@ -116,7 +116,7 @@ export function ATXPowerControlBadge() {
 
   return (
     <StatusPopover
-      title={m.extensions_atx_power_control()}
+      title={m.atx_power_control_title()}
       className="hidden md:block"
       panelClassName="w-[280px]"
       label={
@@ -129,7 +129,7 @@ export function ATXPowerControlBadge() {
       <div className="space-y-3 p-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-950 dark:text-white">
-            {m.extensions_atx_power_control()}
+            {m.atx_power_control_title()}
           </h3>
           <span className="text-xs text-slate-500 dark:text-slate-400">
             {atxStateAvailable ? m.environment_metrics_live() : m.environment_metrics_unsupported()}
@@ -148,8 +148,8 @@ export function ATXPowerControlBadge() {
             text={
               atxStateAvailable
                 ? powerActive
-                  ? m.dc_power_control_power_off_button()
-                  : m.dc_power_control_power_on_button()
+                  ? m.atx_power_control_power_off_button()
+                  : m.atx_power_control_power_on_button()
                 : m.atx_power_control_power_button()
             }
             onMouseDown={() => handlePowerPress(true)}

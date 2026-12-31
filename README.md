@@ -77,7 +77,6 @@ Debian 包将示例放在 `/usr/share/doc/xkvm/kvm_config.example.json`，不会
 | `keyboard.layout` | 键盘映射 | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
 | `keyboard.macros` | 保存的键盘宏 | `{id,name,sort_order,steps}` 数组；<br>最多 25 个宏、每个宏 10 步、每步 10 个按键 |
 | `video.edid` | 保存的 HDMI EDID | UI 保存的 EDID hex/base64 字符串 |
-| `active_extension` | 当前加载的控制扩展 | `""`, `"dc-power"`, `"serial-console"` |
 | `jiggler.enabled` | 启用鼠标 jiggler | 布尔值 |
 | `jiggler` | 鼠标 jiggler 调度/限制 | `{enabled,inactivity_limit_seconds,jitter_percentage,`<br>`schedule_cron_tab,timezone}`；<br>时区为 IANA/`UTC` |
 | `usb.identity` | USB gadget 身份信息 | `{vendor_id,product_id,serial_number,`<br>`manufacturer,product}`；<br>ID 为 `0x1d6b` 这类十六进制字符串 |
@@ -111,7 +110,7 @@ VFD 主题可在硬件设置中即时切换，默认仍为八行数字 `numeric`
 
 同一时间只有一个客户端能接收视频和控制键鼠。新连接的 RPC 通道就绪后才接管；协商失败不会踢掉原来的客户端。仅信令重连时，仍可用的 WebRTC 连接会保留。当前会话断开且没有接替者时，设备停止视频采集和编码，继续监测 HDMI 信号。
 
-Web 终端和串口控制台按需打开。关闭面板（包括按 Esc）会结束对应的 shell 或释放串口。
+Web 终端和串口控制台按需打开。在工具栏点击「串口控制台」即可选择设备、设置串口参数并打开控制台。关闭面板（包括按 Esc）会结束对应的 shell 或释放串口。
 
 ## 主机事件日志
 

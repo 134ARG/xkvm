@@ -19,6 +19,7 @@ var (
 	jsonRpcLogger   = logging.GetSubsystemLogger("jsonrpc")
 	hidRPCLogger    = logging.GetSubsystemLogger("hidrpc")
 	websecureLogger = logging.GetSubsystemLogger("websecure")
+	atxLogger       = logging.GetSubsystemLogger("atx")
 	serialLogger    = logging.GetSubsystemLogger("serial")
 	terminalLogger  = logging.GetSubsystemLogger("terminal")
 	usbLogger       = logging.GetSubsystemLogger("usb")
