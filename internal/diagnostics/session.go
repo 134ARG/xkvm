@@ -11,9 +11,8 @@ func (d *Diagnostics) LogSessionInfo() {
 
 	info := d.options.GetSessionInfo()
 	d.logger.Info().
-		Int("active_sessions", info.ActiveSessions).
 		Bool("has_current_session", info.HasCurrentSession).
-		Msg("WebRTC sessions")
+		Msg("WebRTC session")
 
 	// Log WebRTC connection states if a session is active
 	if info.HasCurrentSession {

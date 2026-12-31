@@ -105,11 +105,17 @@ Smart selection uses one-second score smoothing and evaluation, a 15-point switc
 
 The original numeric theme and smart numeric share vertical digit rolls. Only changed digits roll, directly to their targets. Smart numeric uses a synchronized horizontal scan of the label and value when a metric changes, lasting about 0.19 seconds. Initial display, theme entry and reconnection show the current values immediately.
 
+## WebRTC sessions
+
+Only one client receives video and controls the keyboard and mouse at a time. A new client takes over once its RPC channel opens. Failed negotiations and signaling reconnects leave a working session in place. When the active client disconnects without a replacement, video capture and encoding stop, but HDMI signal monitoring continues.
+
+The web terminal and serial console open on demand. Closing the panel (including with Esc) ends the shell or releases the serial port.
+
 ## Host event log
 
 Click **Events** on the main toolbar to view the timeline in a popover without resizing the video. Click outside or press Esc to close it. Expand a row for the power LED, HDMI and USB state at that point. Filter by category or warnings, search loaded records, page back through history, or export the visible results as JSONL.
 
-XKVM records ATX requests, power LED changes, HDMI signal and mode changes, USB state and reconfiguration, virtual media and service lifecycle events even without a WebRTC session or Host Agent. The log does not collect keyboard or mouse input, host telemetry or remote image URLs. A power LED is not an OS state. After the last viewer disconnects, capture and encoding stop, but HDMI signal monitoring continues.
+XKVM records ATX requests, power LED changes, HDMI signal and mode changes, USB state and reconfiguration, virtual media and service lifecycle events even without a WebRTC session or Host Agent. The log does not collect keyboard or mouse input, host telemetry or remote image URLs. A power LED is not an OS state.
 
 **Settings → Host event log** controls recording, maximum age and storage. Files live under `$XKVM_DATA_DIR/events/` (default `/var/lib/xkvm/events/`). Expired records and the oldest over-budget segments are pruned even while recording is off.
 

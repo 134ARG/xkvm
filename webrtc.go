@@ -14,118 +14,65 @@ import (
 	"github.com/134ARG/xkvm/internal/logging"
 	"github.com/134ARG/xkvm/internal/usbgadget"
 	"github.com/134ARG/xkvm/internal/videostream"
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
-	"github.com/gin-gonic/gin"
 	"github.com/pion/webrtc/v4"
 	"github.com/rs/zerolog"
 )
 
 type Session struct {
-	peerConnection           *webrtc.PeerConnection
-	videoSender              *videostream.Sender
-	videoStats               videostream.Stats
-	playout                  videostream.Playout
-	videoCodec               int32
-	ControlChannel           *webrtc.DataChannel
-	RPCChannel               atomic.Pointer[webrtc.DataChannel]
-	HidChannel               atomic.Pointer[webrtc.DataChannel]
-	shouldUmountVirtualMedia bool
+	created        time.Time
+	peerConnection *webrtc.PeerConnection
+	videoSender    *videostream.Sender
+	videoStats     videostream.Stats
+	playout        videostream.Playout
+	videoCodec     int32
+	RPCChannel     atomic.Pointer[webrtc.DataChannel]
+	HidChannel     atomic.Pointer[webrtc.DataChannel]
 
 	rpcQueue chan webrtc.DataChannelMessage
 
 	hidVersion               atomic.Uint32
-	inputClosed              bool // sessionInputMu
 	macroMu                  sync.Mutex
 	macroCancel              context.CancelFunc
 	absButtons               byte       // owned by the mouse HID queue
 	lastKeepAliveArrivalTime time.Time  // Track when last keep-alive packet arrived
 	lastTimerResetTime       time.Time  // Track when auto-release timer was last reset
 	keepAliveJitterLock      sync.Mutex // Protect jitter compensation timing state
-	hidQueueLock             sync.Mutex
-	hidQueue                 []chan hidQueueMessage
+	hidQueue                 [4]chan hidQueueMessage
+	keysDownStateQueue       chan usbgadget.KeysDownState
 
-	keysDownStateQueue chan usbgadget.KeysDownState
-
-	// done is closed exactly once (guarded by closeOnce) when the session is
-	// torn down. Queue consumers and senders select on it so we never close the
-	// queue channels themselves — this eliminates send-on-closed and
-	// double-close panics during session replacement/teardown.
-	done      chan struct{}
-	closeOnce sync.Once
+	rpcOpen chan struct{}
+	active  chan struct{}
+	done    chan struct{}
 }
 
-// teardown signals all queue consumers/senders to stop. It is idempotent and
-// safe to call from multiple goroutines (e.g. repeated ICE state callbacks).
-func (s *Session) teardown() {
-	s.closeOnce.Do(func() {
-		close(s.done)
-	})
-}
-
+// The pointer is the only hardware owner. Serialize changes with video tuning
+// and native recovery, but keep frame delivery off the lock.
 var (
-	actionSessions      int = 0
-	activeSessionsMutex     = &sync.Mutex{}
-
-	// Only one hardware encoder and one published session.
-	videoSessionMu sync.Mutex
+	sessionMu         sync.Mutex
+	currentSessionPtr atomic.Pointer[Session]
 )
 
-func incrActiveSessions() int {
-	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
+func getCurrentSession() *Session { return currentSessionPtr.Load() }
 
-	actionSessions++
-	return actionSessions
-}
-
-func decrActiveSessions() int {
-	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
-
-	actionSessions--
-	return actionSessions
-}
-
-func getActiveSessions() int {
-	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
-
-	return actionSessions
-}
-
-// GetDiagnosticsInfo returns WebRTC diagnostic info for the diagnostics package.
-func (s *Session) GetDiagnosticsInfo() diagnostics.SessionInfo {
-	info := diagnostics.SessionInfo{
-		HasCurrentSession: true,
+func sessionDiagnostics() diagnostics.SessionInfo {
+	s := getCurrentSession()
+	if s == nil {
+		return diagnostics.SessionInfo{}
 	}
-
+	info := diagnostics.SessionInfo{HasCurrentSession: true}
 	if s.peerConnection != nil {
 		pc := s.peerConnection
 		info.ICEConnectionState = pc.ICEConnectionState().String()
 		info.SignalingState = pc.SignalingState().String()
 		info.ConnectionState = pc.ConnectionState().String()
 
-		var channels []diagnostics.DataChannelInfo
-		if s.ControlChannel != nil {
-			channels = append(channels, diagnostics.DataChannelInfo{
-				Label: s.ControlChannel.Label(),
-				State: s.ControlChannel.ReadyState().String(),
-			})
+		for _, ch := range []*webrtc.DataChannel{s.RPCChannel.Load(), s.HidChannel.Load()} {
+			if ch != nil {
+				info.DataChannels = append(info.DataChannels, diagnostics.DataChannelInfo{
+					Label: ch.Label(), State: ch.ReadyState().String(),
+				})
+			}
 		}
-		if ch := s.RPCChannel.Load(); ch != nil {
-			channels = append(channels, diagnostics.DataChannelInfo{
-				Label: ch.Label(),
-				State: ch.ReadyState().String(),
-			})
-		}
-		if hid := s.HidChannel.Load(); hid != nil {
-			channels = append(channels, diagnostics.DataChannelInfo{
-				Label: hid.Label(),
-				State: hid.ReadyState().String(),
-			})
-		}
-		info.DataChannels = channels
 	}
 
 	return info
@@ -143,7 +90,7 @@ type hidQueueMessage struct {
 	channel string
 }
 
-func negotiateSession(ws *websocket.Conn, logger *zerolog.Logger, offerStr string) (*Session, string, error) {
+func negotiateSession(logger *zerolog.Logger, offerStr string, sendCandidate func(webrtc.ICECandidateInit)) (*Session, string, error) {
 	b, err := base64.StdEncoding.DecodeString(offerStr)
 	if err != nil {
 		return nil, "", err
@@ -156,43 +103,113 @@ func negotiateSession(ws *websocket.Conn, logger *zerolog.Logger, offerStr strin
 	if err != nil {
 		return nil, "", err
 	}
-	session, err := newSession(ws, logger, codec)
+	session, err := newSession(logger, codec)
 	if err != nil {
 		return nil, "", err
 	}
+	session.peerConnection.OnICECandidate(func(c *webrtc.ICECandidate) {
+		if c != nil {
+			sendCandidate(c.ToJSON())
+		}
+	})
 	answer, err := session.exchangeOffer(offer)
 	if err != nil {
-		_ = session.peerConnection.Close()
+		session.close()
 		return nil, "", err
 	}
-	// Validate SDP before touching the live encoder. Switch and publish
-	// together so simultaneous offers cannot leave a mismatched track.
-	videoSessionMu.Lock()
-	defer videoSessionMu.Unlock()
 	session.playout = videostream.NegotiatedPlayout(&offer, session.peerConnection.LocalDescription())
+	return session, answer, nil
+}
+
+// Called only after the answer was sent and the reliable RPC channel opened.
+// Until then no input, video or other device resources belong to this peer.
+func (s *Session) activate() error {
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
+	select {
+	case <-s.done:
+		return context.Canceled
+	default:
+	}
+	old := getCurrentSession()
+	if old == s {
+		return nil
+	}
+	// A slow negotiation on another socket must not reclaim a newer peer.
+	if old != nil && old.created.After(s.created) {
+		return context.Canceled
+	}
+	if rpc := s.RPCChannel.Load(); rpc == nil || rpc.ReadyState() != webrtc.DataChannelStateOpen {
+		return context.Canceled
+	}
 	tuning := currentConfig().Video.Tuning
-	if err := session.videoSender.Configure(tuning, session.playout); err != nil {
-		_ = session.peerConnection.Close()
-		return nil, "", err
+	if err := s.videoSender.Configure(tuning, s.playout); err != nil {
+		return err
 	}
 	if err := applyRateControl(tuning); err != nil {
-		_ = session.peerConnection.Close()
-		return nil, "", err
+		return err
 	}
-	if err := nativeInstance.VideoSetEncoder(codec); err != nil {
-		_ = session.peerConnection.Close()
-		return nil, "", err
+	if err := nativeInstance.VideoSetEncoder(s.videoCodec); err != nil {
+		return err
 	}
-	old, err := session.takeInput()
-	if err != nil {
-		_ = session.peerConnection.Close()
-		return nil, "", err
+	if old == nil {
+		if err := nativeInstance.VideoStart(); err != nil {
+			return err
+		}
+	} else {
+		closeSerialPort(nil)
 	}
+	setInputOwner(s)
+	close(s.active)
+	syncEncoderClock()
+	s.startQueues()
 	if old != nil {
-		writeJSONRPCEvent("otherSessionConnected", nil, old)
+		close(old.done)
+		// Give the notification time to drain, without retaining ownership.
 		time.AfterFunc(time.Second, func() { _ = old.peerConnection.Close() })
+		go writeJSONRPCEvent("otherSessionConnected", nil, old)
 	}
-	return session, answer, nil
+	return nil
+}
+
+// Data channels may open in any order. Auxiliary channels must not touch
+// the device while their peer is still negotiating.
+func (s *Session) waitActive() bool {
+	select {
+	case <-s.active:
+		return getCurrentSession() == s
+	case <-s.done:
+		return false
+	}
+}
+
+func (s *Session) close() { s.finish(false) }
+
+// Losing the signaling socket cancels negotiation, not a working RTC peer.
+// Never depend on an ICE Closed callback: ICE may not even have started.
+func (s *Session) finish(pendingOnly bool) {
+	sessionMu.Lock()
+	select {
+	case <-s.done:
+		sessionMu.Unlock()
+		return
+	default:
+	}
+	if getCurrentSession() == s {
+		if pendingOnly {
+			sessionMu.Unlock()
+			return
+		}
+		setInputOwner(nil)
+		closeSerialPort(nil)
+		syncEncoderClock()
+		if err := nativeInstance.VideoStop(); err != nil {
+			nativeLogger.Warn().Err(err).Msg("stopping video")
+		}
+	}
+	close(s.done)
+	sessionMu.Unlock()
+	_ = s.peerConnection.Close()
 }
 
 func (s *Session) exchangeOffer(offer webrtc.SessionDescription) (string, error) {
@@ -220,15 +237,21 @@ func (s *Session) exchangeOffer(offer webrtc.SessionDescription) (string, error)
 	return base64.StdEncoding.EncodeToString(localDescription), nil
 }
 
-func (s *Session) initQueues() {
-	s.hidQueueLock.Lock()
-	defer s.hidQueueLock.Unlock()
-
-	s.hidQueue = make([]chan hidQueueMessage, 0)
-	for i := 0; i < 4; i++ {
-		q := make(chan hidQueueMessage, 256)
-		s.hidQueue = append(s.hidQueue, q)
+func (s *Session) startQueues() {
+	go s.handleKeysDownStateQueue()
+	for i := range s.hidQueue {
+		go s.handleQueues(i)
 	}
+	go func() {
+		for {
+			select {
+			case <-s.done:
+				return
+			case msg := <-s.rpcQueue:
+				onRPCMessage(msg, s)
+			}
+		}
+	}()
 }
 
 func (s *Session) handleQueues(index int) {
@@ -240,14 +263,6 @@ func (s *Session) handleQueues(index int) {
 			onHidMessage(msg, s)
 		}
 	}
-}
-
-const keysDownStateQueueSize = 64
-
-func (s *Session) initKeysDownStateQueue() {
-	// serialise outbound key state reports so unreliable links can't stall input handling
-	s.keysDownStateQueue = make(chan usbgadget.KeysDownState, keysDownStateQueueSize)
-	go s.handleKeysDownStateQueue()
 }
 
 func (s *Session) handleKeysDownStateQueue() {
@@ -304,25 +319,14 @@ func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, chan
 			queueIndex = 3
 		}
 
-		queue := session.hidQueue[queueIndex]
-		if queue != nil {
-			// Select on done so a late message during teardown can't block or
-			// panic (the queue channels are never closed).
-			select {
-			case queue <- hidQueueMessage{
-				DataChannelMessage: msg,
-				channel:            channel,
-			}:
-			case <-session.done:
-			}
-		} else {
-			l.Warn().Int("queueIndex", queueIndex).Msg("received data in HID RPC message handler, but queue is nil")
-			return
+		select {
+		case session.hidQueue[queueIndex] <- hidQueueMessage{DataChannelMessage: msg, channel: channel}:
+		case <-session.done:
 		}
 	}
 }
 
-func newSession(ws *websocket.Conn, logger *zerolog.Logger, videoCodec int32) (*Session, error) {
+func newSession(logger *zerolog.Logger, videoCodec int32) (*Session, error) {
 	webrtcSettingEngine := webrtc.SettingEngine{
 		LoggerFactory: logging.GetPionDefaultLoggerFactory(),
 	}
@@ -339,25 +343,18 @@ func newSession(ws *websocket.Conn, logger *zerolog.Logger, videoCodec int32) (*
 		return nil, err
 	}
 
-	session := &Session{peerConnection: peerConnection, videoCodec: videoCodec}
-	session.done = make(chan struct{})
-	session.rpcQueue = make(chan webrtc.DataChannelMessage, 256)
-	session.initQueues()
-	session.initKeysDownStateQueue()
-
-	go func() {
-		for {
-			select {
-			case <-session.done:
-				return
-			case msg := <-session.rpcQueue:
-				onRPCMessage(msg, session)
-			}
-		}
-	}()
-
-	for i := 0; i < len(session.hidQueue); i++ {
-		go session.handleQueues(i)
+	session := &Session{
+		created:            time.Now(),
+		peerConnection:     peerConnection,
+		videoCodec:         videoCodec,
+		rpcOpen:            make(chan struct{}),
+		active:             make(chan struct{}),
+		done:               make(chan struct{}),
+		rpcQueue:           make(chan webrtc.DataChannelMessage, 256),
+		keysDownStateQueue: make(chan usbgadget.KeysDownState, 64),
+	}
+	for i := range session.hidQueue {
+		session.hidQueue[i] = make(chan hidQueueMessage, 256)
 	}
 
 	peerConnection.OnDataChannel(func(d *webrtc.DataChannel) {
@@ -370,16 +367,16 @@ func newSession(ws *websocket.Conn, logger *zerolog.Logger, videoCodec int32) (*
 		scopedLogger.Info().Str("label", d.Label()).Uint16("id", *d.ID()).Msg("New DataChannel")
 
 		switch d.Label() {
-		case "hidrpc":
-			session.HidChannel.Store(d)
-			d.OnMessage(getOnHidMessageHandler(session, &scopedLogger, "hidrpc"))
-		// we won't send anything over the unreliable channels
-		case "hidrpc-unreliable-ordered":
-			d.OnMessage(getOnHidMessageHandler(session, &scopedLogger, "hidrpc-unreliable-ordered"))
-		case "hidrpc-unreliable-nonordered":
-			d.OnMessage(getOnHidMessageHandler(session, &scopedLogger, "hidrpc-unreliable-nonordered"))
+		case "hidrpc", "hidrpc-unreliable-ordered", "hidrpc-unreliable-nonordered":
+			if d.Label() == "hidrpc" {
+				session.HidChannel.Store(d)
+			}
+			d.OnMessage(getOnHidMessageHandler(session, &scopedLogger, d.Label()))
 		case "rpc":
-			session.RPCChannel.Store(d)
+			if !session.RPCChannel.CompareAndSwap(nil, d) {
+				_ = d.Close()
+				return
+			}
 			d.OnMessage(func(msg webrtc.DataChannelMessage) {
 				// Enqueue to ensure ordered processing. Select on done so a
 				// late message during teardown can't block or panic.
@@ -388,20 +385,15 @@ func newSession(ws *websocket.Conn, logger *zerolog.Logger, videoCodec int32) (*
 				case <-session.done:
 				}
 			})
-			// Wait for channel to be open before sending initial state
-			d.OnOpen(func() {
-				// triggerOTAStateUpdate(otaState.ToRPCState())
-				triggerVideoStateUpdate()
-				triggerUSBStateUpdate(currentUSBState())
-				notifyFailsafeMode(session)
-			})
+			d.OnOpen(func() { close(session.rpcOpen) })
+			d.OnClose(session.close)
 		case "terminal":
-			handleTerminalChannel(d)
+			session.handleTerminalChannel(d)
 		case "serial":
-			handleSerialChannel(d)
+			session.handleSerialChannel(d)
 		default:
-			if strings.HasPrefix(d.Label(), uploadIdPrefix) {
-				go handleUploadChannel(d)
+			if strings.HasPrefix(d.Label(), uploadIdPrefix) && session == getCurrentSession() {
+				session.handleUploadChannel(d)
 			}
 		}
 	})
@@ -419,6 +411,7 @@ func newSession(ws *websocket.Conn, logger *zerolog.Logger, videoCodec int32) (*
 	track, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: mimeType}, "video", "kvm")
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to create VideoTrack")
+		session.close()
 		return nil, err
 	}
 
@@ -426,6 +419,7 @@ func newSession(ws *websocket.Conn, logger *zerolog.Logger, videoCodec int32) (*
 	rtpSender, err := peerConnection.AddTrack(track)
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to add VideoTrack to PeerConnection")
+		session.close()
 		return nil, err
 	}
 
@@ -446,92 +440,11 @@ func newSession(ws *websocket.Conn, logger *zerolog.Logger, videoCodec int32) (*
 			}
 		}
 	}()
-	var isConnected bool
 
-	peerConnection.OnICECandidate(func(candidate *webrtc.ICECandidate) {
-		scopedLogger.Info().Interface("candidate", candidate).Msg("WebRTC peerConnection has a new ICE candidate")
-		if candidate != nil {
-			err := wsjson.Write(context.Background(), ws, gin.H{"type": "new-ice-candidate", "data": candidate.ToJSON()})
-			if err != nil {
-				scopedLogger.Warn().Err(err).Msg("failed to write new-ice-candidate to WebRTC signaling channel")
-			}
-		}
-	})
-
-	peerConnection.OnICEConnectionStateChange(func(connectionState webrtc.ICEConnectionState) {
-		scopedLogger.Info().Str("connectionState", connectionState.String()).Msg("ICE Connection State has changed")
-		if connectionState == webrtc.ICEConnectionStateConnected {
-			if !isConnected {
-				isConnected = true
-				onActiveSessionsChanged()
-				if incrActiveSessions() == 1 {
-					onFirstSessionConnected()
-				}
-			}
-		}
-		//state changes on closing browser tab disconnected->failed, we need to manually close it
-		if connectionState == webrtc.ICEConnectionStateFailed {
-			scopedLogger.Debug().Msg("ICE Connection State is failed, closing peerConnection")
-			_ = peerConnection.Close()
-		}
-		if connectionState == webrtc.ICEConnectionStateClosed {
-			scopedLogger.Debug().Msg("ICE Connection State is closed, unmounting virtual media")
-			session.closeInput()
-
-			// Stop all queue consumers/senders exactly once. We deliberately do
-			// not close the queue channels (senders select on done instead),
-			// so this is panic-free even if pion fires Closed more than once.
-			session.teardown()
-
-			if session.shouldUmountVirtualMedia {
-				if err := rpcUnmountImage(); err != nil {
-					scopedLogger.Warn().Err(err).Msg("unmount image failed on connection close")
-				}
-			}
-			if isConnected {
-				isConnected = false
-				onActiveSessionsChanged()
-				if decrActiveSessions() == 0 {
-					scopedLogger.Info().Msg("last session disconnected, stopping video stream")
-					onLastSessionDisconnected()
-				}
-			}
+	peerConnection.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
+			session.close()
 		}
 	})
 	return session, nil
-}
-
-func onActiveSessionsChanged() {
-	notifyFailsafeMode(getCurrentSession())
-}
-
-func onFirstSessionConnected() {
-	videoSessionMu.Lock()
-	defer videoSessionMu.Unlock()
-	if getActiveSessions() == 0 {
-		return
-	}
-	notifyFailsafeMode(getCurrentSession())
-	startSessionVideo()
-}
-
-// Called with videoSessionMu held, including on native process restart.
-func startSessionVideo() {
-	syncEncoderClock()
-	if err := nativeInstance.VideoStart(); err != nil {
-		nativeLogger.Warn().Err(err).Msg("could not start video")
-		if err := encoderClock.Set(false); err != nil {
-			nativeLogger.Warn().Err(err).Msg("could not restore VENC frequency floor")
-		}
-	}
-}
-
-func onLastSessionDisconnected() {
-	videoSessionMu.Lock()
-	defer videoSessionMu.Unlock()
-	if getActiveSessions() != 0 {
-		return
-	}
-	syncEncoderClock()
-	_ = nativeInstance.VideoStop()
 }

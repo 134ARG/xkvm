@@ -95,12 +95,10 @@ func TestSessionVideoHardware(t *testing.T) {
 	oldDevice, oldController := nativeInstance, encoderClock
 	oldSession := currentSessionPtr.Swap(&Session{videoSender: videostream.NewSender(1, nil), videoCodec: 1, playout: videostream.Playout{ID: 5}})
 	oldState := lastVideoState.Swap(&native.VideoState{Ready: true})
-	oldCount := getActiveSessions()
 	defer func() {
 		nativeInstance, encoderClock = oldDevice, oldController
 		currentSessionPtr.Store(oldSession)
 		lastVideoState.Store(oldState)
-		actionSessions = oldCount
 	}()
 	dev := &rateTestDevice{}
 	nativeInstance = dev
@@ -118,8 +116,7 @@ func TestSessionVideoHardware(t *testing.T) {
 			t.Fatal(got)
 		}
 	}
-	actionSessions = 1
-	onFirstSessionConnected()
+	syncEncoderClock()
 	check(400000000)
 	if err := rpcSetVideoTuning(map[string]any{"performance_mode": false}); err != nil {
 		t.Fatal(err)
@@ -140,7 +137,7 @@ func TestSessionVideoHardware(t *testing.T) {
 	}
 	restoreNativeVideo()
 	check(400000000)
-	if dev.starts != 2 || dev.lastRetries != 1 {
+	if dev.starts != 1 || dev.lastRetries != 1 {
 		t.Fatal("native restart did not restore settings")
 	}
 	lastVideoState.Store(&native.VideoState{})
@@ -149,12 +146,7 @@ func TestSessionVideoHardware(t *testing.T) {
 	lastVideoState.Store(&native.VideoState{Ready: true})
 	syncEncoderClock()
 	check(400000000)
-	onLastSessionDisconnected() // delayed callback, another viewer still connected
-	check(400000000)
-	decrActiveSessions()
-	onLastSessionDisconnected()
+	currentSessionPtr.Store(nil)
+	syncEncoderClock()
 	check(297000000)
-	if dev.stops != 1 {
-		t.Fatal("unexpected stop count")
-	}
 }

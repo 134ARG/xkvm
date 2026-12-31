@@ -442,22 +442,8 @@ func rpcGetDiagnostics() (string, error) {
 	// Collect diagnostics to a buffer (not to last.log)
 	var diagBuf strings.Builder
 	diag := diagnostics.New(diagnostics.Options{
-		Writer: &diagBuf,
-		GetSessionInfo: func() diagnostics.SessionInfo {
-			cs := getCurrentSession()
-			info := diagnostics.SessionInfo{
-				ActiveSessions:    getActiveSessions(),
-				HasCurrentSession: cs != nil,
-			}
-			if cs != nil {
-				sessionInfo := cs.GetDiagnosticsInfo()
-				info.ICEConnectionState = sessionInfo.ICEConnectionState
-				info.SignalingState = sessionInfo.SignalingState
-				info.ConnectionState = sessionInfo.ConnectionState
-				info.DataChannels = sessionInfo.DataChannels
-			}
-			return info
-		},
+		Writer:         &diagBuf,
+		GetSessionInfo: sessionDiagnostics,
 	})
 	diag.LogAll("download")
 
@@ -690,10 +676,7 @@ func rpcSetSerialPortPath(path string) error {
 	}); err != nil {
 		return err
 	}
-	if p := getPort(); p != nil {
-		p.Close()
-		setPort(nil)
-	}
+	closeSerialPort(nil)
 	return nil
 }
 
@@ -705,6 +688,8 @@ type SerialSettings struct {
 }
 
 func rpcGetSerialSettings() (SerialSettings, error) {
+	portLock.Lock()
+	defer portLock.Unlock()
 	settings := SerialSettings{
 		BaudRate: strconv.Itoa(serialPortMode.BaudRate),
 		DataBits: strconv.Itoa(serialPortMode.DataBits),
@@ -736,8 +721,6 @@ func rpcGetSerialSettings() (SerialSettings, error) {
 
 	return settings, nil
 }
-
-var serialPortMode = defaultMode
 
 func rpcSetSerialSettings(settings SerialSettings) error {
 	baudRate, err := strconv.Atoi(settings.BaudRate)
@@ -776,6 +759,8 @@ func rpcSetSerialSettings(settings SerialSettings) error {
 	default:
 		return fmt.Errorf("invalid parity: %s", settings.Parity)
 	}
+	portLock.Lock()
+	defer portLock.Unlock()
 	serialPortMode = &serial.Mode{
 		BaudRate: baudRate,
 		DataBits: dataBits,
@@ -783,8 +768,8 @@ func rpcSetSerialSettings(settings SerialSettings) error {
 		Parity:   parity,
 	}
 
-	if p := getPort(); p != nil {
-		_ = p.SetMode(serialPortMode)
+	if port != nil {
+		return port.SetMode(serialPortMode)
 	}
 
 	return nil

@@ -13,18 +13,16 @@ func TestInputHandover(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	old.macroCancel = cancel
-	if prev, err := old.takeInput(); err != nil || prev != nil {
-		t.Fatal(prev, err)
-	}
+	setInputOwner(old)
 	if !old.beginInput() {
 		t.Fatal("active input rejected")
 	}
 	started := make(chan struct{})
-	swapped := make(chan *Session, 1)
+	swapped := make(chan struct{})
 	go func() {
 		close(started)
-		prev, _ := next.takeInput()
-		swapped <- prev
+		setInputOwner(next)
+		close(swapped)
 	}()
 	<-started
 	select {
@@ -35,8 +33,8 @@ func TestInputHandover(t *testing.T) {
 	}
 	old.endInput()
 	select {
-	case prev := <-swapped:
-		if prev != old || ctx.Err() == nil {
+	case <-swapped:
+		if getCurrentSession() != next || ctx.Err() == nil {
 			t.Fatal("previous macro not retired")
 		}
 	case <-time.After(time.Second):
@@ -46,17 +44,13 @@ func TestInputHandover(t *testing.T) {
 		old.endInput()
 		t.Fatal("accepted late old report")
 	}
-	old.closeInput()
 	if !next.beginInput() {
-		t.Fatal("late close retired the wrong session")
+		t.Fatal("new session cannot send input")
 	}
 	next.endInput()
-	next.closeInput()
+	setInputOwner(nil)
 	if next.beginInput() {
 		next.endInput()
 		t.Fatal("closed session accepted input")
-	}
-	if _, err := old.takeInput(); err == nil {
-		t.Fatal("re-admitted retired session")
 	}
 }

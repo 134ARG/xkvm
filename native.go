@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 
-	"github.com/134ARG/xkvm/internal/diagnostics"
 	"github.com/134ARG/xkvm/internal/native"
 	"github.com/134ARG/xkvm/internal/videostream"
 	"golang.org/x/sys/unix"
@@ -23,8 +22,8 @@ func monotonicUS() uint64 {
 
 func restoreNativeVideo() {
 	events.Note("xkvm.native_restart", "")
-	videoSessionMu.Lock()
-	defer videoSessionMu.Unlock()
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
 	if cs := getCurrentSession(); cs != nil {
 		if err := applyRateControl(currentConfig().Video.Tuning); err != nil {
 			nativeLogger.Warn().Err(err).Msg("restoring rate control")
@@ -34,9 +33,10 @@ func restoreNativeVideo() {
 			nativeLogger.Warn().Err(err).Msg("restoring encoder")
 			return
 		}
-		if getActiveSessions() > 0 {
-			startSessionVideo()
+		if err := nativeInstance.VideoStart(); err != nil {
+			nativeLogger.Warn().Err(err).Msg("restoring video stream")
 		}
+		syncEncoderClock()
 	}
 }
 
@@ -57,9 +57,9 @@ func initNative(ctx context.Context) func() {
 			events.HDMI(state.Ready, state.Error, state.Width, state.Height, state.FramePerSecond)
 			previous := lastVideoState.Swap(&state)
 			if previous == nil || previous.Ready != state.Ready {
-				videoSessionMu.Lock()
+				sessionMu.Lock()
 				syncEncoderClock()
-				videoSessionMu.Unlock()
+				sessionMu.Unlock()
 			}
 			triggerVideoStateUpdate()
 		},
@@ -81,21 +81,7 @@ func initNative(ctx context.Context) func() {
 				cs.videoStats.Observe(frame, readUS, monotonicUS(), packets)
 			}
 		},
-		GetSessionInfo: func() diagnostics.SessionInfo {
-			cs := getCurrentSession()
-			info := diagnostics.SessionInfo{
-				ActiveSessions:    getActiveSessions(),
-				HasCurrentSession: cs != nil,
-			}
-			if cs != nil {
-				sessionInfo := cs.GetDiagnosticsInfo()
-				info.ICEConnectionState = sessionInfo.ICEConnectionState
-				info.SignalingState = sessionInfo.SignalingState
-				info.ConnectionState = sessionInfo.ConnectionState
-				info.DataChannels = sessionInfo.DataChannels
-			}
-			return info
-		},
+		GetSessionInfo: sessionDiagnostics,
 	})
 	if err != nil {
 		nativeLogger.Fatal().Err(err).Msg("failed to create native proxy")

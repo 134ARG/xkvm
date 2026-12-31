@@ -117,9 +117,6 @@ export interface RTCState {
   // Disk data channel stats type doesn't exist as of today
   diskDataChannelStats: Map<number, RTCDataChannelStats>;
   appendDiskDataChannelStats: (stats: RTCDataChannelStats) => void;
-
-  terminalChannel: RTCDataChannel | null;
-  setTerminalChannel: (channel: RTCDataChannel) => void;
 }
 
 export const useRTCStore = create<RTCState>(set => ({
@@ -130,6 +127,8 @@ export const useRTCStore = create<RTCState>(set => ({
         ? state
         : {
             peerConnection: pc,
+            mediaStream: null,
+            transceiver: null,
             hidRpcDisabled: false,
             rpcHidChannel: null,
             rpcHidProtocolVersion: null,
@@ -194,10 +193,6 @@ export const useRTCStore = create<RTCState>(set => ({
       diskDataChannelStats: appendStatToMap(stats, prevState.diskDataChannelStats),
     }));
   },
-
-  // Add these new properties to the store implementation
-  terminalChannel: null,
-  setTerminalChannel: channel => set({ terminalChannel: channel }),
 }));
 
 export interface MouseMove {

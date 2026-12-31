@@ -177,6 +177,16 @@ func pingWebRTCSignal(ctx context.Context, cancel context.CancelFunc, wsCon *web
 }
 
 func handleWebRTCSignalMessages(ctx context.Context, wsCon *websocket.Conn, source string, l *zerolog.Logger) {
+	// Candidates belong to this socket and this offer, never the hardware owner.
+	var peer *Session
+	var offerID string
+	cancelPending := func() {
+		if peer != nil {
+			peer.finish(true)
+			peer = nil
+		}
+	}
+	defer cancelPending()
 	for {
 		typ, msg, err := wsCon.Read(ctx)
 		if err != nil {
@@ -190,6 +200,7 @@ func handleWebRTCSignalMessages(ctx context.Context, wsCon *websocket.Conn, sour
 
 		var message struct {
 			Type string          `json:"type"`
+			ID   string          `json:"id"`
 			Data json.RawMessage `json:"data"`
 		}
 
@@ -226,7 +237,9 @@ func handleWebRTCSignalMessages(ctx context.Context, wsCon *websocket.Conn, sour
 
 			metricConnectionSessionRequestCount.WithLabelValues("local", source).Inc()
 			metricConnectionLastSessionRequestTimestamp.WithLabelValues("local", source).SetToCurrentTime()
-			err = handleSessionRequest(ctx, wsCon, offer.SD, source, l)
+			cancelPending()
+			offerID = message.ID
+			peer, err = handleSessionRequest(ctx, wsCon, offerID, offer.SD, source, l)
 			if err != nil {
 				l.Warn().Str("error", err.Error()).Msg("error starting new session")
 				continue
@@ -244,13 +257,11 @@ func handleWebRTCSignalMessages(ctx context.Context, wsCon *websocket.Conn, sour
 				continue
 			}
 
-			cs := getCurrentSession()
-			if cs == nil {
-				l.Warn().Msg("no current session, skipping incoming ICE candidate")
+			if peer == nil || message.ID != offerID {
 				continue
 			}
 
-			if err = cs.peerConnection.AddICECandidate(candidate); err != nil {
+			if err = peer.peerConnection.AddICECandidate(candidate); err != nil {
 				l.Warn().Str("error", err.Error()).Msg("failed to add incoming ICE candidate to our peer connection")
 			}
 		}
@@ -260,21 +271,57 @@ func handleWebRTCSignalMessages(ctx context.Context, wsCon *websocket.Conn, sour
 func handleSessionRequest(
 	ctx context.Context,
 	c *websocket.Conn,
-	offer string,
+	id, offer string,
 	source string,
 	scopedLogger *zerolog.Logger,
-) error {
+) (*Session, error) {
 	timer := prometheus.NewTimer(prometheus.ObserverFunc(func(v float64) {
 		metricConnectionLastSessionRequestDuration.WithLabelValues("local", source).Set(v)
 		metricConnectionSessionRequestDuration.WithLabelValues("local", source).Observe(v)
 	}))
 	defer timer.ObserveDuration()
 
-	session, sd, err := negotiateSession(c, scopedLogger, offer)
-	if err != nil {
-		_ = wsjson.Write(ctx, c, gin.H{"error": err.Error()})
-		return err
+	sendError := func(err error) {
+		_ = wsjson.Write(ctx, c, gin.H{"id": id, "error": err.Error()})
 	}
-	scopedLogger.Info().Int32("codec", session.videoCodec).Msg("new session accepted")
-	return wsjson.Write(ctx, c, gin.H{"type": "answer", "data": sd})
+	session, sd, err := negotiateSession(scopedLogger, offer, func(candidate webrtc.ICECandidateInit) {
+		if err := wsjson.Write(ctx, c, gin.H{"type": "new-ice-candidate", "id": id, "data": candidate}); err != nil && ctx.Err() == nil {
+			scopedLogger.Warn().Err(err).Msg("sending ICE candidate")
+		}
+	})
+	if err != nil {
+		sendError(err)
+		return nil, err
+	}
+	if err := wsjson.Write(ctx, c, gin.H{"type": "answer", "id": id, "data": sd}); err != nil {
+		session.close()
+		return nil, err
+	}
+	// Keep reading trickle ICE on this socket while the data channels open.
+	go func() {
+		select {
+		case <-session.done:
+			return
+		case <-ctx.Done():
+			session.finish(true)
+			return
+		case <-time.After(15 * time.Second):
+			session.close()
+			sendError(context.DeadlineExceeded)
+			return
+		case <-session.rpcOpen:
+		}
+		if err := session.activate(); err != nil {
+			session.close()
+			if err != context.Canceled {
+				sendError(err)
+			}
+			return
+		}
+		scopedLogger.Info().Int32("codec", session.videoCodec).Msg("session activated")
+		writeJSONRPCEvent("videoInputState", currentVideoState(), session)
+		writeJSONRPCEvent("usbState", currentUSBState(), session)
+		notifyFailsafeMode(session)
+	}()
+	return session, nil
 }

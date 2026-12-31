@@ -19,7 +19,6 @@ type DataChannelInfo struct {
 
 // SessionInfo contains session-related diagnostic information.
 type SessionInfo struct {
-	ActiveSessions     int
 	HasCurrentSession  bool
 	ICEConnectionState string
 	SignalingState     string

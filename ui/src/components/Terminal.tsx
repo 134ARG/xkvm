@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect } from "react";
 import "react-simple-keyboard/build/css/index.css";
-import { ChevronDownIcon } from "@heroicons/react/16/solid";
+import { XMarkIcon } from "@heroicons/react/16/solid";
 import { useXTerm } from "react-xtermjs";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -8,7 +8,6 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { ClipboardAddon } from "@xterm/addon-clipboard";
 
-import { cx } from "@/cva.config";
 import { AvailableTerminalTypes, useUiStore } from "@hooks/stores";
 import { Button } from "@components/Button";
 import { m } from "@localizations/messages.js";
@@ -59,59 +58,25 @@ const TERMINAL_CONFIG = {
 
 function Terminal({
   title,
-  dataChannel,
+  peer,
   type,
 }: {
   readonly title: string;
-  readonly dataChannel: RTCDataChannel;
-  readonly type: AvailableTerminalTypes;
+  readonly peer: RTCPeerConnection;
+  readonly type: Exclude<AvailableTerminalTypes, "none">;
 }) {
-  const { terminalType, setTerminalType, setDisableVideoFocusTrap } = useUiStore();
+  const { setTerminalType, setDisableVideoFocusTrap } = useUiStore();
   const { instance, ref } = useXTerm({ options: TERMINAL_CONFIG });
-  const fitAddonRef = useRef<FitAddon | null>(null);
-
-  const isTerminalTypeEnabled = useMemo(() => {
-    return terminalType == type;
-  }, [terminalType, type]);
 
   useEffect(() => {
-    setTimeout(() => {
-      setDisableVideoFocusTrap(isTerminalTypeEnabled);
-    }, 500);
-
-    return () => {
-      setDisableVideoFocusTrap(false);
-    };
-  }, [setDisableVideoFocusTrap, isTerminalTypeEnabled]);
-
-  const readyState = dataChannel.readyState;
-  useEffect(() => {
-    if (!instance) return;
-    if (readyState !== "open") return;
-
-    const abortController = new AbortController();
-    const binaryType = dataChannel.binaryType;
-    dataChannel.addEventListener(
-      "message",
-      e => {
-        // Handle binary data differently based on browser implementation
-        // Firefox sends data as blobs, chrome sends data as arraybuffer
-        if (binaryType === "arraybuffer") {
-          instance.write(new Uint8Array(e.data));
-        } else if (binaryType === "blob") {
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (!reader.result) return;
-            instance.write(new Uint8Array(reader.result as ArrayBuffer));
-          };
-          reader.readAsArrayBuffer(e.data);
-        }
-      },
-      { signal: abortController.signal },
-    );
-
+    if (!instance || peer.signalingState === "closed") return;
+    const dataChannel = peer.createDataChannel(type === "kvm" ? "terminal" : "serial");
+    dataChannel.binaryType = "arraybuffer";
+    dataChannel.onmessage = e => instance.write(new Uint8Array(e.data));
+    dataChannel.onclose = () => setTerminalType("none");
+    setDisableVideoFocusTrap(true);
     const onDataHandler = instance.onData(data => {
-      dataChannel.send(data);
+      if (dataChannel.readyState === "open") dataChannel.send(data);
     });
 
     // Setup escape key handler
@@ -124,32 +89,29 @@ function Terminal({
       }
     });
 
-    // Keep the pty's window size in sync whenever the terminal is re-fitted.
-    const onResizeHandler = instance.onResize(({ rows, cols }) => {
-      if (dataChannel.readyState === "open") {
-        dataChannel.send(JSON.stringify({ rows, cols }));
+    // The serial console carries raw bytes, not terminal resize messages.
+    const sendSize = () => {
+      if (type === "kvm" && dataChannel.readyState === "open") {
+        dataChannel.send(JSON.stringify({ rows: instance.rows, cols: instance.cols }));
       }
-    });
-
-    // Send initial terminal size
-    if (dataChannel.readyState === "open") {
-      dataChannel.send(JSON.stringify({ rows: instance.rows, cols: instance.cols }));
-    }
-
+    };
+    dataChannel.onopen = sendSize;
+    const onResizeHandler = instance.onResize(sendSize);
     return () => {
-      abortController.abort();
+      dataChannel.onclose = dataChannel.onmessage = dataChannel.onopen = null;
+      dataChannel.close();
       onDataHandler.dispose();
       onKeyHandler.dispose();
       onResizeHandler.dispose();
+      setDisableVideoFocusTrap(false);
     };
-  }, [dataChannel, instance, readyState, setDisableVideoFocusTrap, setTerminalType]);
+  }, [peer, type, instance, setDisableVideoFocusTrap, setTerminalType]);
 
   useEffect(() => {
     if (!instance) return;
 
     // Load the fit addon
     const fitAddon = new FitAddon();
-    fitAddonRef.current = fitAddon;
     instance.loadAddon(fitAddon);
 
     instance.loadAddon(new ClipboardAddon());
@@ -184,61 +146,30 @@ function Terminal({
     return () => {
       cancelAnimationFrame(raf);
       resizeObserver.disconnect();
-      fitAddonRef.current = null;
     };
   }, [instance, ref]);
 
-  // Re-fit when the panel becomes visible; its show transition can change the
-  // usable height after the initial fit ran.
-  useEffect(() => {
-    if (!instance || !isTerminalTypeEnabled) return;
-    const raf = requestAnimationFrame(() => {
-      try {
-        fitAddonRef.current?.fit();
-      } catch {
-        // ignore
-      }
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [instance, isTerminalTypeEnabled]);
-
   return (
     <div onKeyDown={e => e.stopPropagation()} onKeyUp={e => e.stopPropagation()}>
-      <div>
-        <div
-          className={cx(
-            [
-              // Base styles
-              "fixed bottom-0 w-full transform transition duration-500 ease-in-out",
-              "-translate-y-[0px]",
-            ],
-            {
-              "pointer-events-none translate-y-[500px] opacity-100 transition duration-300":
-                !isTerminalTypeEnabled,
-              "pointer-events-auto -translate-y-[0px] opacity-100 transition duration-300":
-                isTerminalTypeEnabled,
-            },
-          )}
-        >
-          <div className="h-[500px] w-full bg-[#0f172a]">
-            <div className="flex items-center justify-center border-y border-y-slate-800/30 bg-white px-2 py-1 dark:border-y-slate-300/20 dark:bg-slate-800">
-              <h2 className="self-center font-sans text-[12px] text-slate-700 select-none dark:text-slate-300">
-                {title}
-              </h2>
-              <div className="absolute right-2">
-                <Button
-                  size="XS"
-                  theme="light"
-                  text={m.hide()}
-                  LeadingIcon={ChevronDownIcon}
-                  onClick={() => setTerminalType("none")}
-                />
-              </div>
+      <div className="fixed bottom-0 w-full">
+        <div className="h-[500px] w-full bg-[#0f172a]">
+          <div className="flex items-center justify-center border-y border-y-slate-800/30 bg-white px-2 py-1 dark:border-y-slate-300/20 dark:bg-slate-800">
+            <h2 className="self-center font-sans text-[12px] text-slate-700 select-none dark:text-slate-300">
+              {title}
+            </h2>
+            <div className="absolute right-2">
+              <Button
+                size="XS"
+                theme="light"
+                text={m.close()}
+                LeadingIcon={XMarkIcon}
+                onClick={() => setTerminalType("none")}
+              />
             </div>
+          </div>
 
-            <div className="h-[calc(100%-36px)] p-3">
-              <div ref={ref} style={{ height: "100%", width: "100%" }} />
-            </div>
+          <div className="h-[calc(100%-36px)] p-3">
+            <div ref={ref} style={{ height: "100%", width: "100%" }} />
           </div>
         </div>
       </div>

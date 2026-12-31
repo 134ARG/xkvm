@@ -498,71 +498,78 @@ type UploadProgress struct {
 	AlreadyUploadedBytes int64
 }
 
-func handleUploadChannel(d *webrtc.DataChannel) {
-	defer d.Close()
-	uploadId := d.Label()
+func (u pendingUpload) finish(uploadId string, totalBytesWritten int64) {
+	u.File.Close()
+	if totalBytesWritten == u.Size {
+		newName := strings.TrimSuffix(u.File.Name(), ".incomplete")
+		err := os.Rename(u.File.Name(), newName)
+		if err != nil {
+			logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to rename uploaded file")
+		} else {
+			logger.Debug().Str("uploadId", uploadId).Str("newName", newName).Msg("successfully renamed uploaded file")
+		}
+	} else {
+		logger.Warn().Str("uploadId", uploadId).Msg("uploaded ended before the complete file received")
+	}
 	pendingUploadsMutex.Lock()
-	pendingUpload, ok := pendingUploads[uploadId]
+	delete(pendingUploads, uploadId)
+	pendingUploadsMutex.Unlock()
+}
+
+// Register handlers before Pion starts the read loop. A canceled upload
+// keeps its partial file for resume, but releases the writer and channel.
+func (s *Session) handleUploadChannel(d *webrtc.DataChannel) {
+	id := d.Label()
+	pendingUploadsMutex.Lock()
+	upload, ok := pendingUploads[id]
 	pendingUploadsMutex.Unlock()
 	if !ok {
-		logger.Warn().Str("uploadId", uploadId).Msg("upload channel opened for unknown upload")
+		_ = d.Close()
 		return
 	}
-	totalBytesWritten := pendingUpload.AlreadyUploadedBytes
-	defer func() {
-		pendingUpload.File.Close()
-		if totalBytesWritten == pendingUpload.Size {
-			newName := strings.TrimSuffix(pendingUpload.File.Name(), ".incomplete")
-			err := os.Rename(pendingUpload.File.Name(), newName)
-			if err != nil {
-				logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to rename uploaded file")
-			} else {
-				logger.Debug().Str("uploadId", uploadId).Str("newName", newName).Msg("successfully renamed uploaded file")
-			}
-		} else {
-			logger.Warn().Str("uploadId", uploadId).Msg("uploaded ended before the complete file received")
-		}
-		pendingUploadsMutex.Lock()
-		delete(pendingUploads, uploadId)
-		pendingUploadsMutex.Unlock()
-	}()
-	uploadComplete := make(chan struct{})
-	lastProgressTime := time.Now()
+
+	chunks := make(chan []byte)
+	finished := make(chan struct{})
+	closed := make(chan struct{})
+	d.OnClose(func() { close(closed) })
 	d.OnMessage(func(msg webrtc.DataChannelMessage) {
-		bytesWritten, err := pendingUpload.File.Write(msg.Data)
-		if err != nil {
-			logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to write to file")
-			close(uploadComplete)
-			return
-		}
-		totalBytesWritten += int64(bytesWritten)
-
-		sendProgress := time.Since(lastProgressTime) >= 200*time.Millisecond
-		if totalBytesWritten >= pendingUpload.Size {
-			sendProgress = true
-			close(uploadComplete)
-		}
-
-		if sendProgress {
-			progress := UploadProgress{
-				Size:                 pendingUpload.Size,
-				AlreadyUploadedBytes: totalBytesWritten,
-			}
-			progressJSON, err := json.Marshal(progress)
-			if err != nil {
-				logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to marshal upload progress")
-			} else {
-				err = d.SendText(string(progressJSON))
-				if err != nil {
-					logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to send upload progress")
-				}
-			}
-			lastProgressTime = time.Now()
+		select {
+		case chunks <- msg.Data:
+		case <-finished:
 		}
 	})
-
-	// Block until upload is complete
-	<-uploadComplete
+	go func() {
+		defer d.Close()
+		defer close(finished)
+		written := upload.AlreadyUploadedBytes
+		defer func() { upload.finish(id, written) }()
+		lastProgress := time.Now()
+		for written < upload.Size {
+			select {
+			case <-s.done:
+				return
+			case <-closed:
+				return
+			case chunk := <-chunks:
+				if getCurrentSession() != s {
+					return
+				}
+				n, err := upload.File.Write(chunk)
+				if err != nil {
+					logger.Warn().Err(err).Str("uploadId", id).Msg("failed to write upload")
+					return
+				}
+				written += int64(n)
+				if written >= upload.Size || time.Since(lastProgress) >= 200*time.Millisecond {
+					progress, _ := json.Marshal(UploadProgress{Size: upload.Size, AlreadyUploadedBytes: written})
+					if err := d.SendText(string(progress)); err != nil {
+						return
+					}
+					lastProgress = time.Now()
+				}
+			}
+		}
+	}()
 }
 
 func handleUploadHttp(c *gin.Context) {
@@ -576,23 +583,7 @@ func handleUploadHttp(c *gin.Context) {
 	}
 
 	totalBytesWritten := pendingUpload.AlreadyUploadedBytes
-	defer func() {
-		pendingUpload.File.Close()
-		if totalBytesWritten == pendingUpload.Size {
-			newName := strings.TrimSuffix(pendingUpload.File.Name(), ".incomplete")
-			err := os.Rename(pendingUpload.File.Name(), newName)
-			if err != nil {
-				logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to rename uploaded file")
-			} else {
-				logger.Debug().Str("uploadId", uploadId).Str("newName", newName).Msg("successfully renamed uploaded file")
-			}
-		} else {
-			logger.Warn().Str("uploadId", uploadId).Msg("uploaded ended before the complete file received")
-		}
-		pendingUploadsMutex.Lock()
-		delete(pendingUploads, uploadId)
-		pendingUploadsMutex.Unlock()
-	}()
+	defer func() { pendingUpload.finish(uploadId, totalBytesWritten) }()
 
 	reader := c.Request.Body
 	buffer := make([]byte, 32*1024)

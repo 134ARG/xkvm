@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLoaderData, useLocation, useNavigate, useOutlet } from "react-router";
 import { FocusTrap } from "focus-trap-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -41,7 +41,8 @@ import { registerTestHandlers, cleanupTestHooks } from "@/test/testHooks";
 
 export default function DeviceRoute() {
   const { authMode } = useLoaderData<Device>();
-  const { sidebarView, setSidebarView, disableVideoFocusTrap, statusPopoverOpen } = useUiStore();
+  const { sidebarView, setSidebarView, disableVideoFocusTrap, statusPopoverOpen, terminalType } =
+    useUiStore();
 
   const {
     peerConnection,
@@ -67,71 +68,24 @@ export default function DeviceRoute() {
   }, [transceiver, peerConnectionState, lowLatency]);
 
   const location = useLocation();
-  const [connectionFailed, setConnectionFailed] = useState(false);
+  const offerId = useRef(0);
 
   const [loadingMessage, setLoadingMessage] = useState(m.connecting_to_device());
-  const cleanupAndStopReconnecting = useCallback(
-    function cleanupAndStopReconnecting(pc = useRTCStore.getState().peerConnection) {
+  const failConnection = useCallback(
+    (pc = useRTCStore.getState().peerConnection) => {
       if (pc !== useRTCStore.getState().peerConnection) return;
-      console.log("Closing peer connection");
-
-      setConnectionFailed(true);
-      if (pc) setPeerConnectionState(pc.connectionState);
+      setPeerConnectionState("failed");
       pc?.close();
     },
     [setPeerConnectionState],
   );
 
-  const setRemoteSessionDescription = useCallback(
-    async function setRemoteSessionDescription(
-      pc: RTCPeerConnection,
-      remoteDescription: RTCSessionDescriptionInit,
-    ) {
-      setLoadingMessage(m.setting_remote_description());
-
-      try {
-        await applyRemoteDescription(pc, remoteDescription);
-        if (pc !== useRTCStore.getState().peerConnection || pc.signalingState === "closed") return;
-        setLoadingMessage(m.establishing_secure_connection());
-      } catch (error) {
-        console.error("[setRemoteSessionDescription] Failed to set remote description:", error);
-        cleanupAndStopReconnecting(pc);
-        return;
-      }
-
-      let attempts = 0;
-      const checkInterval = setInterval(() => {
-        if (pc !== useRTCStore.getState().peerConnection || pc.signalingState === "closed") {
-          clearInterval(checkInterval);
-          return;
-        }
-        attempts++;
-
-        // When vivaldi has disabled "Broadcast IP for Best WebRTC Performance", this never connects
-        if (pc.sctp?.state === "connected") {
-          console.log("[setRemoteSessionDescription] Remote description set");
-          clearInterval(checkInterval);
-          setLoadingMessage(m.connection_established());
-        } else if (attempts >= 10) {
-          console.warn(
-            "[setRemoteSessionDescription] Failed to establish connection after 10 attempts",
-            {
-              connectionState: pc.connectionState,
-              iceConnectionState: pc.iceConnectionState,
-            },
-          );
-          cleanupAndStopReconnecting(pc);
-          clearInterval(checkInterval);
-        } else {
-          console.log("[setRemoteSessionDescription] Waiting for connection, state:", {
-            connectionState: pc.connectionState,
-            iceConnectionState: pc.iceConnectionState,
-          });
-        }
-      }, 1000);
-    },
-    [cleanupAndStopReconnecting],
-  );
+  // Cover the entire attempt, including a missing answer or RPC channel.
+  useEffect(() => {
+    if (!peerConnection || peerConnection.signalingState === "closed" || rpcDataChannel) return;
+    const timeout = setTimeout(() => failConnection(peerConnection), 15000);
+    return () => clearTimeout(timeout);
+  }, [peerConnection, rpcDataChannel, failConnection]);
 
   const reconnectInterval = (attempt: number) => {
     // Exponential backoff with a max of 10 seconds between attempts
@@ -146,169 +100,121 @@ export default function DeviceRoute() {
     reconnectInterval,
     onReconnectStop: (numAttempts: number) => {
       console.debug("Reconnect stopped after ", numAttempts, "attempts");
-      cleanupAndStopReconnecting();
+      if (!useRTCStore.getState().rpcDataChannel) failConnection();
     },
 
-    onClose(event: WebSocketEventMap["close"]) {
-      console.debug("[Websocket] onClose", event);
-      // We don't want to close everything down, we wait for the reconnect to stop instead
-    },
-
-    onError(event: WebSocketEventMap["error"]) {
-      console.error("[Websocket] onError", event);
-      // We don't want to close everything down, we wait for the reconnect to stop instead
-    },
-
-    onOpen() {
-      console.debug("[Websocket] onOpen");
-    },
     onMessage(event: WebSocketEventMap["message"]) {
       if (event.data === "pong") return;
 
       const parsedMessage = JSON.parse(event.data);
-      // Each connection, including a reconnect, starts with device metadata.
+      const { peerConnection: pc, rpcDataChannel: rpc } = useRTCStore.getState();
       if (parsedMessage.type === "device-metadata") {
-        void setupPeerConnection();
+        // Restoring signaling must not interrupt a working peer or steal
+        // control back from the other-session dialog.
+        if (
+          location.pathname !== "/other-session" &&
+          !(pc?.connectionState === "connected" && rpc?.readyState === "open")
+        ) {
+          void setupPeerConnection();
+        }
         return;
       }
-
-      // A fast answer can arrive before React renders the new peer.
-      const pc = useRTCStore.getState().peerConnection;
-      if (!pc || pc.signalingState === "closed") return;
-
-      if (parsedMessage.type === "answer") {
-        void setRemoteSessionDescription(pc, JSON.parse(atob(parsedMessage.data)));
+      if (
+        !pc ||
+        pc.signalingState === "closed" ||
+        (parsedMessage.id != null && parsedMessage.id !== String(offerId.current))
+      )
+        return;
+      if (parsedMessage.error) {
+        console.error("WebRTC negotiation failed:", parsedMessage.error);
+        failConnection(pc);
+      } else if (parsedMessage.type === "answer") {
+        setLoadingMessage(m.setting_remote_description());
+        void (async () => {
+          await applyRemoteDescription(pc, JSON.parse(atob(parsedMessage.data)));
+        })().catch(error => {
+          console.error("Failed to apply answer:", error);
+          failConnection(pc);
+        });
       } else if (parsedMessage.type === "new-ice-candidate") {
         addRemoteCandidate(pc, parsedMessage.data);
       }
     },
   });
 
-  const sendWebRTCSignal = useCallback(
-    (type: string, data: unknown) => {
-      // Second argument tells the library not to queue the message, and send it once the connection is established again.
-      // We have event handlers that handle the connection set up, so we don't need to queue the message.
-      sendMessage(JSON.stringify({ type, data }), false);
-    },
-    [sendMessage],
-  );
-
   const setupPeerConnection = useCallback(async () => {
-    console.debug("[setupPeerConnection] Setting up peer connection");
-    setConnectionFailed(false);
-    setLoadingMessage(m.connecting_to_device());
-
+    const id = String(++offerId.current);
+    setLoadingMessage(m.creating_peer_connection());
     let pc: RTCPeerConnection;
     try {
-      console.debug("[setupPeerConnection] Creating peer connection");
-      setLoadingMessage(m.creating_peer_connection());
       pc = new RTCPeerConnection();
-
-      setPeerConnectionState(pc.connectionState);
-      console.debug("[setupPeerConnection] Peer connection created", pc);
-      setLoadingMessage(m.setting_up_connection_to_device());
-    } catch (e) {
-      console.error(`[setupPeerConnection] Error creating peer connection: ${e}`);
-      setTimeout(() => {
-        cleanupAndStopReconnecting();
-      }, 1000);
+    } catch (error) {
+      console.error("Creating peer connection:", error);
+      failConnection();
       return;
     }
 
-    // Set up event listeners and data channels
-    pc.onconnectionstatechange = () => {
-      if (pc !== useRTCStore.getState().peerConnection) return;
-      console.debug("[setupPeerConnection] Connection state changed", pc.connectionState);
-      setPeerConnectionState(pc.connectionState);
-    };
-
-    pc.onnegotiationneeded = async () => {
-      try {
-        console.debug("[setupPeerConnection] Creating offer");
-
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        if (pc !== useRTCStore.getState().peerConnection) return;
-        const sd = btoa(JSON.stringify(pc.localDescription));
-        sendWebRTCSignal("offer", { sd });
-      } catch (e) {
-        console.error(`[setupPeerConnection] Error creating offer: ${e}`, new Date().toISOString());
-        cleanupAndStopReconnecting(pc);
-      }
-    };
-
-    pc.onicecandidate = ({ candidate }) => {
-      if (pc !== useRTCStore.getState().peerConnection || !candidate?.candidate) return;
-      sendWebRTCSignal("new-ice-candidate", candidate);
-    };
-
-    pc.onicegatheringstatechange = event => {
-      const pc = event.currentTarget as RTCPeerConnection;
-      if (pc.iceGatheringState === "complete") {
-        console.debug("ICE Gathering completed");
-        setLoadingMessage(m.ice_gathering_completed());
-      } else if (pc.iceGatheringState === "gathering") {
-        console.debug("ICE Gathering Started");
-        setLoadingMessage(m.gathering_ice_candidates());
-      }
-    };
-
-    pc.ontrack = function (event) {
-      setMediaStream(event.streams[0]);
-    };
-
-    setTransceiver(pc.addTransceiver("video", { direction: "recvonly" }));
-
-    const rpcDataChannel = pc.createDataChannel("rpc");
-    rpcDataChannel.onopen = () => {
-      if (useRTCStore.getState().peerConnection !== pc) return;
-      setRpcDataChannel(rpcDataChannel);
-    };
-
-    const rpcHidChannel = pc.createDataChannel("hidrpc");
-    rpcHidChannel.binaryType = "arraybuffer";
-    rpcHidChannel.onclose = () => console.log("rpcHidChannel has closed");
-    rpcHidChannel.onerror = (ev: Event) =>
-      console.error(`Error on rpcHidChannel '${rpcHidChannel.label}': ${ev}`);
-    rpcHidChannel.onopen = () => {
-      if (useRTCStore.getState().peerConnection !== pc) return;
-      setRpcHidChannel(rpcHidChannel);
-    };
-    doRpcHidHandshake(rpcHidChannel, setRpcHidProtocolVersion);
-
-    const rpcHidUnreliableChannel = pc.createDataChannel("hidrpc-unreliable-ordered", {
-      ordered: true,
-      maxRetransmits: 0,
-    });
-    rpcHidUnreliableChannel.binaryType = "arraybuffer";
-    rpcHidUnreliableChannel.onclose = () => console.log("rpcHidUnreliableChannel has closed");
-    rpcHidUnreliableChannel.onerror = (ev: Event) =>
-      console.error(`Error on rpcHidUnreliableChannel '${rpcHidUnreliableChannel.label}': ${ev}`);
-    rpcHidUnreliableChannel.onopen = () => {
-      if (useRTCStore.getState().peerConnection !== pc) return;
-      setRpcHidUnreliableChannel(rpcHidUnreliableChannel);
-    };
-
-    const rpcHidUnreliableNonOrderedChannel = pc.createDataChannel("hidrpc-unreliable-nonordered", {
-      ordered: false,
-      maxRetransmits: 0,
-    });
-    rpcHidUnreliableNonOrderedChannel.binaryType = "arraybuffer";
-    rpcHidUnreliableNonOrderedChannel.onclose = () =>
-      console.log("rpcHidUnreliableNonOrderedChannel has closed");
-    rpcHidUnreliableNonOrderedChannel.onerror = (ev: Event) =>
-      console.error(
-        `Error on rpcHidUnreliableNonOrderedChannel '${rpcHidUnreliableNonOrderedChannel.label}': ${ev}`,
-      );
-    rpcHidUnreliableNonOrderedChannel.onopen = () => {
-      if (useRTCStore.getState().peerConnection !== pc) return;
-      setRpcHidUnreliableNonOrderedChannel(rpcHidUnreliableNonOrderedChannel);
-    };
-
     setPeerConnection(pc);
+    setPeerConnectionState(pc.connectionState);
+    const current = () =>
+      useRTCStore.getState().peerConnection === pc && pc.signalingState !== "closed";
+    const signal = (type: string, data: unknown) => {
+      if (current()) sendMessage(JSON.stringify({ type, id, data }), false);
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (!current()) return;
+      if (pc.connectionState === "failed") failConnection(pc);
+      else setPeerConnectionState(pc.connectionState);
+    };
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate?.candidate) signal("new-ice-candidate", candidate);
+    };
+    pc.ontrack = event => {
+      if (current()) setMediaStream(event.streams[0]);
+    };
+
+    try {
+      setTransceiver(pc.addTransceiver("video", { direction: "recvonly" }));
+      const rpc = pc.createDataChannel("rpc");
+      rpc.onopen = () => {
+        if (current()) setRpcDataChannel(rpc);
+      };
+      rpc.onclose = () => {
+        if (current()) failConnection(pc);
+      };
+
+      const hid = pc.createDataChannel("hidrpc");
+      hid.binaryType = "arraybuffer";
+      hid.onopen = () => {
+        if (current()) setRpcHidChannel(hid);
+      };
+      doRpcHidHandshake(hid, setRpcHidProtocolVersion);
+
+      const unreliable = (ordered: boolean, publish: (channel: RTCDataChannel) => void) => {
+        const label = ordered ? "hidrpc-unreliable-ordered" : "hidrpc-unreliable-nonordered";
+        const channel = pc.createDataChannel(label, { ordered, maxRetransmits: 0 });
+        channel.binaryType = "arraybuffer";
+        channel.onopen = () => {
+          if (current()) publish(channel);
+        };
+      };
+      unreliable(true, setRpcHidUnreliableChannel);
+      unreliable(false, setRpcHidUnreliableNonOrderedChannel);
+
+      // Later terminal and upload channels share this SCTP transport.
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      if (!current()) return;
+      signal("offer", { sd: btoa(JSON.stringify(pc.localDescription)) });
+      setLoadingMessage(m.establishing_secure_connection());
+    } catch (error) {
+      console.error("Creating offer:", error);
+      failConnection(pc);
+    }
   }, [
-    cleanupAndStopReconnecting,
-    sendWebRTCSignal,
+    failConnection,
+    sendMessage,
     setMediaStream,
     setPeerConnection,
     setPeerConnectionState,
@@ -319,13 +225,6 @@ export default function DeviceRoute() {
     setRpcHidProtocolVersion,
     setTransceiver,
   ]);
-
-  useEffect(() => {
-    if (peerConnectionState === "failed") {
-      console.warn("Connection failed, closing peer connection");
-      cleanupAndStopReconnecting(peerConnection);
-    }
-  }, [peerConnection, peerConnectionState, cleanupAndStopReconnecting]);
 
   // Cleanup effect
   const { clearInboundRtpStats, clearCandidatePairStats } = useRTCStore();
@@ -343,6 +242,7 @@ export default function DeviceRoute() {
       clearCandidatePairStats();
       setSidebarView(null);
       setPeerConnection(null);
+      useUiStore.getState().setTerminalType("none");
       setRpcDataChannel(null);
     };
   }, [
@@ -493,20 +393,6 @@ export default function DeviceRoute() {
     });
   }, [rpcDataChannel, send, setKeysDownState, setHidRpcDisabled]);
 
-  const [kvmTerminal, setKvmTerminal] = useState<RTCDataChannel | null>(null);
-  const [serialConsole, setSerialConsole] = useState<RTCDataChannel | null>(null);
-
-  useEffect(() => {
-    if (!peerConnection) return;
-    if (!kvmTerminal) {
-      setKvmTerminal(peerConnection.createDataChannel("terminal"));
-    }
-
-    if (!serialConsole) {
-      setSerialConsole(peerConnection.createDataChannel("serial"));
-    }
-  }, [kvmTerminal, peerConnection, serialConsole]);
-
   // The other-session dialog needs access to setupPeerConnection.
   const outlet = useOutlet({ setupPeerConnection });
   const onModalClose = useCallback(() => {
@@ -523,15 +409,14 @@ export default function DeviceRoute() {
       return <FailSafeModeOverlay reason={failsafeReason} />;
     }
 
-    const hasConnectionFailed =
-      connectionFailed || ["failed", "closed"].includes(peerConnectionState ?? "");
+    const hasConnectionFailed = ["failed", "closed"].includes(peerConnectionState ?? "");
 
     const isPeerConnectionLoading =
       ["connecting", "new"].includes(peerConnectionState ?? "") || peerConnection === null;
 
     const isDisconnected = peerConnectionState === "disconnected";
 
-    if (peerConnectionState === "connected") return null;
+    if (peerConnectionState === "connected" && rpcDataChannel) return null;
     if (isDisconnected) {
       return <PeerConnectionDisconnectedOverlay show={true} />;
     }
@@ -539,7 +424,7 @@ export default function DeviceRoute() {
     if (hasConnectionFailed)
       return <ConnectionFailedOverlay show={true} setupPeerConnection={setupPeerConnection} />;
 
-    if (isPeerConnectionLoading) {
+    if (isPeerConnectionLoading || !rpcDataChannel) {
       return <LoadingConnectionOverlay show={true} text={loadingMessage} />;
     }
 
@@ -548,11 +433,11 @@ export default function DeviceRoute() {
     location.pathname,
     isFailsafeMode,
     failsafeReason,
-    connectionFailed,
     peerConnectionState,
     peerConnection,
     setupPeerConnection,
     loadingMessage,
+    rpcDataChannel,
   ]);
 
   return (
@@ -614,10 +499,13 @@ export default function DeviceRoute() {
         </Modal>
       </div>
 
-      {kvmTerminal && <Terminal type="kvm" dataChannel={kvmTerminal} title={m.kvm_terminal()} />}
-
-      {serialConsole && (
-        <Terminal type="serial" dataChannel={serialConsole} title={m.serial_console()} />
+      {terminalType !== "none" && peerConnection && rpcDataChannel?.readyState === "open" && (
+        <Terminal
+          key={terminalType}
+          type={terminalType}
+          peer={peerConnection}
+          title={terminalType === "kvm" ? m.kvm_terminal() : m.serial_console()}
+        />
       )}
     </>
   );

@@ -13,27 +13,21 @@ import (
 	"go.bug.st/serial"
 )
 
-// const serialPortPath = "/dev/ttyS3"
-
-// port is the active serial port (or nil). It is opened/closed from WebRTC
-// datachannel callbacks that run on different goroutines, so all access goes
-// through getPort/setPort. Blocking reads/writes use a locally captured
-// reference rather than holding portLock.
+// All changes of channel, port and mode are serialized. A delayed close
+// from another channel must never release the current channel's port.
 var (
-	port     serial.Port
-	portLock sync.Mutex
+	portLock  sync.Mutex
+	port      serial.Port
+	portOwner *webrtc.DataChannel
 )
 
-func getPort() serial.Port {
+func closeSerialPort(owner *webrtc.DataChannel) {
 	portLock.Lock()
 	defer portLock.Unlock()
-	return port
-}
-
-func setPort(p serial.Port) {
-	portLock.Lock()
-	defer portLock.Unlock()
-	port = p
+	if port != nil && (owner == nil || portOwner == owner) {
+		_ = port.Close()
+		port, portOwner = nil, nil
+	}
 }
 
 var (
@@ -250,7 +244,7 @@ func setDCRestoreState(state int) error {
 	return nil
 }
 
-var defaultMode = &serial.Mode{
+var serialPortMode = &serial.Mode{
 	BaudRate: 115200,
 	DataBits: 8,
 	Parity:   serial.NoParity,
@@ -360,64 +354,58 @@ func initSerialPort() {
 	}
 }
 
-func handleSerialChannel(d *webrtc.DataChannel) {
-	scopedLogger := serialLogger.With().
-		Uint16("data_channel_id", *d.ID()).Logger()
-
-	d.OnOpen(func() {
-		portPath := currentConfig().Serial.PortPath
-		if portPath == "" {
-			scopedLogger.Info().Msg("No serial port configured, channel idle")
-			return
-		}
-
-		scopedLogger.Info().Str("port", portPath).Msg("Opening serial port")
-		p, err := serial.Open(portPath, serialPortMode)
-		if err != nil {
-			scopedLogger.Error().Err(err).Str("port", portPath).Msg("Failed to open serial port")
-			return
-		}
-		setPort(p)
-
-		// Read from serial → send to WebRTC. Use the locally captured port
-		// reference so the blocking Read doesn't hold portLock.
-		go func() {
-			buf := make([]byte, 1024)
-			for {
-				n, err := p.Read(buf)
-				if err != nil {
-					scopedLogger.Debug().Err(err).Msg("Serial read ended")
-					return
-				}
-				if n > 0 {
-					if sendErr := d.Send(buf[:n]); sendErr != nil {
-						scopedLogger.Debug().Err(sendErr).Msg("WebRTC send failed")
-						return
-					}
-				}
-			}
-		}()
-	})
-
+func (s *Session) handleSerialChannel(d *webrtc.DataChannel) {
+	d.OnClose(func() { closeSerialPort(d) })
 	d.OnMessage(func(msg webrtc.DataChannelMessage) {
-		p := getPort()
-		if p == nil {
+		// Do not let a close/reopen recycle the descriptor during a write.
+		portLock.Lock()
+		defer portLock.Unlock()
+		if portOwner == d && s == getCurrentSession() {
+			if _, err := port.Write(msg.Data); err != nil {
+				serialLogger.Warn().Err(err).Msg("Serial write failed")
+			}
+		}
+	})
+	d.OnOpen(func() {
+		if !s.waitActive() {
+			_ = d.Close()
 			return
 		}
-		if _, err := p.Write(msg.Data); err != nil {
-			scopedLogger.Warn().Err(err).Msg("Serial write failed")
+		p, err := s.openSerialPort(d)
+		if err != nil {
+			serialLogger.Warn().Err(err).Msg("Opening serial console")
+			_ = d.Close()
+			return
+		}
+		defer closeSerialPort(d)
+		defer d.Close()
+		buf := make([]byte, 1024)
+		for {
+			n, err := p.Read(buf)
+			if err != nil || (n > 0 && d.Send(buf[:n]) != nil) {
+				return
+			}
 		}
 	})
+}
 
-	d.OnError(func(err error) {
-		scopedLogger.Warn().Err(err).Msg("Serial channel error")
-	})
-
-	d.OnClose(func() {
-		scopedLogger.Info().Msg("Serial channel closed")
-		if p := getPort(); p != nil {
-			p.Close()
-			setPort(nil)
-		}
-	})
+func (s *Session) openSerialPort(d *webrtc.DataChannel) (serial.Port, error) {
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
+	portLock.Lock()
+	defer portLock.Unlock()
+	path := currentConfig().Serial.PortPath
+	if s != getCurrentSession() || d.ReadyState() != webrtc.DataChannelStateOpen || path == "" {
+		return nil, fmt.Errorf("serial console unavailable")
+	}
+	if port != nil {
+		_ = port.Close()
+		port, portOwner = nil, nil
+	}
+	p, err := serial.Open(path, serialPortMode)
+	if err != nil {
+		return nil, err
+	}
+	port, portOwner = p, d
+	return p, nil
 }

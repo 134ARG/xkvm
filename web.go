@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 
 	"github.com/134ARG/xkvm/internal/logging"
 	gin_logger "github.com/gin-contrib/logger"
@@ -183,14 +182,6 @@ func setupRouter() *gin.Engine {
 
 	return r
 }
-
-// TODO: support multiple sessions?
-var currentSessionPtr atomic.Pointer[Session]
-
-// getCurrentSession returns the active session pointer (or nil) atomically.
-// Callers must capture the result into a local before use to avoid TOCTOU races
-// with session replacement/teardown.
-func getCurrentSession() *Session { return currentSessionPtr.Load() }
 
 func handleLogin(c *gin.Context) {
 	config := currentConfig()

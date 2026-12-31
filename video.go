@@ -13,9 +13,9 @@ import (
 // Owned by the parent app so a native crash cannot overwrite the original floor.
 var encoderClock = vencclock.New("/sys/class/devfreq/fdf40000.rkvenc", "/run/xkvm-venc-floor")
 
-// Call with videoSessionMu held. Missing devfreq must not block video.
+// Call with sessionMu held. Missing devfreq must not block video.
 func syncEncoderClock() {
-	enabled := getActiveSessions() > 0 && currentVideoState().Ready && currentConfig().Video.PerformanceMode
+	enabled := getCurrentSession() != nil && currentVideoState().Ready && currentConfig().Video.PerformanceMode
 	if err := encoderClock.Set(enabled); err != nil {
 		nativeLogger.Warn().Err(err).Msg("could not update VENC frequency floor")
 	}
@@ -64,8 +64,8 @@ func applyRateControl(v videostream.Tuning) error {
 // Serialize updates with session replacement. Don't restart the encoder
 // when only packet scheduling or the RTP header hint has changed.
 func rpcSetVideoTuning(settings map[string]any) error {
-	videoSessionMu.Lock()
-	defer videoSessionMu.Unlock()
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
 	data, err := json.Marshal(settings)
 	if err != nil {
 		return err

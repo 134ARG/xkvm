@@ -5,7 +5,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, expect } from "@playwright/test";
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH,
+  // Local loopback peers must also work on CI without an mDNS responder.
+  args: ["--disable-features=WebRtcHideLocalIpsWithMdns"],
+});
 after(() => browser.close());
 
 async function fixture(
@@ -19,6 +23,7 @@ async function fixture(
   const requests = [];
   const sockets = [];
   const offers = [];
+  const offerIds = [];
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
@@ -71,11 +76,16 @@ async function fixture(
   await page.routeWebSocket("**/*", socket => {
     sockets.push(socket);
     socket.onMessage(data => {
-      if (data !== "ping" && JSON.parse(data).type === "offer") offers.push(socket.url());
+      if (data === "ping") return;
+      const message = JSON.parse(data);
+      if (message.type === "offer") {
+        offers.push(socket.url());
+        offerIds.push(message.id);
+      }
     });
     socket.send(JSON.stringify({ type: "device-metadata", data: { deviceVersion: "test" } }));
   });
-  return { page, origin, requests, sockets, offers };
+  return { page, origin, requests, sockets, offers, offerIds };
 }
 
 test("browser first run, session negotiation and reconnect stay on the page origin", async t => {
@@ -201,4 +211,75 @@ test("passwordless hardware settings keep meters, host receiver and display inde
   await slider.press("ArrowRight");
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   assert.equal(await page.evaluate(() => window.writes.setVideoTuning.settings.bitrate_kbps), 5100);
+});
+
+test("signaling errors end loading and retries ignore the previous offer", async t => {
+  const { page, origin, sockets, offerIds } = await fixture(t, { passwordless: true });
+  await page.goto(origin);
+  await expect.poll(() => offerIds.length).toBe(1);
+  const error = id => sockets[0].send(JSON.stringify({ id, error: "offer rejected" }));
+  const retry = page.getByRole("button", { name: "Try again" });
+  error(offerIds[0]);
+  await retry.click();
+  await expect.poll(() => offerIds.length).toBe(2);
+  assert.notEqual(offerIds[0], offerIds[1]);
+  error(offerIds[0]);
+  await expect(retry).toHaveCount(0);
+  error(offerIds[1]);
+  await expect(retry).toBeVisible();
+});
+
+test("console channels are lazy and follow the current peer", async t => {
+  const { page, origin, sockets, offerIds } = await fixture(t, { passwordless: true });
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(() => {
+    const create = RTCPeerConnection.prototype.createDataChannel;
+    window.consoleEvents = [];
+    RTCPeerConnection.prototype.createDataChannel = function (label, options) {
+      if (label === "rpc") window.sender = this;
+      return create.call(this, label, options);
+    };
+  });
+  const events = () => page.evaluate(() => window.consoleEvents);
+  const connect = async index => {
+    await expect.poll(() => offerIds.length).toBe(index + 1);
+    // Complete ICE locally using a second real peer instead of an XKVM board.
+    await page.waitForFunction(() => window.sender.iceGatheringState === "complete");
+    await page.evaluate(async index => {
+      const receiver = (window.receiver = new RTCPeerConnection());
+      const stream = document.createElement("canvas").captureStream(1);
+      receiver.addTrack(stream.getVideoTracks()[0], stream);
+      receiver.ondatachannel = ({ channel }) => {
+        if (channel.label === "rpc") window.rpc = channel;
+        if (!["terminal", "serial"].includes(channel.label)) return;
+        const name = channel.label + index;
+        window.consoleEvents.push("open " + name);
+        channel.onclose = () => window.consoleEvents.push("close " + name);
+      };
+      await receiver.setRemoteDescription(window.sender.localDescription);
+      await receiver.setLocalDescription(await receiver.createAnswer());
+    }, index);
+    await page.waitForFunction(() => window.receiver.iceGatheringState === "complete");
+    const data = await page.evaluate(() => btoa(JSON.stringify(window.receiver.localDescription)));
+    sockets[index].send(JSON.stringify({ type: "answer", id: offerIds[index], data }));
+    await page.waitForFunction(() => window.rpc?.readyState === "open");
+  };
+  await page.goto(origin);
+  await connect(0);
+  assert.deepEqual(await events(), []);
+  const open = page.getByRole("button", { name: "Web Terminal" });
+  await open.click();
+  await expect.poll(events).toEqual(["open terminal0"]);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.poll(events).toEqual(["open terminal0", "close terminal0"]);
+  // A signaling reconnect alone should leave the working peer intact.
+  await sockets[0].close();
+  await expect.poll(() => sockets.length).toBe(2);
+  await page.evaluate(() => window.rpc.close());
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  assert.equal(offerIds.length, 1);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await connect(1);
+  await open.click();
+  await expect.poll(events).toEqual(["open terminal0", "close terminal0", "open terminal1"]);
 });
