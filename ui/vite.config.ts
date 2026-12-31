@@ -61,7 +61,6 @@ export default defineConfig(({ mode, command }) => {
     },
     server: {
       host: "0.0.0.0",
-      https: useSSL,
       proxy: XKVM_PROXY_URL
         ? {
           "/device": XKVM_PROXY_URL,

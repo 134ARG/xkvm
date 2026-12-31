@@ -1,11 +1,8 @@
 package websecure
 
-import (
-	"os"
-	"testing"
-)
+import "testing"
 
-var (
+const (
 	fixtureEd25519Certificate = `-----BEGIN CERTIFICATE-----
 MIIBQDCB86ADAgECAhQdB4qB6dV0/u1lwhJofQgkmjjV1zAFBgMrZXAwLzELMAkG
 A1UEBhMCREUxIDAeBgNVBAMMF2VkMjU1MTktdGVzdC5qZXRrdm0uY29tMB4XDTI1
@@ -19,35 +16,10 @@ C4wh9peIJDFocLBEAYTQpEMKxa4s0AIRxD+a7aCS5oz0e/0I
 	fixtureEd25519PrivateKey = `-----BEGIN PRIVATE KEY-----
 MC4CAQAwBQYDK2VwBCIEIKV08xUsLRHBfMXqZwxVRzIbViOp8G7aQGjPvoRFjujB
 -----END PRIVATE KEY-----`
-
-	certStore  *CertStore
-	certSigner *SelfSigner
 )
 
-func TestMain(m *testing.M) {
-	tlsStorePath, err := os.MkdirTemp("", "jktls.*")
-	if err != nil {
-		defaultLogger.Fatal().Err(err).Msg("failed to create temp directory")
-	}
-
-	certStore = NewCertStore(tlsStorePath, nil)
-	certStore.LoadCertificates()
-
-	certSigner = NewSelfSigner(
-		certStore,
-		nil,
-		"ci.example.com",
-		"XKVM",
-		"XKVM",
-		"XKVM",
-	)
-
-	m.Run()
-
-	os.RemoveAll(tlsStorePath)
-}
-
 func TestSaveEd25519Certificate(t *testing.T) {
+	certStore := NewCertStore(t.TempDir(), nil)
 	err, _ := certStore.ValidateAndSaveCertificate("ed25519-test.example.com", fixtureEd25519Certificate, fixtureEd25519PrivateKey, true)
 	if err != nil {
 		t.Fatalf("failed to save certificate: %v", err)

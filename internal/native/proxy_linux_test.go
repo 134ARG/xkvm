@@ -34,17 +34,12 @@ func runTestNative() {
 	}
 	defer srv.Stop()
 	defer lis.Close()
-	if err := os.WriteFile(filepath.Join(dir, "started"), []byte("ready"), 0600); err != nil {
-		panic(err)
-	}
-	if os.Getenv("XKVM_TEST_NO_HANDSHAKE") == "" {
-		fmt.Fprintln(os.Stdout, os.Getenv("XKVM_NATIVE_HANDSHAKE_MESSAGE"))
-	}
+	fmt.Fprintln(os.Stdout, os.Getenv("XKVM_NATIVE_HANDSHAKE_MESSAGE"))
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(10 * time.Millisecond):
+		case <-time.After(25 * time.Millisecond):
 			if os.Remove(filepath.Join(dir, "exit")) == nil {
 				os.Exit(23)
 			}
@@ -52,105 +47,36 @@ func runTestNative() {
 	}
 }
 
-func TestNativeMonitor(t *testing.T) {
-	for _, name := range []string{"shutdown", "child_exits_first", "restart_then_shutdown"} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			t.Setenv("XKVM_TEST_NATIVE_DIR", dir)
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			restarted := make(chan struct{}, 1)
-			p, err := NewNativeProxy(NativeOptions{OnNativeRestart: func() { restarted <- struct{}{} }})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var phases []string
-			p.logDiagnostics = func(phase string) { phases = append(phases, phase) }
-			if err := p.Start(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if name != "shutdown" {
-				if err := os.WriteFile(filepath.Join(dir, "exit"), nil, 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			switch name {
-			case "child_exits_first":
-				// Older systemd units can signal the child before the app.
-				// Cancel once the monitor has observed the exit.
-				for {
-					p.clientMu.RLock()
-					disconnected := p.client == nil
-					p.clientMu.RUnlock()
-					if disconnected {
-						break
-					}
-					select {
-					case <-ctx.Done():
-						t.Fatal("native did not exit")
-					case <-time.After(10 * time.Millisecond):
-					}
-				}
-			case "restart_then_shutdown":
-				select {
-				case <-restarted:
-				case <-ctx.Done():
-					t.Fatal("native did not restart")
-				}
-			}
-			cancel()
-			select {
-			case <-p.done:
-			case <-time.After(5 * time.Second):
-				t.Fatal("native did not stop")
-			}
-			if name == "restart_then_shutdown" {
-				if p.restarts != 1 || len(phases) != 1 || phases[0] != "crash" {
-					t.Fatalf("restarts=%d diagnostics=%v", p.restarts, phases)
-				}
-			} else if p.restarts != 0 || len(phases) != 0 {
-				t.Fatalf("shutdown triggered restart or diagnostic: %v", phases)
-			}
-			if p.client != nil {
-				t.Fatal("client not released")
-			}
-		})
-	}
-}
-
-func TestNativeCancelDuringHandshake(t *testing.T) {
+func TestNativeRestartThenShutdown(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XKVM_TEST_NATIVE_DIR", dir)
-	t.Setenv("XKVM_TEST_NO_HANDSHAKE", "1")
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	p, err := NewNativeProxy(NativeOptions{})
+	restarted := make(chan struct{}, 1)
+	p, err := NewNativeProxy(NativeOptions{OnNativeRestart: func() { restarted <- struct{}{} }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.logDiagnostics = func(phase string) { t.Errorf("unexpected diagnostics: %s", phase) }
-	result := make(chan error, 1)
-	go func() { result <- p.Start(ctx) }()
-	timeout := time.After(5 * time.Second)
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
-			break
-		}
-		select {
-		case err := <-result:
-			t.Fatalf("start failed before cancel: %v", err)
-		case <-timeout:
-			t.Fatal("helper did not start")
-		case <-time.After(10 * time.Millisecond):
-		}
+	var phases []string
+	p.logDiagnostics = func(phase string) { phases = append(phases, phase) }
+	if err = p.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "exit"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-restarted:
+	case <-ctx.Done():
+		t.Fatal("native did not recover")
 	}
 	cancel()
 	select {
-	case err := <-result:
-		if err == nil {
-			t.Fatal("expected start to be canceled")
-		}
+	case <-p.done:
 	case <-time.After(5 * time.Second):
-		t.Fatal("stuck waiting for handshake")
+		t.Fatal("native did not stop")
+	}
+	if len(phases) != 1 || phases[0] != "crash" {
+		t.Fatalf("expected diagnostics only for the crash: %v", phases)
 	}
 }

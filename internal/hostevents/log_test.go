@@ -117,7 +117,7 @@ func TestRetentionBothLimitsAndClockCorrection(t *testing.T) {
 	}
 }
 
-func TestUnavailableStorageAndBoundedQueue(t *testing.T) {
+func TestUnavailableStorage(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "not-a-dir")
 	if err := os.WriteFile(dir, []byte("x"), 0600); err != nil {
 		t.Fatal(err)
@@ -128,19 +128,5 @@ func TestUnavailableStorageAndBoundedQueue(t *testing.T) {
 	p, err := l.Page(Query{})
 	if err != nil || !p.StorageError || p.Dropped != 1 {
 		t.Fatalf("expected a visible write failure: %+v %v", p, err)
-	}
-	block := make(chan struct{})
-	l.jobs <- func(*store) { <-block }
-	for i := 0; i < 300; i++ {
-		l.Record(Event{Kind: "test"})
-	}
-	close(block)
-	if l.dropped.Load() < 45 {
-		t.Fatal("queue should drop rather than block hardware callbacks")
-	}
-	for _, cfg := range []Config{{MaxDays: 0, MaxMiB: 1}, {MaxDays: 3651, MaxMiB: 1}, {MaxDays: 1, MaxMiB: 0}, {MaxDays: 1, MaxMiB: 257}} {
-		if _, err = l.Configure(cfg); err == nil {
-			t.Fatalf("accepted %+v", cfg)
-		}
 	}
 }

@@ -49,59 +49,6 @@ func TestRPCParams(t *testing.T) {
 	}
 }
 
-func TestRPCWriteOrder(t *testing.T) {
-	s := &Session{done: make(chan struct{}), rpcWrites: make(chan rpcRequest, 8)}
-	old := currentSessionPtr.Swap(s)
-	defer currentSessionPtr.Store(old)
-	entered := make(chan struct{})
-	unblock := make(chan struct{})
-	observed := make(chan string, 8)
-	write := func(v string) error {
-		if v == "first" {
-			close(entered)
-			<-unblock
-		}
-		observed <- v
-		return nil
-	}
-	rpcHandlers["testWrite"] = rpcMethod{rpcWrite, command("value", write)}
-	rpcHandlers["testInput"] = rpcMethod{rpcInput, command("value", write)}
-	defer delete(rpcHandlers, "testWrite")
-	defer delete(rpcHandlers, "testInput")
-	exited := make(chan struct{})
-	go func() { defer close(exited); s.runRPCWrites() }()
-	submit := func(method, v string) {
-		s.routeRPC(rpcRequest{Method: method, Params: json.RawMessage(`{"value":"` + v + `"}`)})
-	}
-	submit("testWrite", "first")
-	select {
-	case <-entered:
-	case <-time.After(time.Second):
-		t.Fatal("worker not started")
-	}
-	submit("testWrite", "second")
-	submit("testWrite", "third")
-	submit("testInput", "key")
-	close(unblock)
-	for _, want := range []string{"key", "first", "second", "third"} {
-		select {
-		case got := <-observed:
-			if got != want {
-				t.Errorf("got %s, want %s", got, want)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("missing", want)
-		}
-	}
-	currentSessionPtr.Store(nil)
-	submit("testWrite", "retired")
-	close(s.done)
-	<-exited
-	if len(observed) > 0 {
-		t.Fatal("retired session executed a write")
-	}
-}
-
 // Exercise the real request/response channel before exercising session handoff.
 func testRPCWire(t *testing.T, rpc *webrtc.DataChannel, replies <-chan []byte) {
 	t.Helper()

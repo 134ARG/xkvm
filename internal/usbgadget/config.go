@@ -126,7 +126,8 @@ func (u *UsbGadget) Init() error {
 
 	udcs := getUdcs()
 	if len(udcs) < 1 {
-		return u.logWarn("no udc found, skipping USB stack init", nil)
+		u.log.Warn().Msg("no udc found, skipping USB stack init")
+		return nil
 	}
 
 	u.udc = udcs[0]
@@ -136,7 +137,8 @@ func (u *UsbGadget) Init() error {
 	}
 
 	if err := u.writeGadget(); err != nil {
-		return u.logError("unable to initialize USB stack", err)
+		u.log.Error().Err(err).Msg("unable to initialize USB stack")
+		return nil
 	}
 
 	u.initialized.Store(true)

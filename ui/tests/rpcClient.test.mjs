@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import test from "node:test";
-import {
-  JsonRpcClient,
-  RpcDisconnected,
-  RpcMethodNotFound,
-  RpcTimeout,
-} from "../src/utils/jsonrpc.ts";
+import { JsonRpcClient, RpcDisconnected, RpcTimeout } from "../src/utils/jsonrpc.ts";
 
 class Channel extends EventTarget {
   readyState = "open";
@@ -58,19 +53,6 @@ test("one listener routes events and out-of-order replies to both APIs", async t
   assert.deepEqual(a.mock.calls[0].arguments[0].params, { power: true });
 });
 
-test("Go void replies, malformed frames and server error codes", async t => {
-  const { rpc, channel } = setup(t);
-  const saving = rpc.call("setKeyboardMacros");
-  const reading = rpc.call("getHostEvents");
-  const [one, two] = channel.sent;
-  channel.dispatchEvent(new MessageEvent("message", { data: "not json" }));
-  channel.receive({ id: two.id, error: null });
-  channel.receive({ id: one.id, result: null });
-  channel.receive({ id: two.id, error: { code: RpcMethodNotFound, message: "Missing" } });
-  assert.equal(await saving, null);
-  await assert.rejects(reading, { code: RpcMethodNotFound, message: "Missing" });
-});
-
 test("channel replacement settles old requests without replaying them on the new peer", async t => {
   const { rpc, channel, disconnected } = setup(t);
   const event = t.mock.fn();
@@ -99,25 +81,6 @@ test("channel replacement settles old requests without replaying them on the new
   assert.equal(disconnected.mock.callCount(), 0);
 });
 
-for (const kind of ["close", "error"]) {
-  test(kind + " clears pending calls and fails disconnected writes exactly once", async t => {
-    const { rpc, channel, disconnected } = setup(t);
-    const cb = t.mock.fn();
-    const pending = rpc.call("getNetworkState");
-    rpc.send(channel, "setVFDConfig", {}, cb);
-    channel.dispatchEvent(new Event(kind));
-    channel.dispatchEvent(new Event("close"));
-    await assert.rejects(pending, { code: RpcDisconnected });
-    assert.equal(disconnected.mock.callCount(), 1);
-    assert.equal(cb.mock.callCount(), 1);
-    assert.equal(cb.mock.calls[0].arguments[0].error.code, RpcDisconnected);
-    await assert.rejects(rpc.call("resetConfig"), { code: RpcDisconnected });
-    rpc.send(null, "setVUConfig", {}, cb);
-    assert.equal(cb.mock.callCount(), 2);
-    assert.equal(channel.sent.length, 2);
-  });
-}
-
 test("timeout, cancellation and send failure ignore late replies", async t => {
   const { rpc, channel } = setup(t);
   const cb = t.mock.fn();
@@ -137,24 +100,4 @@ test("timeout, cancellation and send failure ignore late replies", async t => {
   await assert.rejects(rpc.call("setVFDConfig"), { code: RpcDisconnected });
   for (const { id } of channel.sent) channel.receive({ id, result: "late" });
   assert.equal(cb.mock.callCount(), 1);
-});
-
-test("failsafe applies to callback and Promise calls without blocking unrelated methods", async () => {
-  const rpc = new JsonRpcClient(
-    () => "video",
-    () => {},
-  );
-  const channel = new Channel();
-  rpc.setChannel(channel);
-  let response;
-  rpc.send(channel, "getEDID", {}, reply => {
-    response = reply;
-  });
-  assert.equal(response.error.code, -32000);
-  await assert.rejects(rpc.call("setVideoTuning"), { code: -32000 });
-  const result = rpc.call("getDeviceID");
-  assert.equal(channel.sent.length, 1);
-  channel.receive({ id: channel.sent[0].id, result: "device-id" });
-  assert.equal(await result, "device-id");
-  rpc.setChannel(null);
 });

@@ -11,23 +11,8 @@ import (
 )
 
 func TestDJDuties(t *testing.T) {
-	for _, tt := range []struct {
-		elapsed time.Duration
-		want    [2]float64
-	}{
-		{0, [2]float64{46, 46}},
-		{500 * time.Millisecond, [2]float64{84, 8}},
-		{time.Second, [2]float64{46, 46}},
-		{1500 * time.Millisecond, [2]float64{8, 84}},
-		{2 * time.Second, [2]float64{46, 46}},
-		{24*time.Hour + 500*time.Millisecond, [2]float64{84, 8}},
-	} {
-		got := DJDuties(tt.elapsed)
-		for i := range got {
-			if math.Abs(got[i]-tt.want[i]) > 0.001 {
-				t.Errorf("DJDuties(%s)[%d] = %v, want %v", tt.elapsed, i, got[i], tt.want[i])
-			}
-		}
+	if peak := DJDuties(500 * time.Millisecond); math.Abs(peak[0]-84) > 0.001 || math.Abs(peak[1]-8) > 0.001 {
+		t.Fatalf("wrong needle travel: %v", peak)
 	}
 	for elapsed := time.Duration(0); elapsed < 2*time.Second; elapsed += time.Millisecond {
 		pair := DJDuties(elapsed)

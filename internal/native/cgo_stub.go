@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux || hosttest
 
 package native
 
@@ -9,6 +9,11 @@ func panicPlatformNotSupported() {
 func setUpNativeHandlers() {
 	panicPlatformNotSupported()
 }
+
+func videoInit(int32) error { panicPlatformNotSupported(); return nil }
+func videoShutdown()        { panicPlatformNotSupported() }
+func videoStart()           { panicPlatformNotSupported() }
+func videoStop()            { panicPlatformNotSupported() }
 
 func videoGetBitrateKbps() (int32, error) {
 	panicPlatformNotSupported()

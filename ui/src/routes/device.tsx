@@ -35,9 +35,7 @@ import {
   PeerConnectionDisconnectedOverlay,
 } from "@components/VideoOverlay";
 import { m } from "@localizations/messages.js";
-import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
-import useKeyboard from "@hooks/useKeyboard";
-import { registerTestHandlers, cleanupTestHooks } from "@/test/testHooks";
+import { doRpcHidHandshake } from "@hooks/useHidRpc";
 
 export default function DeviceRoute() {
   const { authMode } = useLoaderData<Device>();
@@ -261,12 +259,6 @@ export default function DeviceRoute() {
   const setHidRpcDisabled = useRTCStore(state => state.setHidRpcDisabled);
   const { setFailsafeMode } = useFailsafeModeStore();
 
-  // Keyboard handler for E2E tests
-  const { handleKeyPress } = useKeyboard();
-
-  // Mouse handler for E2E tests
-  const { reportAbsMouseEvent, rpcHidReady } = useHidRpc();
-
   const navigate = useNavigate();
 
   function onJsonRpcRequest(resp: JsonRpcRequest) {
@@ -311,34 +303,6 @@ export default function DeviceRoute() {
   }
 
   const { send } = useJsonRpc(onJsonRpcRequest);
-
-  // Mouse movement handler for E2E tests (needs send from useJsonRpc)
-  const handleAbsMouseMove = useCallback(
-    (x: number, y: number, buttons: number) => {
-      if (rpcHidReady) {
-        reportAbsMouseEvent(x, y, buttons);
-      } else {
-        send("absMouseReport", { x, y, buttons });
-      }
-    },
-    [reportAbsMouseEvent, rpcHidReady, send],
-  );
-
-  // Register E2E test hooks
-  useEffect(() => {
-    registerTestHandlers({
-      handleKeyPress,
-      handleAbsMouseMove,
-      getKeyboardLedState: () => useHidStore.getState().keyboardLedState,
-      getKeysDownState: () => useHidStore.getState().keysDownState,
-      getPeerConnectionState: () => useRTCStore.getState().peerConnectionState,
-      getRpcHidProtocolVersion: () => useRTCStore.getState().rpcHidProtocolVersion,
-      getMediaStream: () => useRTCStore.getState().mediaStream,
-      getHdmiState: () => useVideoStore.getState().hdmiState,
-      getVideoElement: () => useVideoStore.getState().videoElement,
-    });
-    return cleanupTestHooks;
-  }, [handleKeyPress, handleAbsMouseMove]);
 
   useEffect(() => {
     if (rpcDataChannel?.readyState !== "open") return;

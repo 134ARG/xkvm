@@ -31,8 +31,7 @@ type Config struct {
 	Manufacturer string `json:"manufacturer"`
 	Product      string `json:"product"`
 
-	strictMode bool // when it's enabled, all warnings will be converted to errors
-	isEmpty    bool
+	isEmpty bool
 }
 
 var defaultUsbGadgetDevices = Devices{
@@ -87,8 +86,6 @@ type UsbGadget struct {
 
 	enabledDevices atomic.Pointer[Devices]
 
-	strictMode bool // only intended for testing for now
-
 	lastUserInput     time.Time
 	lastUserInputLock sync.Mutex
 
@@ -115,18 +112,14 @@ const gadgetPath = "/sys/kernel/config/usb_gadget"
 
 var defaultLogger = logging.GetSubsystemLogger("usbgadget")
 
-// NewUsbGadget creates a new UsbGadget.
-func NewUsbGadget(name string, enabledDevices *Devices, config *Config, logger *zerolog.Logger, options ...Option) (*UsbGadget, error) {
-	return newUsbGadget(name, defaultGadgetConfig, enabledDevices, config, logger, options...)
-}
-
 type Option func(*UsbGadget)
 
 func WithHostMetrics(receive HostMetricsHandler) Option {
 	return func(u *UsbGadget) { u.metrics = receive }
 }
 
-func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDevices *Devices, config *Config, logger *zerolog.Logger, options ...Option) (*UsbGadget, error) {
+// NewUsbGadget creates a new UsbGadget.
+func NewUsbGadget(name string, enabledDevices *Devices, config *Config, logger *zerolog.Logger, options ...Option) (*UsbGadget, error) {
 	if logger == nil {
 		logger = defaultLogger
 	}
@@ -143,7 +136,7 @@ func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDev
 		name:                 name,
 		kvmGadgetPath:        path.Join(gadgetPath, name),
 		configC1Path:         path.Join(gadgetPath, name, "configs/c.1"),
-		configMap:            configMap,
+		configMap:            defaultGadgetConfig,
 		customConfig:         *config,
 		configLock:           sync.Mutex{},
 		lifecycleLock:        sync.Mutex{},
@@ -155,8 +148,6 @@ func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDev
 		kbdAutoReleaseTimers: make(map[byte]*time.Timer),
 		lastUserInput:        time.Now(),
 		log:                  logger,
-
-		strictMode: config.strictMode,
 
 		logSuppressionCounter: make(map[string]int),
 	}

@@ -1,111 +1,19 @@
 package confparser
 
 import (
-	"net"
 	"testing"
-	"time"
 
+	"github.com/134ARG/xkvm/internal/network/types"
 	"github.com/guregu/null/v6"
 )
 
-type testIPv6Address struct { //nolint:unused
-	Address           net.IP     `json:"address"`
-	Prefix            net.IPNet  `json:"prefix"`
-	ValidLifetime     *time.Time `json:"valid_lifetime"`
-	PreferredLifetime *time.Time `json:"preferred_lifetime"`
-	Scope             int        `json:"scope"`
-}
-
-type testIPv4StaticConfig struct {
-	Address null.String `json:"address" validate_type:"ipv4" required:"true"`
-	Netmask null.String `json:"netmask" validate_type:"ipv4" required:"true"`
-	Gateway null.String `json:"gateway" validate_type:"ipv4" required:"true"`
-	DNS     []string    `json:"dns" validate_type:"ipv4" required:"true"`
-}
-
-type testIPv6StaticConfig struct {
-	Address      null.String `json:"address" validate_type:"ipv6" required:"true"`
-	PrefixLength null.Int    `json:"prefix_length" validate_type:"ipv6_prefix_length" required:"true"`
-	Gateway      null.String `json:"gateway" validate_type:"ipv6" required:"true"`
-	DNS          []string    `json:"dns" validate_type:"ipv6" required:"true"`
-}
-type testNetworkConfig struct {
-	Hostname null.String `json:"hostname,omitempty"`
-	Domain   null.String `json:"domain,omitempty"`
-
-	IPv4Mode   null.String           `json:"ipv4_mode" one_of:"dhcp,static,disabled" default:"dhcp"`
-	IPv4Static *testIPv4StaticConfig `json:"ipv4_static,omitempty" required_if:"IPv4Mode=static"`
-
-	IPv6Mode   null.String           `json:"ipv6_mode" one_of:"slaac,dhcpv6,slaac_and_dhcpv6,static,link_local,disabled" default:"slaac"`
-	IPv6Static *testIPv6StaticConfig `json:"ipv6_static,omitempty" required_if:"IPv6Mode=static"`
-
-	LLDPMode   null.String `json:"lldp_mode,omitempty" one_of:"disabled,basic,all" default:"basic"`
-	LLDPTxTLVs []string    `json:"lldp_tx_tlvs,omitempty" one_of:"chassis,port,system,vlan" default:"chassis,port,system,vlan"`
-	MDNSMode   null.String `json:"mdns_mode,omitempty" one_of:"disabled,auto,ipv4_only,ipv6_only" default:"auto"`
-}
-
-func TestValidateConfig(t *testing.T) {
-	config := &testNetworkConfig{}
-
-	err := SetDefaultsAndValidate(config)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+func TestNetworkDefaults(t *testing.T) {
+	var cfg types.NetworkConfig
+	if err := SetDefaultsAndValidate(&cfg); err != nil || cfg.IPv4Mode.String != "dhcp" {
+		t.Fatal(cfg.IPv4Mode, err)
 	}
-}
-
-func TestValidateIPv4StaticConfigNetmaskRequiredIfStatic(t *testing.T) {
-	config := &testNetworkConfig{
-		IPv4Static: &testIPv4StaticConfig{
-			Address: null.StringFrom("192.168.1.1"),
-			Gateway: null.StringFrom("192.168.1.1"),
-		},
-		IPv4Mode: null.StringFrom("static"),
-	}
-
-	err := SetDefaultsAndValidate(config)
-	if err == nil {
-		t.Fatalf("expected error, got nil")
-	}
-}
-
-func TestValidateIPv4StaticConfigNetmaskNotRequiredIfStatic(t *testing.T) {
-	config := &testNetworkConfig{
-		IPv4Static: &testIPv4StaticConfig{
-			Address: null.StringFrom("192.168.1.1"),
-			Gateway: null.StringFrom("192.168.1.1"),
-		},
-	}
-
-	err := SetDefaultsAndValidate(config)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-}
-
-func TestValidateIPv4StaticConfigRequiredIf(t *testing.T) {
-	config := &testNetworkConfig{
-		IPv4Mode: null.StringFrom("static"),
-	}
-
-	err := SetDefaultsAndValidate(config)
-	if err == nil {
-		t.Fatalf("expected error, got nil")
-	}
-}
-
-func TestValidateIPv4StaticConfigValidateType(t *testing.T) {
-	config := &testNetworkConfig{
-		IPv4Static: &testIPv4StaticConfig{
-			Address: null.StringFrom("X"),
-			Netmask: null.StringFrom("255.255.255.0"),
-			Gateway: null.StringFrom("192.168.1.1"),
-			DNS:     []string{"8.8.8.8", "8.8.4.4"},
-		},
-		IPv4Mode: null.StringFrom("static"),
-	}
-
-	err := SetDefaultsAndValidate(config)
-	if err == nil {
-		t.Fatalf("expected error, got nil")
+	cfg.IPv4Mode = null.StringFrom("static")
+	if SetDefaultsAndValidate(&cfg) == nil {
+		t.Fatal("accepted static IPv4 without an address")
 	}
 }

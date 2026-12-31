@@ -99,8 +99,7 @@ Open `http://<device-ip>` in your browser.
 │   │   └── hooks/            # React hooks
 │   └── localization/         # i18n translations
 ├── scripts/                  # Build scripts
-├── static/                   # Built frontend (generated)
-└── resource/                 # Device test script
+└── static/                   # Built frontend (generated)
 ```
 
 ## Development Workflows
@@ -202,15 +201,23 @@ SKIP_NATIVE_IF_EXISTS=1 make build_dev
 make test
 ```
 
-Runs all Go unit tests.
+Runs the Go tests, including local WebRTC peers. Non-ARM64 hosts use the
+unsupported-platform stub for Rockchip video only (`go test -tags=hosttest ./...`).
+ARM64 builds use the real SDK. For frontend logic, run
+`cd ui && node --test tests/*.test.mjs`. After building the device UI, run
+`node --test tests/*.browser.mjs` from `ui/` with Playwright Chromium installed.
 
-### E2E Tests
+### Optional device smoke test
 
 ```bash
 make test_e2e
 ```
 
-Prompts for device IP and runs Playwright end-to-end tests against the device.
+Use an already configured passwordless device with an active HDMI source.
+This opens a real session (taking over from any current viewer) and checks
+that video frames keep arriving. It sends no keys and changes no settings.
+For hardware changes, check keyboard and mouse input, reconnect, and the
+affected outputs (ATX, VFD, VU or serial) on the board as appropriate.
 
 ### Linting
 

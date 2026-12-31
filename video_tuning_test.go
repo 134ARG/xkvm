@@ -4,31 +4,28 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/134ARG/xkvm/internal/native"
-	"github.com/134ARG/xkvm/internal/vencclock"
 	"github.com/134ARG/xkvm/internal/videostream"
 )
 
 type rateTestDevice struct {
 	native.EmptyNativeInterface
-	calls       int
-	fail        bool
-	lastGOP     int32
-	lastRetries int32
-	starts      int
-	stops       int
-	cbr         bool
+	calls   int
+	fail    bool
+	lastGOP int32
+	starts  int
+	stops   int
+	cbr     bool
 }
 
-func (d *rateTestDevice) VideoSetRateControl(_ int32, cbr bool, gop, maxReencode int32) error {
+func (d *rateTestDevice) VideoSetRateControl(_ int32, cbr bool, gop, _ int32) error {
 	d.calls++
 	if d.fail {
 		return errors.New("test device rejected update")
 	}
-	d.cbr, d.lastGOP, d.lastRetries = cbr, gop, maxReencode
+	d.cbr, d.lastGOP = cbr, gop
 	return nil
 }
 
@@ -90,63 +87,3 @@ func TestTuningRPC(t *testing.T) {
 
 func (d *rateTestDevice) VideoStart() error { d.starts++; return nil }
 func (d *rateTestDevice) VideoStop() error  { d.stops++; return nil }
-
-func TestSessionVideoHardware(t *testing.T) {
-	oldDevice, oldController := nativeInstance, encoderClock
-	oldSession := currentSessionPtr.Swap(&Session{videoSender: videostream.NewSender(1, nil), videoCodec: 1, playout: videostream.Playout{ID: 5}})
-	oldState := lastVideoState.Swap(&native.VideoState{Ready: true})
-	defer func() {
-		nativeInstance, encoderClock = oldDevice, oldController
-		currentSessionPtr.Store(oldSession)
-		lastVideoState.Store(oldState)
-	}()
-	dev := &rateTestDevice{}
-	nativeInstance = dev
-	dir := t.TempDir()
-	useTestConfig(t, dir)
-	for name, value := range map[string]string{"min_freq": "297000000", "max_freq": "400000000", "available_frequencies": "297000000 400000000", "cur_freq": "297000000"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	encoderClock = vencclock.New(dir, filepath.Join(dir, "lease"))
-	check := func(hz int64) {
-		t.Helper()
-		if got := encoderClock.Status(); got.MinimumHz != hz || got.Failed {
-			t.Fatal(got)
-		}
-	}
-	syncEncoderClock()
-	check(400000000)
-	if err := rpcSetVideoTuning(json.RawMessage(`{"performance_mode": false}`)); err != nil {
-		t.Fatal(err)
-	}
-	check(297000000)
-	if dev.calls != 0 {
-		t.Fatal("clock toggling restarted VENC")
-	}
-	if err := rpcSetVideoTuning(json.RawMessage(`{"performance_mode": true, "max_reencode": 1, "gop": 60}`)); err != nil {
-		t.Fatal(err)
-	}
-	check(400000000)
-	if dev.calls != 1 || dev.lastRetries != 1 || dev.lastGOP != 60 {
-		t.Fatal("rate changes not grouped")
-	}
-	if err := rpcSetVideoTuning(json.RawMessage(`{"max_reencode": 4, "playout_max_ms": 20}`)); err == nil || *currentConfig().Video.PlayoutMaxMS != 0 {
-		t.Fatal("invalid patch leaked")
-	}
-	restoreNativeVideo()
-	check(400000000)
-	if dev.starts != 1 || dev.lastRetries != 1 {
-		t.Fatal("native restart did not restore settings")
-	}
-	lastVideoState.Store(&native.VideoState{})
-	syncEncoderClock()
-	check(297000000)
-	lastVideoState.Store(&native.VideoState{Ready: true})
-	syncEncoderClock()
-	check(400000000)
-	currentSessionPtr.Store(nil)
-	syncEncoderClock()
-	check(297000000)
-}

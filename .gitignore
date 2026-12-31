@@ -7,7 +7,6 @@ static/*
 .vite
 .pnpm-store
 
-device-tests.tar.gz
 node_modules
 __pycache__/
 *.pyc

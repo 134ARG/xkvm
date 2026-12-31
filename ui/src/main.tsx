@@ -11,7 +11,6 @@ import {
 import "./index.css";
 import { ExclamationTriangleIcon } from "@heroicons/react/16/solid";
 
-import { initTestHooks } from "@/test/testHooks";
 import api, { isNative, type Device } from "@/api";
 import { useNativeConfig } from "@/stores/nativeConfigStore";
 import { m } from "@localizations/messages.js";
@@ -44,8 +43,6 @@ const SettingsMacrosAddRoute = lazy(() => import("@routes/settings.macros.add"))
 const SettingsMacrosEditRoute = lazy(() => import("@routes/settings.macros.edit"));
 const SettingsConnectionsRoute = lazy(() => import("@routes/settings.connections"));
 const NativeSetupRoute = lazy(() => import("@routes/native-setup"));
-
-initTestHooks();
 
 async function isDeviceSetup() {
   if (isNative) {
