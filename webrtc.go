@@ -28,7 +28,7 @@ type Session struct {
 	RPCChannel     atomic.Pointer[webrtc.DataChannel]
 	HidChannel     atomic.Pointer[webrtc.DataChannel]
 
-	rpcQueue chan webrtc.DataChannelMessage
+	rpcWrites chan rpcRequest
 
 	hidVersion               atomic.Uint32
 	macroMu                  sync.Mutex
@@ -242,16 +242,7 @@ func (s *Session) startQueues() {
 	for i := range s.hidQueue {
 		go s.handleQueues(i)
 	}
-	go func() {
-		for {
-			select {
-			case <-s.done:
-				return
-			case msg := <-s.rpcQueue:
-				onRPCMessage(msg, s)
-			}
-		}
-	}()
+	go s.runRPCWrites()
 }
 
 func (s *Session) handleQueues(index int) {
@@ -350,7 +341,7 @@ func newSession(logger *zerolog.Logger, videoCodec int32) (*Session, error) {
 		rpcOpen:            make(chan struct{}),
 		active:             make(chan struct{}),
 		done:               make(chan struct{}),
-		rpcQueue:           make(chan webrtc.DataChannelMessage, 256),
+		rpcWrites:          make(chan rpcRequest, 64),
 		keysDownStateQueue: make(chan usbgadget.KeysDownState, 64),
 	}
 	for i := range session.hidQueue {
@@ -377,14 +368,7 @@ func newSession(logger *zerolog.Logger, videoCodec int32) (*Session, error) {
 				_ = d.Close()
 				return
 			}
-			d.OnMessage(func(msg webrtc.DataChannelMessage) {
-				// Enqueue to ensure ordered processing. Select on done so a
-				// late message during teardown can't block or panic.
-				select {
-				case session.rpcQueue <- msg:
-				case <-session.done:
-				}
-			})
+			d.OnMessage(session.onRPCMessage)
 			d.OnOpen(func() { close(session.rpcOpen) })
 			d.OnClose(session.close)
 		case "terminal":

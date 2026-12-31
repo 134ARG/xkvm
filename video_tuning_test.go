@@ -10,7 +10,6 @@ import (
 	"github.com/134ARG/xkvm/internal/native"
 	"github.com/134ARG/xkvm/internal/vencclock"
 	"github.com/134ARG/xkvm/internal/videostream"
-	"github.com/rs/zerolog"
 )
 
 type rateTestDevice struct {
@@ -45,8 +44,9 @@ func TestTuningRPC(t *testing.T) {
 	useTestConfig(t, t.TempDir())
 	currentSessionPtr.Store(&Session{videoSender: videostream.NewSender(0, nil)})
 	settings := map[string]any{"bitrate_kbps": float64(6000), "rate_control": "cbr", "gop": float64(120), "pacing_ms": float64(2), "playout_max_ms": nil}
-	call := func() error {
-		_, err := callRPCHandler(zerolog.Nop(), rpcHandlers["setVideoTuning"], map[string]any{"settings": settings})
+	call := func() *rpcError {
+		data, _ := json.Marshal(map[string]any{"settings": settings})
+		_, err := rpcHandlers["setVideoTuning"].invoke(data)
 		return err
 	}
 	if err := call(); err != nil {
@@ -118,21 +118,21 @@ func TestSessionVideoHardware(t *testing.T) {
 	}
 	syncEncoderClock()
 	check(400000000)
-	if err := rpcSetVideoTuning(map[string]any{"performance_mode": false}); err != nil {
+	if err := rpcSetVideoTuning(json.RawMessage(`{"performance_mode": false}`)); err != nil {
 		t.Fatal(err)
 	}
 	check(297000000)
 	if dev.calls != 0 {
 		t.Fatal("clock toggling restarted VENC")
 	}
-	if err := rpcSetVideoTuning(map[string]any{"performance_mode": true, "max_reencode": 1, "gop": 60}); err != nil {
+	if err := rpcSetVideoTuning(json.RawMessage(`{"performance_mode": true, "max_reencode": 1, "gop": 60}`)); err != nil {
 		t.Fatal(err)
 	}
 	check(400000000)
 	if dev.calls != 1 || dev.lastRetries != 1 || dev.lastGOP != 60 {
 		t.Fatal("rate changes not grouped")
 	}
-	if err := rpcSetVideoTuning(map[string]any{"max_reencode": 4, "playout_max_ms": 20}); err == nil || *currentConfig().Video.PlayoutMaxMS != 0 {
+	if err := rpcSetVideoTuning(json.RawMessage(`{"max_reencode": 4, "playout_max_ms": 20}`)); err == nil || *currentConfig().Video.PlayoutMaxMS != 0 {
 		t.Fatal("invalid patch leaked")
 	}
 	restoreNativeVideo()

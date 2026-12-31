@@ -3,6 +3,7 @@ package kvm
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -408,4 +409,227 @@ func (s *Session) openSerialPort(d *webrtc.DataChannel) (serial.Port, error) {
 	}
 	port, portOwner = p, d
 	return p, nil
+}
+
+type DCPowerState struct {
+	IsOn         bool    `json:"isOn"`
+	Voltage      float64 `json:"voltage"`
+	Current      float64 `json:"current"`
+	Power        float64 `json:"power"`
+	RestoreState int     `json:"restoreState"`
+}
+
+func rpcGetDCPowerState() (DCPowerState, error) {
+	extensionMu.Lock()
+	defer extensionMu.Unlock()
+	return dcState, nil
+}
+
+func rpcSetDCPowerState(enabled bool) error {
+	logger.Info().Bool("enabled", enabled).Msg("Setting DC power state")
+	err := setDCPowerState(enabled)
+	if err != nil {
+		return fmt.Errorf("failed to set DC power state: %w", err)
+	}
+	return nil
+}
+
+func rpcSetDCRestoreState(state int) error {
+	logger.Info().Int("state", state).Msg("Setting DC restore state")
+	err := setDCRestoreState(state)
+	if err != nil {
+		return fmt.Errorf("failed to set DC restore state: %w", err)
+	}
+	return nil
+}
+
+func rpcGetActiveExtension() (string, error) {
+	return currentConfig().ActiveExtension, nil
+}
+
+func rpcSetActiveExtension(extensionId string) error {
+	switch extensionId {
+	case "", "dc-power", "serial-console":
+	default:
+		return fmt.Errorf("invalid extension: %q", extensionId)
+	}
+	extensionMu.Lock()
+	defer extensionMu.Unlock()
+	previous := currentConfig().ActiveExtension
+	if previous == extensionId {
+		return nil
+	}
+	if err := updateConfig(func(c *Config) error {
+		c.ActiveExtension = extensionId
+		return nil
+	}); err != nil {
+		return err
+	}
+	if previous == "dc-power" {
+		_ = unmountDCControl()
+	}
+	switch extensionId {
+	case "dc-power":
+		_ = mountDCControl()
+	}
+	return nil
+}
+
+func rpcSetATXPowerAction(action string) error {
+	var press func(time.Duration) error
+	duration := 200 * time.Millisecond
+	switch action {
+	case "power-short":
+		press = pressATXPowerButton
+	case "power-long":
+		press = pressATXPowerButton
+		duration = 5 * time.Second
+	case "reset":
+		press = pressATXResetButton
+	default:
+		return fmt.Errorf("invalid action: %s", action)
+	}
+	logger.Debug().Str("action", action).Msg("Executing ATX power action")
+	events.Note("power.request", action)
+	err := press(duration)
+	if err != nil {
+		events.Note("power.failed", action)
+	}
+	return err
+}
+
+type ATXState struct {
+	Power             bool `json:"power"`
+	HDD               bool `json:"hdd"`
+	ATXStateAvailable bool `json:"atxStateAvailable"`
+}
+
+type GPIOLine struct {
+	Chip       string `json:"chip"`
+	Line       int    `json:"line"`
+	ActiveHigh bool   `json:"active_high"`
+}
+
+type GPIOConfig struct {
+	Power    GPIOLine `json:"power"`
+	Reset    GPIOLine `json:"reset"`
+	PowerLED GPIOLine `json:"power_led"`
+	HDDLED   GPIOLine `json:"hdd_led"`
+}
+
+func rpcGetGPIOConfig() GPIOConfig { return currentConfig().GPIO }
+
+func rpcSetGPIOConfig(settings GPIOConfig) error {
+	return updateConfig(func(c *Config) error {
+		c.GPIO = settings
+		return nil
+	})
+}
+
+func rpcGetSerialPortPath() string { return currentConfig().Serial.PortPath }
+
+func rpcSetSerialPortPath(path string) error {
+	if err := updateConfig(func(c *Config) error {
+		c.Serial.PortPath = path
+		return nil
+	}); err != nil {
+		return err
+	}
+	closeSerialPort(nil)
+	return nil
+}
+
+type SerialSettings struct {
+	BaudRate string `json:"baudRate"`
+	DataBits string `json:"dataBits"`
+	StopBits string `json:"stopBits"`
+	Parity   string `json:"parity"`
+}
+
+func rpcGetSerialSettings() (SerialSettings, error) {
+	portLock.Lock()
+	defer portLock.Unlock()
+	settings := SerialSettings{
+		BaudRate: strconv.Itoa(serialPortMode.BaudRate),
+		DataBits: strconv.Itoa(serialPortMode.DataBits),
+		StopBits: "1",
+		Parity:   "none",
+	}
+
+	switch serialPortMode.StopBits {
+	case serial.OneStopBit:
+		settings.StopBits = "1"
+	case serial.OnePointFiveStopBits:
+		settings.StopBits = "1.5"
+	case serial.TwoStopBits:
+		settings.StopBits = "2"
+	}
+
+	switch serialPortMode.Parity {
+	case serial.NoParity:
+		settings.Parity = "none"
+	case serial.OddParity:
+		settings.Parity = "odd"
+	case serial.EvenParity:
+		settings.Parity = "even"
+	case serial.MarkParity:
+		settings.Parity = "mark"
+	case serial.SpaceParity:
+		settings.Parity = "space"
+	}
+
+	return settings, nil
+}
+
+func rpcSetSerialSettings(settings SerialSettings) error {
+	baudRate, err := strconv.Atoi(settings.BaudRate)
+	if err != nil {
+		return fmt.Errorf("invalid baud rate: %v", err)
+	}
+	dataBits, err := strconv.Atoi(settings.DataBits)
+	if err != nil {
+		return fmt.Errorf("invalid data bits: %v", err)
+	}
+
+	var stopBits serial.StopBits
+	switch settings.StopBits {
+	case "1":
+		stopBits = serial.OneStopBit
+	case "1.5":
+		stopBits = serial.OnePointFiveStopBits
+	case "2":
+		stopBits = serial.TwoStopBits
+	default:
+		return fmt.Errorf("invalid stop bits: %s", settings.StopBits)
+	}
+
+	var parity serial.Parity
+	switch settings.Parity {
+	case "none":
+		parity = serial.NoParity
+	case "odd":
+		parity = serial.OddParity
+	case "even":
+		parity = serial.EvenParity
+	case "mark":
+		parity = serial.MarkParity
+	case "space":
+		parity = serial.SpaceParity
+	default:
+		return fmt.Errorf("invalid parity: %s", settings.Parity)
+	}
+	portLock.Lock()
+	defer portLock.Unlock()
+	serialPortMode = &serial.Mode{
+		BaudRate: baudRate,
+		DataBits: dataBits,
+		StopBits: stopBits,
+		Parity:   parity,
+	}
+
+	if port != nil {
+		return port.SetMode(serialPortMode)
+	}
+
+	return nil
 }

@@ -2,52 +2,31 @@ package kvm
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"reflect"
-	"regexp"
-	"sort"
-	"strconv"
-	"strings"
-	"time"
 
 	"github.com/pion/webrtc/v4"
-	"github.com/rs/zerolog"
-	"go.bug.st/serial"
-
-	"github.com/134ARG/xkvm/internal/diagnostics"
-	"github.com/134ARG/xkvm/internal/hidrpc"
-	"github.com/134ARG/xkvm/internal/supervisor"
-	"github.com/134ARG/xkvm/internal/usbgadget"
 )
 
-// ansiRegex matches ANSI escape sequences for stripping from log output
-var ansiRegex = regexp.MustCompile(`[\x1b\x9b][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[a-zA-Z\d]*)*)?\x07)|(?:(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PRZcf-ntqry=><~]))`)
-
-// cleanLogOutput strips ANSI codes and unescapes newlines/tabs for readable output
-func cleanLogOutput(s string) string {
-	s = ansiRegex.ReplaceAllString(s, "")
-	s = strings.ReplaceAll(s, "\\n", "\n")
-	s = strings.ReplaceAll(s, "\\t", "\t")
-	return s
+type rpcRequest struct {
+	Version string          `json:"jsonrpc"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+	ID      json.RawMessage `json:"id"`
 }
 
-type JSONRPCRequest struct {
-	JSONRPC string         `json:"jsonrpc"`
-	Method  string         `json:"method"`
-	Params  map[string]any `json:"params,omitempty"`
-	ID      any            `json:"id,omitempty"`
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    string `json:"data,omitempty"`
 }
 
-type JSONRPCResponse struct {
-	JSONRPC string `json:"jsonrpc"`
-	Result  any    `json:"result,omitempty"`
-	Error   any    `json:"error,omitempty"`
-	ID      any    `json:"id"`
+type rpcResponse struct {
+	Version string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  *any            `json:"result,omitempty"` // successful void calls must encode result:null
+	Error   *rpcError       `json:"error,omitempty"`
 }
 
 type JSONRPCEvent struct {
@@ -56,906 +35,320 @@ type JSONRPCEvent struct {
 	Params  any    `json:"params,omitempty"`
 }
 
-func writeJSONRPCResponse(response JSONRPCResponse, session *Session) {
-	responseBytes, err := json.Marshal(response)
-	if err != nil {
-		jsonRpcLogger.Warn().Err(err).Msg("Error marshalling JSONRPC response")
+func (s *Session) sendRPC(message any) {
+	if s == nil {
 		return
 	}
-	err = session.RPCChannel.Load().SendText(string(responseBytes))
-	if err != nil {
-		jsonRpcLogger.Warn().Err(err).Msg("Error sending JSONRPC response")
+	ch := s.RPCChannel.Load()
+	if ch == nil || ch.ReadyState() != webrtc.DataChannelStateOpen {
 		return
+	}
+	data, err := json.Marshal(message)
+	if err == nil {
+		err = ch.SendText(string(data))
+	}
+	if err != nil {
+		jsonRpcLogger.Warn().Err(err).Msg("sending RPC message")
 	}
 }
 
-func writeJSONRPCEvent(event string, params any, session *Session) {
-	request := JSONRPCEvent{
-		JSONRPC: "2.0",
-		Method:  event,
-		Params:  params,
-	}
-	requestBytes, err := json.Marshal(request)
-	if err != nil {
-		jsonRpcLogger.Warn().Err(err).Msg("Error marshalling JSONRPC event")
-		return
-	}
-	if session == nil {
-		return
-	}
-	// A background update can outlive the initiating connection and run
-	// while its replacement is still opening the RPC channel.
-	channel := session.RPCChannel.Load()
-	if channel == nil {
-		jsonRpcLogger.Info().Msg("RPC channel not available")
-		return
-	}
-
-	requestString := string(requestBytes)
-	scopedLogger := jsonRpcLogger.With().
-		Str("data", requestString).
-		Logger()
-
-	scopedLogger.Trace().Msg("sending JSONRPC event")
-
-	err = channel.SendText(requestString)
-	if err != nil {
-		scopedLogger.Warn().Err(err).Msg("error sending JSONRPC event")
-		return
-	}
+func writeJSONRPCEvent(event string, params any, s *Session) {
+	s.sendRPC(JSONRPCEvent{JSONRPC: "2.0", Method: event, Params: params})
 }
 
-func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
-	var request JSONRPCRequest
-	err := json.Unmarshal(message.Data, &request)
-	if err != nil {
-		jsonRpcLogger.Warn().
-			Str("data", string(message.Data)).
-			Err(err).
-			Msg("Error unmarshalling JSONRPC request")
-
-		errorResponse := JSONRPCResponse{
-			JSONRPC: "2.0",
-			Error: map[string]any{
-				"code":    -32700,
-				"message": "Parse error",
-			},
-			ID: 0,
+func parseRPC(data []byte) (rpcRequest, *rpcError) {
+	var req rpcRequest
+	if err := json.Unmarshal(data, &req); err != nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			return rpcRequest{}, &rpcError{Code: -32700, Message: "Parse error"}
 		}
-		writeJSONRPCResponse(errorResponse, session)
-		return
+		return rpcRequest{}, &rpcError{Code: -32600, Message: "Invalid request"}
 	}
-
-	if getCurrentSession() != session {
-		return
+	// Unmarshal has validated JSON syntax. Preserve numeric IDs verbatim,
+	// including values that would lose precision in a float64.
+	if req.Version != "2.0" || req.Method == "" || !validRPCID(req.ID) {
+		return rpcRequest{}, &rpcError{Code: -32600, Message: "Invalid request"}
 	}
-	// Preserve wire order for legacy input, without serializing slower RPCs.
-	switch request.Method {
-	case "keyboardReport", "absMouseReport", "relMouseReport", "wheelReport":
-		dispatchRPC(request, session, true)
-	default:
-		go dispatchRPC(request, session, false)
-	}
+	return req, nil
 }
 
-func dispatchRPC(request JSONRPCRequest, session *Session, input bool) {
-	if getCurrentSession() != session {
+func validRPCID(id json.RawMessage) bool {
+	if len(id) == 0 {
+		return true
+	} // notification
+	switch id[0] {
+	case '{', '[', 't', 'f':
+		return false
+	}
+	return true // string, number or null
+}
+
+// The reliable RPC channel already delivers in order. Keep fallback input on
+// that path, queue config writes separately, and let slow calls run independently.
+func (s *Session) onRPCMessage(msg webrtc.DataChannelMessage) {
+	if !s.waitActive() {
 		return
 	}
-	scopedLogger := jsonRpcLogger.With().
-		Str("method", request.Method).
-		Interface("params", request.Params).
-		Interface("id", request.ID).Logger()
+	req, err := parseRPC(msg.Data)
+	if err != nil {
+		s.sendRPC(rpcResponse{Version: "2.0", Error: err})
+		return
+	}
+	s.routeRPC(req)
+}
 
-	scopedLogger.Trace().Msg("Received RPC request")
-	t := time.Now()
-
-	handler, ok := rpcHandlers[request.Method]
+func (s *Session) routeRPC(req rpcRequest) {
+	method, ok := rpcHandlers[req.Method]
 	if !ok {
-		errorResponse := JSONRPCResponse{
-			JSONRPC: "2.0",
-			Error: map[string]any{
-				"code":    -32601,
-				"message": "Method not found",
-			},
-			ID: request.ID,
+		s.reply(req, nil, &rpcError{Code: -32601, Message: "Method not found"})
+		return
+	}
+	switch method.mode {
+	case rpcInput:
+		s.runRPC(req, method)
+	case rpcWrite:
+		select {
+		case s.rpcWrites <- req:
+		case <-s.done:
+		default:
+			s.reply(req, nil, &rpcError{Code: -32004, Message: "Configuration queue full"})
 		}
-		writeJSONRPCResponse(errorResponse, session)
-		return
+	default:
+		go s.runRPC(req, method)
 	}
+}
 
-	if input && !session.beginInput() {
-		return
-	}
-	result, err := callRPCHandler(scopedLogger, handler, request.Params)
-	if input {
-		session.endInput()
-	}
-	if err != nil {
-		scopedLogger.Error().Err(err).Msg("Error calling RPC handler")
-		errorResponse := JSONRPCResponse{
-			JSONRPC: "2.0",
-			Error: map[string]any{
-				"code":    -32603,
-				"message": "Internal error",
-				"data":    err.Error(),
-			},
-			ID: request.ID,
+func (s *Session) runRPCWrites() {
+	for {
+		select {
+		case <-s.done:
+			return
+		case req := <-s.rpcWrites:
+			s.runRPC(req, rpcHandlers[req.Method])
 		}
-		writeJSONRPCResponse(errorResponse, session)
+	}
+}
+
+func (s *Session) runRPC(req rpcRequest, method rpcMethod) {
+	if getCurrentSession() != s {
 		return
 	}
-
-	scopedLogger.Trace().Dur("duration", time.Since(t)).Interface("result", result).Msg("RPC handler returned")
-
-	response := JSONRPCResponse{
-		JSONRPC: "2.0",
-		Result:  result,
-		ID:      request.ID,
+	if method.mode == rpcInput && !s.beginInput() {
+		return
 	}
-	writeJSONRPCResponse(response, session)
-}
-
-func rpcGetDeviceID() (string, error) {
-	return GetDeviceID(), nil
-}
-
-func rpcGetEDID() (string, error) {
-	resp, err := nativeInstance.VideoGetEDID()
-	if err != nil {
-		return "", err
+	result, err := method.invoke(req.Params)
+	if method.mode == rpcInput {
+		s.endInput()
 	}
-	return resp, nil
+	s.reply(req, result, err)
 }
 
-func rpcSetEDID(edid string) error {
-	if edid == "" {
-		logger.Info().Msg("Restoring EDID to default")
-	} else {
-		logger.Info().Str("edid", edid).Msg("Setting EDID")
+func (s *Session) reply(req rpcRequest, result any, err *rpcError) {
+	// No response to notifications or retired peers.
+	if len(req.ID) == 0 || getCurrentSession() != s {
+		return
 	}
-	return updateDeviceConfig(func(next *Config) error {
-		next.Video.EDID = edid
-		return nil
-	}, func(c *Config) error { return nativeInstance.VideoSetEDID(c.Video.EDID) })
+	resp := rpcResponse{Version: "2.0", ID: req.ID, Error: err}
+	if err == nil {
+		resp.Result = &result
+	}
+	s.sendRPC(resp)
 }
 
-func rpcGetVideoLogStatus() (string, error) {
-	return nativeInstance.VideoLogStatus()
+type rpcMode uint8
+
+const (
+	rpcAsync rpcMode = iota // queries and independent operations
+	rpcWrite                // serialized config changes
+	rpcInput                // ordered, protected by the USB ownership lock
+)
+
+type rpcParams map[string]json.RawMessage
+type rpcCall func(rpcParams) (any, error)
+type rpcMethod struct {
+	mode rpcMode
+	call rpcCall
 }
 
-func rpcGetTLSState() TLSState {
-	return getTLSState()
-}
+var errInvalidParams = errors.New("invalid parameters")
 
-func rpcSetTLSState(state TLSState) error {
-	return setTLSState(state)
-}
-
-// The on-disk loader ignores extra keys, but RPC writes must not silently
-// zero a device setting when the caller uses a different field layout.
-func decodeRPCFields(data []byte, dst any) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(dst)
-}
-
-type RPCHandler struct {
-	Func   any
-	Params []string
-}
-
-// call the handler but recover from a panic to ensure our RPC thread doesn't collapse on malformed calls
-func callRPCHandler(logger zerolog.Logger, handler RPCHandler, params map[string]any) (result any, err error) {
-	// Use defer to recover from a panic
+func (m rpcMethod) invoke(raw json.RawMessage) (result any, failure *rpcError) {
 	defer func() {
 		if r := recover(); r != nil {
-			// Convert the panic to an error
-			if e, ok := r.(error); ok {
-				err = e
-			} else {
-				err = fmt.Errorf("panic occurred: %v", r)
-			}
+			jsonRpcLogger.Error().Interface("panic", r).Msg("RPC handler panic")
+			failure = &rpcError{Code: -32603, Message: "Internal error"}
 		}
 	}()
-
-	// Call the handler
-	result, err = riskyCallRPCHandler(logger, handler, params)
-	return result, err // do not combine these two lines into one, as it breaks the above defer function's setting of err
+	var params rpcParams
+	if len(raw) != 0 {
+		if err := json.Unmarshal(raw, &params); err != nil || params == nil {
+			return nil, &rpcError{Code: -32602, Message: "Invalid params", Data: "expected named parameters"}
+		}
+	}
+	result, err := m.call(params)
+	if errors.Is(err, errInvalidParams) {
+		return nil, &rpcError{Code: -32602, Message: "Invalid params", Data: err.Error()}
+	}
+	if err != nil {
+		return nil, &rpcError{Code: -32000, Message: "Operation failed", Data: err.Error()}
+	}
+	return result, nil
 }
 
-func riskyCallRPCHandler(logger zerolog.Logger, handler RPCHandler, params map[string]any) (any, error) {
-	handlerValue := reflect.ValueOf(handler.Func)
-	handlerType := handlerValue.Type()
-
-	if handlerType.Kind() != reflect.Func {
-		return nil, errors.New("handler is not a function")
+// Keep the original JSON until the registered Go type is known. Do not
+// coerce numbers or silently accept misspelled device settings.
+func decodeRPCFields(raw json.RawMessage, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("%w: %v", errInvalidParams, err)
 	}
+	return nil
+}
 
-	numParams := handlerType.NumIn()
-	paramNames := handler.Params // Get the parameter names from the RPCHandler
+type rpcField struct {
+	name string
+	dst  any
+}
 
-	if len(paramNames) != numParams {
-		err := fmt.Errorf("mismatch between handler parameters (%d) and defined parameter names (%d)", numParams, len(paramNames))
-		logger.Error().Strs("paramNames", paramNames).Err(err).Msg("Cannot call RPC handler")
-		return nil, err
+func (p rpcParams) bind(fields ...rpcField) error {
+	if len(p) != len(fields) {
+		return fmt.Errorf("%w: expected %d named parameters", errInvalidParams, len(fields))
 	}
+	for _, f := range fields {
+		v, ok := p[f.name]
+		if !ok || bytes.Equal(v, []byte("null")) {
+			return fmt.Errorf("%w: missing %s", errInvalidParams, f.name)
+		}
+		if err := decodeRPCFields(v, f.dst); err != nil {
+			return fmt.Errorf("%s: %w", f.name, err)
+		}
+	}
+	return nil
+}
 
-	args := make([]reflect.Value, numParams)
-
-	for i := range numParams {
-		paramType := handlerType.In(i)
-		paramName := paramNames[i]
-		paramValue, ok := params[paramName]
-		if !ok {
-			err := fmt.Errorf("missing parameter: %s", paramName)
-			logger.Error().Err(err).Msg("Cannot marshal arguments for RPC handler")
+func query[R any](fn func() (R, error)) rpcCall {
+	return func(p rpcParams) (any, error) {
+		if err := p.bind(); err != nil {
 			return nil, err
 		}
-
-		convertedValue := reflect.ValueOf(paramValue)
-		if !convertedValue.Type().ConvertibleTo(paramType) {
-			if paramType.Kind() == reflect.Slice && (convertedValue.Kind() == reflect.Slice || convertedValue.Kind() == reflect.Array) {
-				newSlice := reflect.MakeSlice(paramType, convertedValue.Len(), convertedValue.Len())
-				for j := 0; j < convertedValue.Len(); j++ {
-					elemValue := convertedValue.Index(j)
-					if elemValue.Kind() == reflect.Interface {
-						elemValue = elemValue.Elem()
-					}
-					if !elemValue.Type().ConvertibleTo(paramType.Elem()) {
-						// Handle float64 to uint8 conversion
-						if elemValue.Kind() == reflect.Float64 && paramType.Elem().Kind() == reflect.Uint8 {
-							intValue := int(elemValue.Float())
-							if intValue < 0 || intValue > 255 {
-								return nil, fmt.Errorf("value out of range for uint8: %v for parameter %s", intValue, paramName)
-							}
-							newSlice.Index(j).SetUint(uint64(intValue))
-						} else {
-							fromType := elemValue.Type()
-							toType := paramType.Elem()
-							return nil, fmt.Errorf("invalid element type in slice for parameter %s: from %v to %v", paramName, fromType, toType)
-						}
-					} else {
-						newSlice.Index(j).Set(elemValue.Convert(paramType.Elem()))
-					}
-				}
-				args[i] = newSlice
-			} else if paramType.Kind() == reflect.Struct && convertedValue.Kind() == reflect.Map {
-				jsonData, err := json.Marshal(convertedValue.Interface())
-				if err != nil {
-					return nil, fmt.Errorf("failed to marshal map to JSON: %v for parameter %s", err, paramName)
-				}
-
-				newStruct := reflect.New(paramType).Interface()
-				if err := decodeRPCFields(jsonData, newStruct); err != nil {
-					return nil, fmt.Errorf("failed to unmarshal JSON into struct: %v for parameter %s", err, paramName)
-				}
-				args[i] = reflect.ValueOf(newStruct).Elem()
-			} else {
-				return nil, fmt.Errorf("invalid parameter type for: %s, type: %s", paramName, paramType.Kind())
-			}
-		} else {
-			args[i] = convertedValue.Convert(paramType)
-		}
+		return fn()
 	}
+}
 
-	logger.Trace().Msg("Calling RPC handler")
-	results := handlerValue.Call(args)
+func value[R any](fn func() R) rpcCall {
+	return query(func() (R, error) { return fn(), nil })
+}
 
-	if len(results) == 0 {
-		return nil, nil
-	}
+func action(fn func() error) rpcCall {
+	return query(func() (any, error) { return nil, fn() })
+}
 
-	if len(results) == 1 {
-		if ok, err := asError(results[0]); ok {
+func withArg[A, R any](name string, fn func(A) (R, error)) rpcCall {
+	return func(p rpcParams) (any, error) {
+		var a A
+		if err := p.bind(rpcField{name, &a}); err != nil {
 			return nil, err
 		}
-		return results[0].Interface(), nil
+		return fn(a)
 	}
+}
 
-	if len(results) == 2 {
-		if ok, err := asError(results[1]); ok {
-			if err != nil {
-				return nil, err
-			}
+func command[A any](name string, fn func(A) error) rpcCall {
+	return withArg(name, func(a A) (any, error) { return nil, fn(a) })
+}
+
+func pair[A, B any](first, second string, fn func(A, B) error) rpcCall {
+	return func(p rpcParams) (any, error) {
+		var a A
+		var b B
+		if err := p.bind(rpcField{first, &a}, rpcField{second, &b}); err != nil {
+			return nil, err
 		}
-		return results[0].Interface(), nil
-	}
-
-	return nil, fmt.Errorf("too many return values from handler: %d", len(results))
-}
-
-func asError(value reflect.Value) (bool, error) {
-	if value.Type().Implements(reflect.TypeOf((*error)(nil)).Elem()) {
-		if value.IsNil() {
-			return true, nil
-		}
-		return true, value.Interface().(error)
-	}
-	return false, nil
-}
-
-func rpcGetUsbEmulationState() (bool, error) {
-	return gadget.IsUDCBound()
-}
-
-func rpcSetUsbEmulationState(enabled bool) error {
-	if enabled {
-		return events.USBChange("usb.enabled", gadget.BindUDC)
-	} else {
-		return events.USBChange("usb.disabled", gadget.UnbindUDC)
+		return nil, fn(a, b)
 	}
 }
 
-func rpcGetUsbConfig() (usbgadget.Config, error) {
-	return currentConfig().USB.Identity, nil
-}
-
-func rpcSetUsbConfig(usbConfig usbgadget.Config) error {
-	return updateUSB(func(c *Config) error {
-		c.USB.Identity = usbConfig
-		return nil
-	})
-}
-
-func rpcResetConfig() error {
-	if err := updateConfig(func(c *Config) error {
-		*c = getDefaultConfig()
-		return nil
-	}); err != nil {
-		return fmt.Errorf("failed to reset config: %w", err)
-	}
-
-	logger.Info().Msg("Configuration reset to default")
-	return nil
-}
-
-func rpcGetDiagnostics() (string, error) {
-	var sb strings.Builder
-
-	// Section 1: Application log (last.log) - last 500 lines
-	sb.WriteString("=== APPLICATION LOG ===\n")
-	if data, err := os.ReadFile(supervisor.AppLogPath); err == nil {
-		content := cleanLogOutput(string(data))
-		lines := strings.Split(content, "\n")
-		if len(lines) > 500 {
-			content = "... (truncated, showing last 500 lines)\n" + strings.Join(lines[len(lines)-500:], "\n")
-		}
-		sb.WriteString(content)
-	} else {
-		fmt.Fprintf(&sb, "Error reading log: %v\n", err)
-	}
-	sb.WriteString("\n\n")
-
-	// Collect diagnostics to a buffer (not to last.log)
-	var diagBuf strings.Builder
-	diag := diagnostics.New(diagnostics.Options{
-		Writer:         &diagBuf,
-		GetSessionInfo: sessionDiagnostics,
-	})
-	diag.LogAll("download")
-
-	// Section 2: System diagnostics
-	sb.WriteString("=== SYSTEM DIAGNOSTICS ===\n")
-	sb.WriteString(diagBuf.String())
-	sb.WriteString("\n")
-
-	// Section 3: Last crash log
-	lastCrashPath := filepath.Join(supervisor.ErrorDumpDir, supervisor.ErrorDumpLastFile)
-	sb.WriteString("=== LAST CRASH LOG ===\n")
-	if data, err := os.ReadFile(lastCrashPath); err == nil {
-		sb.WriteString(cleanLogOutput(string(data)))
-	} else {
-		fmt.Fprintf(&sb, "No crash log found: %v\n", err)
-	}
-	sb.WriteString("\n\n")
-
-	// Section 4: Recent crash dumps (excluding last-crash.log)
-	sb.WriteString("=== RECENT CRASH DUMPS ===\n")
-	if entries, err := os.ReadDir(supervisor.ErrorDumpDir); err == nil {
-		type fileInfo struct {
-			name    string
-			modTime time.Time
-		}
-		var crashFiles []fileInfo
-		for _, entry := range entries {
-			if entry.IsDir() || entry.Name() == supervisor.ErrorDumpLastFile {
-				continue
-			}
-			// Match xkvm-*.log pattern
-			if !strings.HasPrefix(entry.Name(), "xkvm-") || !strings.HasSuffix(entry.Name(), ".log") {
-				continue
-			}
-			info, err := entry.Info()
-			if err != nil {
-				continue
-			}
-			crashFiles = append(crashFiles, fileInfo{name: entry.Name(), modTime: info.ModTime()})
-		}
-		// Sort by modification time (newest first)
-		sort.Slice(crashFiles, func(i, j int) bool {
-			return crashFiles[i].modTime.After(crashFiles[j].modTime)
-		})
-
-		// Take 12 most recent crash dumps
-		if len(crashFiles) > 12 {
-			crashFiles = crashFiles[:12]
-		}
-
-		for i, cf := range crashFiles {
-			fmt.Fprintf(&sb, "--- %s ---\n", cf.name)
-			crashPath := filepath.Join(supervisor.ErrorDumpDir, cf.name)
-			if data, err := os.ReadFile(crashPath); err == nil {
-				content := cleanLogOutput(string(data))
-				// First file is full, rest are last 50 lines
-				if i > 0 {
-					lines := strings.Split(content, "\n")
-					if len(lines) > 100 {
-						content = "... (truncated)\n" + strings.Join(lines[len(lines)-50:], "\n")
-					}
-				}
-				sb.WriteString(content)
-			} else {
-				fmt.Fprintf(&sb, "Error reading: %v\n", err)
-			}
-			sb.WriteString("\n")
-		}
-		if len(crashFiles) == 0 {
-			sb.WriteString("No crash dumps found\n")
-		}
-	} else {
-		fmt.Fprintf(&sb, "Error reading crash directory: %v\n", err)
-	}
-	sb.WriteString("\n")
-
-	// Section 5: Configuration
-	sb.WriteString("=== CONFIGURATION ===\n")
-	if data, err := os.ReadFile(configPath); err == nil {
-		sb.WriteString(string(data))
-	} else {
-		fmt.Fprintf(&sb, "Error reading config: %v\n", err)
-	}
-	sb.WriteString("\n")
-
-	return sb.String(), nil
-}
-
-type DCPowerState struct {
-	IsOn         bool    `json:"isOn"`
-	Voltage      float64 `json:"voltage"`
-	Current      float64 `json:"current"`
-	Power        float64 `json:"power"`
-	RestoreState int     `json:"restoreState"`
-}
-
-func rpcGetDCPowerState() (DCPowerState, error) {
-	extensionMu.Lock()
-	defer extensionMu.Unlock()
-	return dcState, nil
-}
-
-func rpcSetDCPowerState(enabled bool) error {
-	logger.Info().Bool("enabled", enabled).Msg("Setting DC power state")
-	err := setDCPowerState(enabled)
-	if err != nil {
-		return fmt.Errorf("failed to set DC power state: %w", err)
-	}
-	return nil
-}
-
-func rpcSetDCRestoreState(state int) error {
-	logger.Info().Int("state", state).Msg("Setting DC restore state")
-	err := setDCRestoreState(state)
-	if err != nil {
-		return fmt.Errorf("failed to set DC restore state: %w", err)
-	}
-	return nil
-}
-
-func rpcGetActiveExtension() (string, error) {
-	return currentConfig().ActiveExtension, nil
-}
-
-func rpcSetActiveExtension(extensionId string) error {
-	switch extensionId {
-	case "", "dc-power", "serial-console":
-	default:
-		return fmt.Errorf("invalid extension: %q", extensionId)
-	}
-	extensionMu.Lock()
-	defer extensionMu.Unlock()
-	previous := currentConfig().ActiveExtension
-	if previous == extensionId {
-		return nil
-	}
-	if err := updateConfig(func(c *Config) error {
-		c.ActiveExtension = extensionId
-		return nil
-	}); err != nil {
-		return err
-	}
-	if previous == "dc-power" {
-		_ = unmountDCControl()
-	}
-	switch extensionId {
-	case "dc-power":
-		_ = mountDCControl()
-	}
-	return nil
-}
-
-func rpcSetATXPowerAction(action string) error {
-	var press func(time.Duration) error
-	duration := 200 * time.Millisecond
-	switch action {
-	case "power-short":
-		press = pressATXPowerButton
-	case "power-long":
-		press = pressATXPowerButton
-		duration = 5 * time.Second
-	case "reset":
-		press = pressATXResetButton
-	default:
-		return fmt.Errorf("invalid action: %s", action)
-	}
-	logger.Debug().Str("action", action).Msg("Executing ATX power action")
-	events.Note("power.request", action)
-	err := press(duration)
-	if err != nil {
-		events.Note("power.failed", action)
-	}
-	return err
-}
-
-type ATXState struct {
-	Power             bool `json:"power"`
-	HDD               bool `json:"hdd"`
-	ATXStateAvailable bool `json:"atxStateAvailable"`
-}
-
-func rpcGetATXState() (ATXState, error) {
-	return currentATXState(), nil
-}
-
-type GPIOLine struct {
-	Chip       string `json:"chip"`
-	Line       int    `json:"line"`
-	ActiveHigh bool   `json:"active_high"`
-}
-
-type GPIOConfig struct {
-	Power    GPIOLine `json:"power"`
-	Reset    GPIOLine `json:"reset"`
-	PowerLED GPIOLine `json:"power_led"`
-	HDDLED   GPIOLine `json:"hdd_led"`
-}
-
-func rpcGetGPIOChips() ([]HardwarePort, error) {
-	return discoverGPIOChips(), nil
-}
-
-func rpcGetGPIOChipLines(chip string) (int, error) {
-	return getGPIOChipLineCount(chip)
-}
-
-func rpcGetGPIOConfig() (GPIOConfig, error) {
-	return currentConfig().GPIO, nil
-}
-
-func rpcSetGPIOConfig(settings GPIOConfig) error {
-	return updateConfig(func(c *Config) error {
-		c.GPIO = settings
-		return nil
-	})
-}
-
-func rpcGetSerialPorts() ([]HardwarePort, error) {
-	return discoverSerialPorts(), nil
-}
-
-func rpcGetSerialPortPath() (string, error) {
-	return currentConfig().Serial.PortPath, nil
-}
-
-func rpcSetSerialPortPath(path string) error {
-	if err := updateConfig(func(c *Config) error {
-		c.Serial.PortPath = path
-		return nil
-	}); err != nil {
-		return err
-	}
-	closeSerialPort(nil)
-	return nil
-}
-
-type SerialSettings struct {
-	BaudRate string `json:"baudRate"`
-	DataBits string `json:"dataBits"`
-	StopBits string `json:"stopBits"`
-	Parity   string `json:"parity"`
-}
-
-func rpcGetSerialSettings() (SerialSettings, error) {
-	portLock.Lock()
-	defer portLock.Unlock()
-	settings := SerialSettings{
-		BaudRate: strconv.Itoa(serialPortMode.BaudRate),
-		DataBits: strconv.Itoa(serialPortMode.DataBits),
-		StopBits: "1",
-		Parity:   "none",
-	}
-
-	switch serialPortMode.StopBits {
-	case serial.OneStopBit:
-		settings.StopBits = "1"
-	case serial.OnePointFiveStopBits:
-		settings.StopBits = "1.5"
-	case serial.TwoStopBits:
-		settings.StopBits = "2"
-	}
-
-	switch serialPortMode.Parity {
-	case serial.NoParity:
-		settings.Parity = "none"
-	case serial.OddParity:
-		settings.Parity = "odd"
-	case serial.EvenParity:
-		settings.Parity = "even"
-	case serial.MarkParity:
-		settings.Parity = "mark"
-	case serial.SpaceParity:
-		settings.Parity = "space"
-	}
-
-	return settings, nil
-}
-
-func rpcSetSerialSettings(settings SerialSettings) error {
-	baudRate, err := strconv.Atoi(settings.BaudRate)
-	if err != nil {
-		return fmt.Errorf("invalid baud rate: %v", err)
-	}
-	dataBits, err := strconv.Atoi(settings.DataBits)
-	if err != nil {
-		return fmt.Errorf("invalid data bits: %v", err)
-	}
-
-	var stopBits serial.StopBits
-	switch settings.StopBits {
-	case "1":
-		stopBits = serial.OneStopBit
-	case "1.5":
-		stopBits = serial.OnePointFiveStopBits
-	case "2":
-		stopBits = serial.TwoStopBits
-	default:
-		return fmt.Errorf("invalid stop bits: %s", settings.StopBits)
-	}
-
-	var parity serial.Parity
-	switch settings.Parity {
-	case "none":
-		parity = serial.NoParity
-	case "odd":
-		parity = serial.OddParity
-	case "even":
-		parity = serial.EvenParity
-	case "mark":
-		parity = serial.MarkParity
-	case "space":
-		parity = serial.SpaceParity
-	default:
-		return fmt.Errorf("invalid parity: %s", settings.Parity)
-	}
-	portLock.Lock()
-	defer portLock.Unlock()
-	serialPortMode = &serial.Mode{
-		BaudRate: baudRate,
-		DataBits: dataBits,
-		StopBits: stopBits,
-		Parity:   parity,
-	}
-
-	if port != nil {
-		return port.SetMode(serialPortMode)
-	}
-
-	return nil
-}
-
-func rpcGetUsbDevices() (usbgadget.Devices, error) {
-	return currentConfig().USB.Devices, nil
-}
-
-func rpcSetUsbDevices(usbDevices usbgadget.Devices) error {
-	return updateUSB(func(c *Config) error {
-		c.USB.Devices = usbDevices
-		return nil
-	})
-}
-
-func rpcGetKeyboardLayout() (string, error) {
-	return currentConfig().Keyboard.Layout, nil
-}
-
-func rpcSetKeyboardLayout(layout string) error {
-	return updateConfig(func(c *Config) error {
-		c.Keyboard.Layout = layout
-		return nil
-	})
-}
-
-func getKeyboardMacros() (any, error) {
-	return cloneMacros(currentConfig().Keyboard.Macros), nil
-}
-
-type KeyboardMacrosParams struct {
-	Macros []KeyboardMacro `json:"macros"`
-}
-
-func setKeyboardMacros(params KeyboardMacrosParams) error {
-	if params.Macros == nil || len(params.Macros) > MaxMacrosPerDevice {
-		return fmt.Errorf("expected up to %d keyboard macros", MaxMacrosPerDevice)
-	}
-	macros := cloneMacros(params.Macros)
-	for i := range macros {
-		macro := &macros[i]
-		if macro.ID == "" {
-			macro.ID = fmt.Sprintf("macro-%d", time.Now().UnixNano())
-		}
-		if err := macro.Validate(); err != nil {
-			return fmt.Errorf("invalid macro at index %d: %w", i, err)
-		}
-	}
-	return updateConfig(func(c *Config) error { c.Keyboard.Macros = macros; return nil })
-}
-
-func rpcGetLocalLoopbackOnly() (bool, error) {
-	return currentConfig().Web.LoopbackOnly, nil
-}
-
-func rpcSetLocalLoopbackOnly(enabled bool) error {
-	return updateConfig(func(c *Config) error {
-		c.Web.LoopbackOnly = enabled
-		return nil
-	})
-}
-
-// Only the ordered keyboard queue starts macros. The separate cancel queue
-// can interrupt a delay, and retiring this session cancels the same context.
-func (s *Session) executeKeyboardMacro(macro []hidrpc.KeyboardMacroStep) error {
-	if !s.beginInput() {
-		return context.Canceled
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.macroMu.Lock()
-	s.macroCancel = cancel
-	s.macroMu.Unlock()
-	s.endInput()
-	defer func() {
-		cancel()
-		s.macroMu.Lock()
-		s.macroCancel = nil
-		s.macroMu.Unlock()
-	}()
-	s.reportHidRPCKeyboardMacroState(hidrpc.KeyboardMacroState{State: true, IsPaste: true})
-	defer s.reportHidRPCKeyboardMacroState(hidrpc.KeyboardMacroState{IsPaste: true})
-	for _, step := range macro {
-		if !s.beginInput() {
-			return context.Canceled
-		}
-		err := ctx.Err()
-		if err == nil {
-			err = rpcKeyboardReport(step.Modifier, step.Keys)
-		}
-		s.endInput()
-		if err != nil && ctx.Err() == nil {
-			return err
-		}
-		select {
-		case <-time.After(time.Duration(step.Delay) * time.Millisecond):
-		case <-ctx.Done():
-			if s.beginInput() {
-				_ = rpcKeyboardReport(0, keyboardClearStateKeys)
-				s.endInput()
-			}
-			return ctx.Err()
-		}
-	}
-	return nil
-}
-
-var keyboardClearStateKeys = make([]byte, hidrpc.HidKeyBufferSize)
-
-var rpcHandlers = map[string]RPCHandler{
-
-	"getHostEvents":      {Func: rpcGetHostEvents, Params: []string{"query"}},
-	"setHostEventConfig": {Func: rpcSetHostEventConfig, Params: []string{"settings"}},
-	"getDeviceID":        {Func: rpcGetDeviceID},
-	"getNetworkState":    {Func: rpcGetNetworkState},
-
-	"getKeyboardLedState": {Func: rpcGetKeyboardLedState},
-	"getKeyDownState":     {Func: rpcGetKeysDownState},
-	"keyboardReport":      {Func: rpcKeyboardReport, Params: []string{"modifier", "keys"}},
-
-	"absMouseReport": {Func: rpcAbsMouseReport, Params: []string{"x", "y", "buttons"}},
-	"relMouseReport": {Func: rpcRelMouseReport, Params: []string{"dx", "dy", "buttons"}},
-	"wheelReport":    {Func: rpcWheelReport, Params: []string{"wheelY"}},
-	"getVideoState":  {Func: rpcGetVideoState},
-
-	"unmountImage": {Func: rpcUnmountImage},
-
-	"setJigglerState": {Func: rpcSetJigglerState, Params: []string{"enabled"}},
-
-	"setJigglerConfig": {Func: rpcSetJigglerConfig, Params: []string{"jigglerConfig"}},
-	"getJigglerConfig": {Func: rpcGetJigglerConfig},
-	"getTimezones":     {Func: rpcGetTimezones},
-
-	"setVideoTuning": {Func: rpcSetVideoTuning, Params: []string{"settings"}},
-
-	"getEDID":           {Func: rpcGetEDID},
-	"setEDID":           {Func: rpcSetEDID, Params: []string{"edid"}},
-	"getVideoLogStatus": {Func: rpcGetVideoLogStatus},
-
-	"checkBackendUpdate":     {Func: rpcCheckBackendUpdate},
-	"getBackendUpdateStatus": {Func: rpcGetBackendUpdateStatus},
-	"tryUpdateBackend":       {Func: rpcTryUpdateBackend},
-	"cancelBackendUpdate":    {Func: rpcCancelBackendUpdate},
-
-	"getTLSState": {Func: rpcGetTLSState},
-	"setTLSState": {Func: rpcSetTLSState, Params: []string{"state"}},
-
-	"getUsbEmulationState": {Func: rpcGetUsbEmulationState},
-	"setUsbEmulationState": {Func: rpcSetUsbEmulationState, Params: []string{"enabled"}},
-	"getUsbConfig":         {Func: rpcGetUsbConfig},
-	"setUsbConfig":         {Func: rpcSetUsbConfig, Params: []string{"usbConfig"}},
-
-	"getVirtualMediaState":   {Func: rpcGetVirtualMediaState},
-	"getStorageSpace":        {Func: rpcGetStorageSpace},
-	"mountWithHTTP":          {Func: rpcMountWithHTTP, Params: []string{"url", "mode"}},
-	"mountWithStorage":       {Func: rpcMountWithStorage, Params: []string{"filename", "mode"}},
-	"listStorageFiles":       {Func: rpcListStorageFiles},
-	"deleteStorageFile":      {Func: rpcDeleteStorageFile, Params: []string{"filename"}},
-	"startStorageFileUpload": {Func: rpcStartStorageFileUpload, Params: []string{"filename", "size"}},
-	"resetConfig":            {Func: rpcResetConfig},
-	"getDCPowerState":        {Func: rpcGetDCPowerState},
-	"setDCPowerState":        {Func: rpcSetDCPowerState, Params: []string{"enabled"}},
-	"setDCRestoreState":      {Func: rpcSetDCRestoreState, Params: []string{"state"}},
-	"getActiveExtension":     {Func: rpcGetActiveExtension},
-	"setActiveExtension":     {Func: rpcSetActiveExtension, Params: []string{"extensionId"}},
-	"getATXState":            {Func: rpcGetATXState},
-	"setATXPowerAction":      {Func: rpcSetATXPowerAction, Params: []string{"action"}},
-	"getGPIOChips":           {Func: rpcGetGPIOChips},
-	"getGPIOChipLines":       {Func: rpcGetGPIOChipLines, Params: []string{"chip"}},
-	"getGPIOConfig":          {Func: rpcGetGPIOConfig},
-	"setGPIOConfig":          {Func: rpcSetGPIOConfig, Params: []string{"gpioConfig"}},
-	"getSensorChips":         {Func: rpcGetSensorChips},
-	"getSensorConfig":        {Func: rpcGetSensorConfig},
-	"setSensorConfig":        {Func: rpcSetSensorConfig, Params: []string{"sensorConfig"}},
-	"getEnvironmentMetrics":  {Func: rpcGetEnvironmentMetrics},
-	"getVFDConfig":           {Func: rpcGetVFDConfig},
-	"setVFDConfig":           {Func: rpcSetVFDConfig, Params: []string{"vfdConfig"}},
-	"getHostMetrics":         {Func: currentHostMetrics},
-	"getHostMetricsConfig":   {Func: rpcGetHostMetricsConfig},
-	"setHostMetricsConfig":   {Func: rpcSetHostMetricsConfig, Params: []string{"settings"}},
-	"getPWMChips":            {Func: rpcGetPWMChips},
-	"getVUConfig":            {Func: rpcGetVUConfig},
-	"setVUConfig":            {Func: rpcSetVUConfig, Params: []string{"vuConfig"}},
-	"getSerialPorts":         {Func: rpcGetSerialPorts},
-	"getSerialPortPath":      {Func: rpcGetSerialPortPath},
-	"setSerialPortPath":      {Func: rpcSetSerialPortPath, Params: []string{"path"}},
-	"getSerialSettings":      {Func: rpcGetSerialSettings},
-	"setSerialSettings":      {Func: rpcSetSerialSettings, Params: []string{"settings"}},
-	"getUsbDevices":          {Func: rpcGetUsbDevices},
-	"setUsbDevices":          {Func: rpcSetUsbDevices, Params: []string{"devices"}},
-
-	"getKeyboardLayout":    {Func: rpcGetKeyboardLayout},
-	"setKeyboardLayout":    {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},
-	"getKeyboardMacros":    {Func: getKeyboardMacros},
-	"setKeyboardMacros":    {Func: setKeyboardMacros, Params: []string{"params"}},
-	"getLocalLoopbackOnly": {Func: rpcGetLocalLoopbackOnly},
-	"setLocalLoopbackOnly": {Func: rpcSetLocalLoopbackOnly, Params: []string{"enabled"}},
-	"getPublicIPAddresses": {Func: rpcGetPublicIPAddresses, Params: []string{"refresh"}},
-
-	"getDiagnostics": {Func: rpcGetDiagnostics},
+var rpcHandlers = map[string]rpcMethod{
+	"getDeviceID":          {rpcAsync, value(GetDeviceID)},
+	"getNetworkState":      {rpcAsync, value(rpcGetNetworkState)},
+	"getPublicIPAddresses": {rpcAsync, query(rpcGetPublicIPAddresses)},
+	"getHostEvents":        {rpcAsync, withArg("query", rpcGetHostEvents)},
+	"setHostEventConfig":   {rpcWrite, withArg("settings", rpcSetHostEventConfig)},
+	"getDiagnostics":       {rpcAsync, query(rpcGetDiagnostics)},
+	"resetConfig":          {rpcWrite, action(rpcResetConfig)},
+	"getTLSState":          {rpcAsync, value(getTLSState)},
+	"setTLSState":          {rpcWrite, command("state", setTLSState)},
+	"getLocalLoopbackOnly": {rpcAsync, value(rpcGetLocalLoopbackOnly)},
+	"setLocalLoopbackOnly": {rpcWrite, command("enabled", rpcSetLocalLoopbackOnly)},
+
+	"getKeyboardLedState": {rpcAsync, value(rpcGetKeyboardLedState)},
+	"getKeyDownState":     {rpcAsync, value(rpcGetKeysDownState)},
+	"keyboardReport":      {rpcInput, keyboardReport},
+	"absMouseReport":      {rpcInput, mouseReport("x", "y", rpcAbsMouseReport)},
+	"relMouseReport":      {rpcInput, mouseReport("dx", "dy", rpcRelMouseReport)},
+	"wheelReport":         {rpcInput, command("wheelY", rpcWheelReport)},
+	"getKeyboardLayout":   {rpcAsync, value(rpcGetKeyboardLayout)},
+	"setKeyboardLayout":   {rpcWrite, command("layout", rpcSetKeyboardLayout)},
+	"getKeyboardMacros":   {rpcAsync, value(getKeyboardMacros)},
+	"setKeyboardMacros":   {rpcWrite, command("macros", setKeyboardMacros)},
+	"setJigglerState":     {rpcWrite, command("enabled", rpcSetJigglerState)},
+	"setJigglerConfig":    {rpcWrite, command("jigglerConfig", rpcSetJigglerConfig)},
+	"getJigglerConfig":    {rpcAsync, value(rpcGetJigglerConfig)},
+	"getTimezones":        {rpcAsync, value(rpcGetTimezones)},
+
+	"getVideoState":          {rpcAsync, query(rpcGetVideoState)},
+	"setVideoTuning":         {rpcWrite, command("settings", rpcSetVideoTuning)},
+	"getEDID":                {rpcAsync, query(rpcGetEDID)},
+	"setEDID":                {rpcWrite, command("edid", rpcSetEDID)},
+	"getVideoLogStatus":      {rpcAsync, query(rpcGetVideoLogStatus)},
+	"checkBackendUpdate":     {rpcAsync, query(rpcCheckBackendUpdate)},
+	"getBackendUpdateStatus": {rpcAsync, value(rpcGetBackendUpdateStatus)},
+	"tryUpdateBackend":       {rpcAsync, action(rpcTryUpdateBackend)},
+	"cancelBackendUpdate":    {rpcAsync, action(rpcCancelBackendUpdate)},
+
+	"getUsbEmulationState":   {rpcAsync, query(rpcGetUsbEmulationState)},
+	"setUsbEmulationState":   {rpcWrite, command("enabled", rpcSetUsbEmulationState)},
+	"getUsbConfig":           {rpcAsync, value(rpcGetUsbConfig)},
+	"setUsbConfig":           {rpcWrite, command("usbConfig", rpcSetUsbConfig)},
+	"getUsbDevices":          {rpcAsync, value(rpcGetUsbDevices)},
+	"setUsbDevices":          {rpcWrite, command("devices", rpcSetUsbDevices)},
+	"getVirtualMediaState":   {rpcAsync, query(rpcGetVirtualMediaState)},
+	"getStorageSpace":        {rpcAsync, query(rpcGetStorageSpace)},
+	"unmountImage":           {rpcAsync, action(rpcUnmountImage)},
+	"mountWithHTTP":          {rpcAsync, pair("url", "mode", rpcMountWithHTTP)},
+	"mountWithStorage":       {rpcAsync, pair("filename", "mode", rpcMountWithStorage)},
+	"listStorageFiles":       {rpcAsync, query(rpcListStorageFiles)},
+	"deleteStorageFile":      {rpcAsync, command("filename", rpcDeleteStorageFile)},
+	"startStorageFileUpload": {rpcAsync, startUpload},
+
+	"getDCPowerState":       {rpcAsync, query(rpcGetDCPowerState)},
+	"setDCPowerState":       {rpcAsync, command("enabled", rpcSetDCPowerState)},
+	"setDCRestoreState":     {rpcWrite, command("state", rpcSetDCRestoreState)},
+	"getActiveExtension":    {rpcAsync, query(rpcGetActiveExtension)},
+	"setActiveExtension":    {rpcWrite, command("extensionId", rpcSetActiveExtension)},
+	"getATXState":           {rpcAsync, value(currentATXState)},
+	"setATXPowerAction":     {rpcAsync, command("action", rpcSetATXPowerAction)},
+	"getGPIOChips":          {rpcAsync, value(discoverGPIOChips)},
+	"getGPIOChipLines":      {rpcAsync, withArg("chip", getGPIOChipLineCount)},
+	"getGPIOConfig":         {rpcAsync, value(rpcGetGPIOConfig)},
+	"setGPIOConfig":         {rpcWrite, command("gpioConfig", rpcSetGPIOConfig)},
+	"getSensorChips":        {rpcAsync, query(rpcGetSensorChips)},
+	"getSensorConfig":       {rpcAsync, query(rpcGetSensorConfig)},
+	"setSensorConfig":       {rpcWrite, command("sensorConfig", rpcSetSensorConfig)},
+	"getEnvironmentMetrics": {rpcAsync, query(rpcGetEnvironmentMetrics)},
+	"getVFDConfig":          {rpcAsync, value(rpcGetVFDConfig)},
+	"setVFDConfig":          {rpcWrite, command("vfdConfig", rpcSetVFDConfig)},
+	"getHostMetrics":        {rpcAsync, value(currentHostMetrics)},
+	"getHostMetricsConfig":  {rpcAsync, value(rpcGetHostMetricsConfig)},
+	"setHostMetricsConfig":  {rpcWrite, command("settings", rpcSetHostMetricsConfig)},
+	"getPWMChips":           {rpcAsync, query(rpcGetPWMChips)},
+	"getVUConfig":           {rpcAsync, value(rpcGetVUConfig)},
+	"setVUConfig":           {rpcWrite, command("vuConfig", rpcSetVUConfig)},
+	"getSerialPorts":        {rpcAsync, value(discoverSerialPorts)},
+	"getSerialPortPath":     {rpcAsync, value(rpcGetSerialPortPath)},
+	"setSerialPortPath":     {rpcWrite, command("path", rpcSetSerialPortPath)},
+	"getSerialSettings":     {rpcAsync, query(rpcGetSerialSettings)},
+	"setSerialSettings":     {rpcWrite, command("settings", rpcSetSerialSettings)},
 }

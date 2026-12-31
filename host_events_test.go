@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/134ARG/xkvm/internal/hostevents"
-	"github.com/rs/zerolog"
 )
 
 func TestHostEventRPCOffline(t *testing.T) {
@@ -25,7 +24,8 @@ func TestHostEventRPCOffline(t *testing.T) {
 	events.Note("media.mounted", mediaLabel("/var/lib/xkvm/images/rescue.iso"))
 	query := func(q map[string]any) hostevents.Page {
 		t.Helper()
-		result, err := callRPCHandler(zerolog.Nop(), rpcHandlers["getHostEvents"], map[string]any{"query": q})
+		data, _ := json.Marshal(map[string]any{"query": q})
+		result, err := rpcHandlers["getHostEvents"].invoke(data)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,10 +38,9 @@ func TestHostEventRPCOffline(t *testing.T) {
 	if page = query(map[string]any{"statusOnly": true}); len(page.Events) != 0 || page.Count != 1 {
 		t.Fatal("metadata read fetched event contents")
 	}
-	settings := map[string]any{"enabled": false, "max_days": float64(7), "max_mib": float64(4)}
-	result, err := callRPCHandler(zerolog.Nop(), rpcHandlers["setHostEventConfig"], map[string]any{"settings": settings})
-	if err != nil {
-		t.Fatal(err)
+	result, failure := rpcHandlers["setHostEventConfig"].invoke(json.RawMessage(`{"settings":{"enabled":false,"max_days":7,"max_mib":4}}`))
+	if failure != nil {
+		t.Fatal(failure)
 	}
 	applied := result.(hostevents.Page)
 	data, err := os.ReadFile(configPath)

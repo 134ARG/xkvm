@@ -394,3 +394,24 @@ func setLoginToken(previous *Config, token string) bool {
 	liveConfig.Store(&next)
 	return true
 }
+
+func rpcResetConfig() error {
+	if err := updateConfig(func(c *Config) error {
+		*c = getDefaultConfig()
+		return nil
+	}); err != nil {
+		return fmt.Errorf("failed to reset config: %w", err)
+	}
+
+	logger.Info().Msg("Configuration reset to default")
+	return nil
+}
+
+func rpcGetLocalLoopbackOnly() bool { return currentConfig().Web.LoopbackOnly }
+
+func rpcSetLocalLoopbackOnly(enabled bool) error {
+	return updateConfig(func(c *Config) error {
+		c.Web.LoopbackOnly = enabled
+		return nil
+	})
+}

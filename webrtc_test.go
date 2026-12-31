@@ -134,12 +134,15 @@ func connectPeer(t *testing.T, ctx context.Context, url, id string, old *Session
 		t.Fatal(err)
 	}
 	ready, replaced := make(chan struct{}, 1), make(chan struct{}, 1)
+	replies := make(chan []byte, 8)
 	rpc.OnMessage(func(m webrtc.DataChannelMessage) {
 		var event JSONRPCEvent
 		if json.Unmarshal(m.Data, &event) != nil {
 			return
 		}
 		switch event.Method {
+		case "":
+			replies <- m.Data
 		case "usbState":
 			ready <- struct{}{}
 		case "otherSessionConnected":
@@ -225,6 +228,9 @@ func connectPeer(t *testing.T, ctx context.Context, url, id string, old *Session
 	owner := getCurrentSession()
 	if owner == nil || owner == old {
 		t.Fatal("RPC peer did not take ownership")
+	}
+	if old == nil {
+		testRPCWire(t, rpc, replies)
 	}
 	return owner, pc, replaced
 }

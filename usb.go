@@ -169,3 +169,62 @@ func updateUSB(edit func(*Config) error) error {
 		})
 	})
 }
+
+func rpcGetUsbEmulationState() (bool, error) {
+	return gadget.IsUDCBound()
+}
+
+func rpcSetUsbEmulationState(enabled bool) error {
+	if enabled {
+		return events.USBChange("usb.enabled", gadget.BindUDC)
+	} else {
+		return events.USBChange("usb.disabled", gadget.UnbindUDC)
+	}
+}
+
+func rpcGetUsbConfig() usbgadget.Config { return currentConfig().USB.Identity }
+
+func rpcSetUsbConfig(usbConfig usbgadget.Config) error {
+	return updateUSB(func(c *Config) error {
+		c.USB.Identity = usbConfig
+		return nil
+	})
+}
+
+func rpcGetUsbDevices() usbgadget.Devices { return currentConfig().USB.Devices }
+
+func rpcSetUsbDevices(usbDevices usbgadget.Devices) error {
+	return updateUSB(func(c *Config) error {
+		c.USB.Devices = usbDevices
+		return nil
+	})
+}
+
+// []byte also accepts base64 input. The keyboard protocol uses an array
+// of numeric key codes, with no null or implicit zero entries.
+func keyboardReport(p rpcParams) (any, error) {
+	var modifier byte
+	var keys []*byte
+	if err := p.bind(rpcField{"modifier", &modifier}, rpcField{"keys", &keys}); err != nil {
+		return nil, err
+	}
+	report := make([]byte, len(keys))
+	for i, key := range keys {
+		if key == nil {
+			return nil, fmt.Errorf("%w: null key", errInvalidParams)
+		}
+		report[i] = *key
+	}
+	return nil, rpcKeyboardReport(modifier, report)
+}
+
+func mouseReport[T int | int8](x, y string, fn func(T, T, uint8) error) rpcCall {
+	return func(p rpcParams) (any, error) {
+		var a, b T
+		var buttons uint8
+		if err := p.bind(rpcField{x, &a}, rpcField{y, &b}, rpcField{"buttons", &buttons}); err != nil {
+			return nil, err
+		}
+		return nil, fn(a, b, buttons)
+	}
+}

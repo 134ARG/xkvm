@@ -119,7 +119,7 @@ func rpcGetNetworkState() *types.RpcInterfaceState {
 	return state.ToRpcInterfaceState()
 }
 
-func rpcGetPublicIPAddresses(_ bool) ([]RpcPublicIP, error) {
+func rpcGetPublicIPAddresses() ([]RpcPublicIP, error) {
 	config := currentConfig()
 	now := time.Now()
 

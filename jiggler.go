@@ -31,9 +31,7 @@ func rpcGetTimezones() []string {
 	return tzdata.TimeZones
 }
 
-func rpcGetJigglerConfig() (JigglerConfig, error) {
-	return currentConfig().Jiggler, nil
-}
+func rpcGetJigglerConfig() JigglerConfig { return currentConfig().Jiggler }
 
 func rpcSetJigglerConfig(settings JigglerConfig) error {
 	jigglerMu.Lock()

@@ -551,3 +551,12 @@ func handleUploadHttp(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"message": "Upload completed"})
 }
+
+func startUpload(p rpcParams) (any, error) {
+	var filename string
+	var size int64
+	if err := p.bind(rpcField{"filename", &filename}, rpcField{"size", &size}); err != nil {
+		return nil, err
+	}
+	return rpcStartStorageFileUpload(filename, size)
+}

@@ -680,7 +680,7 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
         sort_order: macro.sort_order !== undefined ? macro.sort_order : index,
       }));
 
-      await rpc.call<void>("setKeyboardMacros", { params: { macros: macrosWithSortOrder } });
+      await rpc.call<void>("setKeyboardMacros", { macros: macrosWithSortOrder });
 
       // Only update the store if the request was successful
       set({ macros: macrosWithSortOrder });

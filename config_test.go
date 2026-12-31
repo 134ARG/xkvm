@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"github.com/rs/zerolog"
 )
 
 func useTestConfig(t *testing.T, dir string) {
@@ -126,7 +125,7 @@ func TestConfigFailedEditAndSave(t *testing.T) {
 	if !errors.Is(err, rejected) {
 		t.Fatal(err)
 	}
-	if err := rpcSetVideoTuning(map[string]any{"bitrate_kbps": 5100.5}); err == nil {
+	if err := rpcSetVideoTuning(json.RawMessage(`{"bitrate_kbps": 5100.5}`)); err == nil {
 		t.Fatal("accepted fractional bitrate")
 	}
 	if prev != currentConfig() || !reflect.DeepEqual(*prev, initial) || !reflect.DeepEqual(readTestConfig(t, configPath), initial) {
@@ -166,7 +165,7 @@ func TestConfigFailedRenameRestoresDevice(t *testing.T) {
 	if err := rpcResetConfig(); err == nil || currentConfig() != old {
 		t.Fatal("failed reset published defaults")
 	}
-	if err := rpcSetTLSState(TLSState{Mode: "self-signed"}); err == nil || currentConfig() != old {
+	if err := setTLSState(TLSState{Mode: "self-signed"}); err == nil || currentConfig() != old {
 		t.Fatal("failed TLS update published mode")
 	}
 }
@@ -190,7 +189,7 @@ func TestConfigConcurrentSnapshots(t *testing.T) {
 				return
 			default:
 			}
-			state, _ := rpcGetGPIOConfig()
+			state := rpcGetGPIOConfig()
 			if state.Power.Line != state.Reset.Line {
 				t.Errorf("mixed GPIO snapshot: %+v", state)
 				return
@@ -363,11 +362,7 @@ func TestHardwareSettingsRPC(t *testing.T) {
 	useTestConfig(t, t.TempDir())
 	call := func(method, params string) any {
 		t.Helper()
-		var values map[string]any
-		if err := json.Unmarshal([]byte(params), &values); err != nil {
-			t.Fatal(err)
-		}
-		v, err := callRPCHandler(zerolog.Nop(), rpcHandlers[method], values)
+		v, err := rpcHandlers[method].invoke(json.RawMessage(params))
 		if err != nil {
 			t.Fatalf("%s: %v", method, err)
 		}
@@ -378,7 +373,7 @@ func TestHardwareSettingsRPC(t *testing.T) {
 	call("setVUConfig", `{"vuConfig":{"enabled":false,"dj_mode":true,"meters":[{"chip":"/sys/class/pwm/pwmchip4","channel":2,"source":"gpu_temp","mode":"full_range"},{"chip":"","channel":-1,"source":"net_tx","mode":"scale_100"}]}}`)
 	call("setGPIOConfig", `{"gpioConfig":{"power":{"chip":"gpiochip1","line":17,"active_high":true},"reset":{"line":-1},"power_led":{"line":-1},"hdd_led":{"line":-1}}}`)
 	call("setSensorConfig", `{"sensorConfig":{"env_chip":"case","temp_feature":"temp1","hum_feature":"hum1","soc_chip":"soc","soc_feature":"temp2"}}`)
-	call("setKeyboardMacros", `{"params":{"macros":[{"id":"m","name":"Example","sort_order":2,"steps":[{"keys":["A"],"modifiers":[],"delay":100}]}]}}`)
+	call("setKeyboardMacros", `{"macros":[{"id":"m","name":"Example","sort_order":2,"steps":[{"keys":["A"],"modifiers":[],"delay":100}]}]}`)
 	saved := readTestConfig(t, configPath)
 	if saved.HostMetrics.Enabled || saved.HostMetrics.Transport != "tcp" || saved.HostMetrics.ListenPort != 9200 || !saved.needsHostMetrics() {
 		t.Fatal("VFD overwrote receiver settings or failed to request metrics")
@@ -397,7 +392,7 @@ func TestHardwareSettingsRPC(t *testing.T) {
 	if call("getHostMetricsConfig", "{}") != saved.HostMetrics || call("getVFDConfig", "{}") != saved.VFD || call("getVUConfig", "{}") != saved.VU || call("getGPIOConfig", "{}") != saved.GPIO || call("getSensorConfig", "{}") != saved.Sensors {
 		t.Fatal("RPC did not return the saved settings")
 	}
-	if _, err := callRPCHandler(zerolog.Nop(), rpcHandlers["setGPIOConfig"], map[string]any{"gpioConfig": map[string]any{"unrecognized": 1}}); err == nil || currentConfig().GPIO != saved.GPIO {
+	if _, err := rpcHandlers["setGPIOConfig"].invoke(json.RawMessage(`{"gpioConfig":{"unrecognized":1}}`)); err == nil || currentConfig().GPIO != saved.GPIO {
 		t.Fatal("incompatible write erased current routes")
 	}
 }

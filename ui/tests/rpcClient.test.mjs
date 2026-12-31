@@ -40,11 +40,11 @@ test("one listener routes events and out-of-order replies to both APIs", async t
   const result = rpc.call("getHostEvents", { query: { before: 7 } });
   rpc.send(channel, "wheelReport", { wheelY: 2 });
   const [first, second, mouse] = channel.sent;
-  assert.equal(new Set(channel.sent.map(r => r.id)).size, 3);
+  assert.notEqual(first.id, second.id);
+  assert.equal("id" in mouse, false);
   assert.deepEqual(second.params, { query: { before: 7 } });
   assert.equal(getEventListeners(channel, "message").length, 1);
   channel.receive({ id: second.id, result: { count: 3 } });
-  channel.receive({ id: mouse.id });
   channel.receive({ method: "atxState", params: { power: true } });
   unsub();
   channel.receive({ method: "otherSessionConnected" });
@@ -65,9 +65,9 @@ test("Go void replies, malformed frames and server error codes", async t => {
   const [one, two] = channel.sent;
   channel.dispatchEvent(new MessageEvent("message", { data: "not json" }));
   channel.receive({ id: two.id, error: null });
-  channel.receive({ id: one.id });
+  channel.receive({ id: one.id, result: null });
   channel.receive({ id: two.id, error: { code: RpcMethodNotFound, message: "Missing" } });
-  assert.equal(await saving, undefined);
+  assert.equal(await saving, null);
   await assert.rejects(reading, { code: RpcMethodNotFound, message: "Missing" });
 });
 

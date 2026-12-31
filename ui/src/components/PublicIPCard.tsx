@@ -29,8 +29,8 @@ export default function PublicIPCard() {
   const [isLoading, setIsLoading] = useState(true);
   const [publicIPs, setPublicIPs] = useState<PublicIP[]>([]);
   const refreshPublicIPs = useCallback(
-    (refresh = false) => {
-      send("getPublicIPAddresses", { refresh }, (resp: JsonRpcResponse) => {
+    () => {
+      send("getPublicIPAddresses", {}, (resp: JsonRpcResponse) => {
         setIsLoading(false);
         setPublicIPs([]);
         if ("error" in resp) {
@@ -70,7 +70,7 @@ export default function PublicIPCard() {
                 LeadingIcon={LuRefreshCcw}
                 onClick={() => {
                   setIsLoading(true);
-                  refreshPublicIPs(true);
+                  refreshPublicIPs();
                 }}
               />
             </div>

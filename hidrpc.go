@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -324,3 +325,79 @@ func (s *Session) reportHidRPCKeyboardMacroState(state hidrpc.KeyboardMacroState
 	}
 	reportHidRPC(state, s)
 }
+
+func rpcGetKeyboardLayout() string { return currentConfig().Keyboard.Layout }
+
+func rpcSetKeyboardLayout(layout string) error {
+	return updateConfig(func(c *Config) error {
+		c.Keyboard.Layout = layout
+		return nil
+	})
+}
+
+func getKeyboardMacros() []KeyboardMacro {
+	return cloneMacros(currentConfig().Keyboard.Macros)
+}
+
+func setKeyboardMacros(input []KeyboardMacro) error {
+	if input == nil || len(input) > MaxMacrosPerDevice {
+		return fmt.Errorf("expected up to %d keyboard macros", MaxMacrosPerDevice)
+	}
+	macros := cloneMacros(input)
+	for i := range macros {
+		macro := &macros[i]
+		if macro.ID == "" {
+			macro.ID = fmt.Sprintf("macro-%d", time.Now().UnixNano())
+		}
+		if err := macro.Validate(); err != nil {
+			return fmt.Errorf("invalid macro at index %d: %w", i, err)
+		}
+	}
+	return updateConfig(func(c *Config) error { c.Keyboard.Macros = macros; return nil })
+}
+
+// Only the ordered keyboard queue starts macros. The separate cancel queue
+// can interrupt a delay, and retiring this session cancels the same context.
+func (s *Session) executeKeyboardMacro(macro []hidrpc.KeyboardMacroStep) error {
+	if !s.beginInput() {
+		return context.Canceled
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.macroMu.Lock()
+	s.macroCancel = cancel
+	s.macroMu.Unlock()
+	s.endInput()
+	defer func() {
+		cancel()
+		s.macroMu.Lock()
+		s.macroCancel = nil
+		s.macroMu.Unlock()
+	}()
+	s.reportHidRPCKeyboardMacroState(hidrpc.KeyboardMacroState{State: true, IsPaste: true})
+	defer s.reportHidRPCKeyboardMacroState(hidrpc.KeyboardMacroState{IsPaste: true})
+	for _, step := range macro {
+		if !s.beginInput() {
+			return context.Canceled
+		}
+		err := ctx.Err()
+		if err == nil {
+			err = rpcKeyboardReport(step.Modifier, step.Keys)
+		}
+		s.endInput()
+		if err != nil && ctx.Err() == nil {
+			return err
+		}
+		select {
+		case <-time.After(time.Duration(step.Delay) * time.Millisecond):
+		case <-ctx.Done():
+			if s.beginInput() {
+				_ = rpcKeyboardReport(0, keyboardClearStateKeys)
+				s.endInput()
+			}
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+var keyboardClearStateKeys = make([]byte, hidrpc.HidKeyBufferSize)

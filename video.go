@@ -63,20 +63,16 @@ func applyRateControl(v videostream.Tuning) error {
 
 // Serialize updates with session replacement. Don't restart the encoder
 // when only packet scheduling or the RTP header hint has changed.
-func rpcSetVideoTuning(settings map[string]any) error {
+func rpcSetVideoTuning(settings json.RawMessage) error {
 	sessionMu.Lock()
 	defer sessionMu.Unlock()
-	data, err := json.Marshal(settings)
-	if err != nil {
-		return err
-	}
 	session := getCurrentSession()
 	var rateChanged, performanceChanged bool
 	var tuning videostream.Tuning
-	err = updateDeviceConfig(func(c *Config) error {
+	err := updateDeviceConfig(func(c *Config) error {
 		// Merge the patch into a private copy, including the nullable playout hint.
 		previous := currentConfig().Video.Tuning
-		if err := decodeRPCFields(data, &c.Video.Tuning); err != nil {
+		if err := decodeRPCFields(settings, &c.Video.Tuning); err != nil {
 			return err
 		}
 		tuning = c.Video.Tuning
@@ -107,4 +103,22 @@ func rpcSetVideoTuning(settings map[string]any) error {
 		return session.videoSender.Configure(tuning, session.playout)
 	}
 	return nil
+}
+
+func rpcGetEDID() (string, error) { return nativeInstance.VideoGetEDID() }
+
+func rpcSetEDID(edid string) error {
+	if edid == "" {
+		logger.Info().Msg("Restoring EDID to default")
+	} else {
+		logger.Info().Str("edid", edid).Msg("Setting EDID")
+	}
+	return updateDeviceConfig(func(next *Config) error {
+		next.Video.EDID = edid
+		return nil
+	}, func(c *Config) error { return nativeInstance.VideoSetEDID(c.Video.EDID) })
+}
+
+func rpcGetVideoLogStatus() (string, error) {
+	return nativeInstance.VideoLogStatus()
 }
