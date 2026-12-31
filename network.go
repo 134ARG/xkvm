@@ -129,11 +129,6 @@ func rpcGetPublicIPAddresses(_ bool) ([]RpcPublicIP, error) {
 	}, nil
 }
 
-func rpcCheckPublicIPAddresses() error {
-	_, _ = rpcGetPublicIPAddresses(true)
-	return nil
-}
-
 func queryPublicIPRow(family, endpoint, network string, ipv4 bool, now time.Time) RpcPublicIP {
 	result := RpcPublicIP{Family: family}
 

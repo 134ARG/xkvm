@@ -118,13 +118,6 @@ var (
 	usbStateLock sync.Mutex
 )
 
-func rpcGetUSBState() (state string) {
-	if gadget == nil || !gadget.IsInitialized() {
-		return "not initialized"
-	}
-	return gadget.GetUsbState()
-}
-
 // currentUSBState returns the last observed USB state under the lock.
 func currentUSBState() string {
 	usbStateLock.Lock()

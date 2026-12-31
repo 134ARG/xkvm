@@ -27,8 +27,6 @@ func rpcSetJigglerState(enabled bool) error {
 	return updateConfig(func(c *Config) error { c.Jiggler.Enabled = enabled; return nil })
 }
 
-func rpcGetJigglerState() bool { return currentConfig().Jiggler.Enabled }
-
 func rpcGetTimezones() []string {
 	return tzdata.TimeZones
 }

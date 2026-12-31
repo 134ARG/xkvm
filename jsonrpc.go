@@ -131,7 +131,7 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 	}
 	// Preserve wire order for legacy input, without serializing slower RPCs.
 	switch request.Method {
-	case "keyboardReport", "keypressReport", "absMouseReport", "relMouseReport", "wheelReport":
+	case "keyboardReport", "absMouseReport", "relMouseReport", "wheelReport":
 		dispatchRPC(request, session, true)
 	default:
 		go dispatchRPC(request, session, false)
@@ -196,20 +196,8 @@ func dispatchRPC(request JSONRPCRequest, session *Session, input bool) {
 	writeJSONRPCResponse(response, session)
 }
 
-func rpcPing() (string, error) {
-	return "pong", nil
-}
-
 func rpcGetDeviceID() (string, error) {
 	return GetDeviceID(), nil
-}
-
-func rpcGetVideoCodec() (int32, error) {
-	return currentConfig().Video.Codec, nil
-}
-
-func rpcSetVideoCodec(codec int32) error {
-	return rpcSetVideoTuning(map[string]any{"codec": codec})
 }
 
 func rpcGetEDID() (string, error) {
@@ -786,24 +774,6 @@ func rpcSetUsbDevices(usbDevices usbgadget.Devices) error {
 	})
 }
 
-func rpcSetUsbDeviceState(device string, enabled bool) error {
-	return updateUSB(func(c *Config) error {
-		switch device {
-		case "absoluteMouse":
-			c.USB.Devices.AbsoluteMouse = enabled
-		case "relativeMouse":
-			c.USB.Devices.RelativeMouse = enabled
-		case "keyboard":
-			c.USB.Devices.Keyboard = enabled
-		case "massStorage":
-			c.USB.Devices.MassStorage = enabled
-		default:
-			return fmt.Errorf("invalid device: %s", device)
-		}
-		return nil
-	})
-}
-
 func rpcGetKeyboardLayout() (string, error) {
 	return currentConfig().Keyboard.Layout, nil
 }
@@ -898,37 +868,35 @@ func (s *Session) executeKeyboardMacro(macro []hidrpc.KeyboardMacroStep) error {
 var keyboardClearStateKeys = make([]byte, hidrpc.HidKeyBufferSize)
 
 var rpcHandlers = map[string]RPCHandler{
-	"ping":               {Func: rpcPing},
+
 	"getHostEvents":      {Func: rpcGetHostEvents, Params: []string{"query"}},
 	"setHostEventConfig": {Func: rpcSetHostEventConfig, Params: []string{"settings"}},
 	"getDeviceID":        {Func: rpcGetDeviceID},
 	"getNetworkState":    {Func: rpcGetNetworkState},
 
-	"getKeyboardLedState":  {Func: rpcGetKeyboardLedState},
-	"getKeyDownState":      {Func: rpcGetKeysDownState},
-	"keyboardReport":       {Func: rpcKeyboardReport, Params: []string{"modifier", "keys"}},
-	"keypressReport":       {Func: rpcKeypressReport, Params: []string{"key", "press"}},
-	"absMouseReport":       {Func: rpcAbsMouseReport, Params: []string{"x", "y", "buttons"}},
-	"relMouseReport":       {Func: rpcRelMouseReport, Params: []string{"dx", "dy", "buttons"}},
-	"wheelReport":          {Func: rpcWheelReport, Params: []string{"wheelY"}},
-	"getVideoState":        {Func: rpcGetVideoState},
-	"getUSBState":          {Func: rpcGetUSBState},
-	"unmountImage":         {Func: rpcUnmountImage},
-	"rpcMountBuiltInImage": {Func: rpcMountBuiltInImage, Params: []string{"filename"}},
-	"setJigglerState":      {Func: rpcSetJigglerState, Params: []string{"enabled"}},
-	"getJigglerState":      {Func: rpcGetJigglerState},
-	"setJigglerConfig":     {Func: rpcSetJigglerConfig, Params: []string{"jigglerConfig"}},
-	"getJigglerConfig":     {Func: rpcGetJigglerConfig},
-	"getTimezones":         {Func: rpcGetTimezones},
+	"getKeyboardLedState": {Func: rpcGetKeyboardLedState},
+	"getKeyDownState":     {Func: rpcGetKeysDownState},
+	"keyboardReport":      {Func: rpcKeyboardReport, Params: []string{"modifier", "keys"}},
 
-	"setVideoTuning":    {Func: rpcSetVideoTuning, Params: []string{"settings"}},
-	"getVideoCodec":     {Func: rpcGetVideoCodec},
-	"setVideoCodec":     {Func: rpcSetVideoCodec, Params: []string{"codec"}},
+	"absMouseReport": {Func: rpcAbsMouseReport, Params: []string{"x", "y", "buttons"}},
+	"relMouseReport": {Func: rpcRelMouseReport, Params: []string{"dx", "dy", "buttons"}},
+	"wheelReport":    {Func: rpcWheelReport, Params: []string{"wheelY"}},
+	"getVideoState":  {Func: rpcGetVideoState},
+
+	"unmountImage": {Func: rpcUnmountImage},
+
+	"setJigglerState": {Func: rpcSetJigglerState, Params: []string{"enabled"}},
+
+	"setJigglerConfig": {Func: rpcSetJigglerConfig, Params: []string{"jigglerConfig"}},
+	"getJigglerConfig": {Func: rpcGetJigglerConfig},
+	"getTimezones":     {Func: rpcGetTimezones},
+
+	"setVideoTuning": {Func: rpcSetVideoTuning, Params: []string{"settings"}},
+
 	"getEDID":           {Func: rpcGetEDID},
 	"setEDID":           {Func: rpcSetEDID, Params: []string{"edid"}},
 	"getVideoLogStatus": {Func: rpcGetVideoLogStatus},
 
-	"getLocalVersion":        {Func: rpcGetLocalVersion},
 	"checkBackendUpdate":     {Func: rpcCheckBackendUpdate},
 	"getBackendUpdateStatus": {Func: rpcGetBackendUpdateStatus},
 	"tryUpdateBackend":       {Func: rpcTryUpdateBackend},
@@ -937,11 +905,11 @@ var rpcHandlers = map[string]RPCHandler{
 	"getTLSState": {Func: rpcGetTLSState},
 	"setTLSState": {Func: rpcSetTLSState, Params: []string{"state"}},
 
-	"getUsbEmulationState":   {Func: rpcGetUsbEmulationState},
-	"setUsbEmulationState":   {Func: rpcSetUsbEmulationState, Params: []string{"enabled"}},
-	"getUsbConfig":           {Func: rpcGetUsbConfig},
-	"setUsbConfig":           {Func: rpcSetUsbConfig, Params: []string{"usbConfig"}},
-	"checkMountUrl":          {Func: rpcCheckMountUrl, Params: []string{"url"}},
+	"getUsbEmulationState": {Func: rpcGetUsbEmulationState},
+	"setUsbEmulationState": {Func: rpcSetUsbEmulationState, Params: []string{"enabled"}},
+	"getUsbConfig":         {Func: rpcGetUsbConfig},
+	"setUsbConfig":         {Func: rpcSetUsbConfig, Params: []string{"usbConfig"}},
+
 	"getVirtualMediaState":   {Func: rpcGetVirtualMediaState},
 	"getStorageSpace":        {Func: rpcGetStorageSpace},
 	"mountWithHTTP":          {Func: rpcMountWithHTTP, Params: []string{"url", "mode"}},
@@ -980,14 +948,14 @@ var rpcHandlers = map[string]RPCHandler{
 	"setSerialSettings":      {Func: rpcSetSerialSettings, Params: []string{"settings"}},
 	"getUsbDevices":          {Func: rpcGetUsbDevices},
 	"setUsbDevices":          {Func: rpcSetUsbDevices, Params: []string{"devices"}},
-	"setUsbDeviceState":      {Func: rpcSetUsbDeviceState, Params: []string{"device", "enabled"}},
-	"getKeyboardLayout":      {Func: rpcGetKeyboardLayout},
-	"setKeyboardLayout":      {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},
-	"getKeyboardMacros":      {Func: getKeyboardMacros},
-	"setKeyboardMacros":      {Func: setKeyboardMacros, Params: []string{"params"}},
-	"getLocalLoopbackOnly":   {Func: rpcGetLocalLoopbackOnly},
-	"setLocalLoopbackOnly":   {Func: rpcSetLocalLoopbackOnly, Params: []string{"enabled"}},
-	"getPublicIPAddresses":   {Func: rpcGetPublicIPAddresses, Params: []string{"refresh"}},
-	"checkPublicIPAddresses": {Func: rpcCheckPublicIPAddresses},
-	"getDiagnostics":         {Func: rpcGetDiagnostics},
+
+	"getKeyboardLayout":    {Func: rpcGetKeyboardLayout},
+	"setKeyboardLayout":    {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},
+	"getKeyboardMacros":    {Func: getKeyboardMacros},
+	"setKeyboardMacros":    {Func: setKeyboardMacros, Params: []string{"params"}},
+	"getLocalLoopbackOnly": {Func: rpcGetLocalLoopbackOnly},
+	"setLocalLoopbackOnly": {Func: rpcSetLocalLoopbackOnly, Params: []string{"enabled"}},
+	"getPublicIPAddresses": {Func: rpcGetPublicIPAddresses, Params: []string{"refresh"}},
+
+	"getDiagnostics": {Func: rpcGetDiagnostics},
 }

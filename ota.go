@@ -22,30 +22,3 @@ func GetLocalVersion() (systemVersion *semver.Version, appVersion *semver.Versio
 
 	return nil, appVersion, nil
 }
-
-type localVersionResponse struct {
-	AppVersion    string `json:"appVersion"`
-	SystemVersion string `json:"systemVersion"`
-}
-
-func rpcGetLocalVersion() (*localVersionResponse, error) {
-	systemVersion, appVersion, err := GetLocalVersion()
-	if err != nil {
-		return nil, fmt.Errorf("error getting local version: %w", err)
-	}
-
-	systemVersionStr := ""
-	if systemVersion != nil {
-		systemVersionStr = systemVersion.String()
-	}
-
-	appVersionStr := ""
-	if appVersion != nil {
-		appVersionStr = appVersion.String()
-	}
-
-	return &localVersionResponse{
-		AppVersion:    appVersionStr,
-		SystemVersion: systemVersionStr,
-	}, nil
-}

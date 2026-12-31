@@ -100,7 +100,7 @@ Open `http://<device-ip>` in your browser.
 │   └── localization/         # i18n translations
 ├── scripts/                  # Build scripts
 ├── static/                   # Built frontend (generated)
-└── resource/                 # Embedded resources
+└── resource/                 # Device test script
 ```
 
 ## Development Workflows

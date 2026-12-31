@@ -18,8 +18,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/pion/webrtc/v4"
 	"github.com/psanford/httpreadat"
-
-	"github.com/134ARG/xkvm/resource"
 )
 
 func writeFile(path string, data string) error {
@@ -100,18 +98,6 @@ func ejectMassStorage() error {
 	return setMassStorageImage("")
 }
 
-func mountImage(imagePath string) error {
-	if err := ejectMassStorage(); err != nil {
-		return fmt.Errorf("eject before mount error: %w", err)
-	}
-	// Give the host a moment to register the medium removal before re-attaching.
-	time.Sleep(50 * time.Millisecond)
-	if err := setMassStorageImage(imagePath); err != nil {
-		return fmt.Errorf("set mass storage image error: %w", err)
-	}
-	return nil
-}
-
 var nbdDevice *NBDDevice
 
 var imagesFolder = DataPath("images")
@@ -122,53 +108,6 @@ func initImagesFolder() error {
 		return fmt.Errorf("failed to create images folder: %w", err)
 	}
 	return nil
-}
-
-func rpcMountBuiltInImage(filename string) error {
-	logger.Info().Str("filename", filename).Msg("Mount Built-In Image")
-	if err := initImagesFolder(); err != nil {
-		return err
-	}
-
-	imagePath := filepath.Join(imagesFolder, filename)
-
-	// Check if the file exists in the imagesFolder
-	if _, err := os.Stat(imagePath); err == nil {
-		return mountImage(imagePath)
-	}
-
-	// If not, try to find it in ResourceFS
-	file, err := resource.ResourceFS.Open(filename)
-	if err != nil {
-		return fmt.Errorf("image %s not found in built-in resources: %w", filename, err)
-	}
-	defer file.Close()
-
-	// Create the file in imagesFolder
-	outFile, err := os.Create(imagePath)
-	if err != nil {
-		return fmt.Errorf("failed to create image file: %w", err)
-	}
-	defer outFile.Close()
-
-	// Copy the content
-	_, err = io.Copy(outFile, file)
-	if err != nil {
-		return fmt.Errorf("failed to write image file: %w", err)
-	}
-
-	// Mount the newly created image
-	return mountImage(imagePath)
-}
-
-type VirtualMediaUrlInfo struct {
-	Usable bool
-	Reason string //only populated if Usable is false
-	Size   int64
-}
-
-func rpcCheckMountUrl(url string) (*VirtualMediaUrlInfo, error) {
-	return nil, errors.New("not implemented")
 }
 
 type VirtualMediaSource string

@@ -152,9 +152,9 @@ test("failsafe applies to callback and Promise calls without blocking unrelated 
   });
   assert.equal(response.error.code, -32000);
   await assert.rejects(rpc.call("setVideoTuning"), { code: -32000 });
-  const result = rpc.call("getUSBState");
+  const result = rpc.call("getDeviceID");
   assert.equal(channel.sent.length, 1);
-  channel.receive({ id: channel.sent[0].id, result: "configured" });
-  assert.equal(await result, "configured");
+  channel.receive({ id: channel.sent[0].id, result: "device-id" });
+  assert.equal(await result, "device-id");
   rpc.setChannel(null);
 });
