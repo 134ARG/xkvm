@@ -34,7 +34,6 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 |---|---|---|
 | `/etc/xkvm/` | `XKVM_CONFIG_DIR` | 配置文件 |
 | `/var/lib/xkvm/` | `XKVM_DATA_DIR` | 数据文件 |
-| `/var/log/xkvm/` | `XKVM_LOG_DIR` | 日志 |
 
 主要文件：
 
@@ -44,10 +43,8 @@ XKVM 遵循标准 Linux FHS 规范，路径可通过环境变量覆盖。
 | `/etc/xkvm/tls/` | TLS 证书 |
 | `/etc/xkvm/.native-debug-mode` | 创建此文件启用 native 调试模式 |
 | `/var/lib/xkvm/images/` | 虚拟介质镜像（ISO/磁盘） |
-| `/var/lib/xkvm/crashdump/` | 崩溃日志 |
-| `/var/log/xkvm/last.log` | 应用标准输出/错误日志 |
 
-通过 systemd 运行时，目录由 `ConfigurationDirectory`、`StateDirectory`、`LogsDirectory` 自动创建。
+通过 systemd 运行时，目录由 `ConfigurationDirectory` 和 `StateDirectory` 自动创建。
 
 ## `/etc/xkvm/kvm_config.json` 选项
 
@@ -105,6 +102,12 @@ VFD 主题可在硬件设置中即时切换，默认仍为八行数字 `numeric`
 智能数字 `smart_numeric` 与智能趋势共用四项选择和标签，将每组图形替换为当前实际数值；切换两种主题不重置选择或历史。占用率与温度显示四舍五入后的整数，网络以十进制 MB/s 显示，小于 0.95 MB/s 时使用 `.0`～`.9`。每格沿用两位 3×5 字体，四舍五入后达到三位数时显示 `HI`。
 
 原数字主题和智能数字版共用逐位纵向滚动，只滚动变化的位并直接落到目标数值。智能数字版更换指标时，标签和值同步执行约 0.19 秒的横向扫描；首次显示、进入主题和断线恢复时直接显示当前数据。
+
+## 进程与日志
+
+systemd 直接管理 XKVM 主进程；主进程分别管理 Native 视频和 VFD 子进程。用 `journalctl -u xkvm -f` 查看日志。下载诊断时会附上最近的服务日志（最多 300 条、32 KiB）。
+
+视频初始化失败和运行中退出共用 `native_max_restart_attempts` 重试上限。重试耗尽后，画面区可手动重启视频，无需重连 WebRTC；键鼠、ATX、串口和设置仍可用。HDMI 无信号不会触发重启。若显式设置了 `XKVM_DISABLE_VIDEO=1`，需移除该环境变量并重启服务才能启用视频。
 
 ## WebRTC 会话
 

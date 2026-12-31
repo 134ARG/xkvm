@@ -11,7 +11,6 @@ func ErrorfL(l *zerolog.Logger, format string, err error, args ...any) error {
 
 var (
 	logger          = logging.GetSubsystemLogger("xkvm")
-	failsafeLogger  = logging.GetSubsystemLogger("failsafe")
 	networkLogger   = logging.GetSubsystemLogger("network")
 	websocketLogger = logging.GetSubsystemLogger("websocket")
 	nativeLogger    = logging.GetSubsystemLogger("native")

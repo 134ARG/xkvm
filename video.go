@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sync/atomic"
@@ -27,12 +28,12 @@ func currentVideoState() native.VideoState {
 	if state := lastVideoState.Load(); state != nil {
 		return *state
 	}
-	return native.VideoState{}
+	return native.VideoState{Phase: native.VideoRecovering}
 }
 
 func triggerVideoStateUpdate() {
 	state := currentVideoState()
-	go writeJSONRPCEvent("videoInputState", state, getCurrentSession())
+	writeJSONRPCEvent("videoInputState", state, getCurrentSession())
 	nativeLogger.Info().Interface("state", state).Msg("video state updated")
 }
 
@@ -47,7 +48,6 @@ type videoStateResponse struct {
 
 func rpcGetVideoState() (videoStateResponse, error) {
 	session := getCurrentSession()
-	notifyFailsafeMode(session)
 	state := videoStateResponse{Clock: encoderClock.Status(), VideoState: currentVideoState(), Tuning: currentConfig().Video.Tuning}
 	if session != nil {
 		state.Pipeline = session.videoStats.Snapshot()
@@ -55,10 +55,6 @@ func rpcGetVideoState() (videoStateResponse, error) {
 		state.Playout = session.playout
 	}
 	return state, nil
-}
-
-func applyRateControl(v videostream.Tuning) error {
-	return nativeInstance.VideoSetRateControl(v.BitrateKbps, v.RateControl == "cbr", v.GOP, v.MaxReencode)
 }
 
 // Serialize updates with session replacement. Don't restart the encoder
@@ -88,8 +84,8 @@ func rpcSetVideoTuning(settings json.RawMessage) error {
 		performanceChanged = previous.PerformanceMode != tuning.PerformanceMode
 		return nil
 	}, func(c *Config) error {
-		if rateChanged {
-			return applyRateControl(c.Video.Tuning)
+		if rateChanged && nativeInstance.Available() {
+			return nativeInstance.VideoSetRateControl(c.Video.Tuning)
 		}
 		return nil
 	})
@@ -105,18 +101,34 @@ func rpcSetVideoTuning(settings json.RawMessage) error {
 	return nil
 }
 
-func rpcGetEDID() (string, error) { return nativeInstance.VideoGetEDID() }
+func rpcRestartVideo() error { return nativeInstance.Retry() }
+
+func rpcGetEDID() (string, error) {
+	if nativeInstance.Available() {
+		return nativeInstance.VideoGetEDID()
+	}
+	if edid := currentConfig().Video.EDID; edid != "" {
+		return edid, nil
+	}
+	return native.DefaultEDID, nil
+}
 
 func rpcSetEDID(edid string) error {
-	if edid == "" {
-		logger.Info().Msg("Restoring EDID to default")
-	} else {
-		logger.Info().Str("edid", edid).Msg("Setting EDID")
+	if edid != "" {
+		data, err := hex.DecodeString(edid)
+		if err != nil || (len(data) != 128 && len(data) != 256) {
+			return fmt.Errorf("invalid EDID")
+		}
 	}
 	return updateDeviceConfig(func(next *Config) error {
 		next.Video.EDID = edid
 		return nil
-	}, func(c *Config) error { return nativeInstance.VideoSetEDID(c.Video.EDID) })
+	}, func(c *Config) error {
+		if !nativeInstance.Available() {
+			return nil
+		}
+		return nativeInstance.VideoSetEDID(c.Video.EDID)
+	})
 }
 
 func rpcGetVideoLogStatus() (string, error) {

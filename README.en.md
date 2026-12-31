@@ -34,7 +34,6 @@ XKVM follows standard Linux FHS conventions. Paths can be overridden via environ
 |---|---|---|
 | `/etc/xkvm/` | `XKVM_CONFIG_DIR` | Configuration files |
 | `/var/lib/xkvm/` | `XKVM_DATA_DIR` | Data files |
-| `/var/log/xkvm/` | `XKVM_LOG_DIR` | Logs |
 
 Main files:
 
@@ -44,10 +43,8 @@ Main files:
 | `/etc/xkvm/tls/` | TLS certificates |
 | `/etc/xkvm/.native-debug-mode` | Create this file to enable native debug mode |
 | `/var/lib/xkvm/images/` | Virtual media images (ISO/disk) |
-| `/var/lib/xkvm/crashdump/` | Crash logs |
-| `/var/log/xkvm/last.log` | Application stdout/stderr log |
 
-When running through systemd, these directories are automatically created by `ConfigurationDirectory`, `StateDirectory`, and `LogsDirectory`.
+When running through systemd, these directories are automatically created by `ConfigurationDirectory` and `StateDirectory`.
 
 ## `/etc/xkvm/kvm_config.json`
 
@@ -103,6 +100,12 @@ Smart selection uses one-second score smoothing and evaluation, a 15-point switc
 `smart_numeric` shares the smart trend selection and labels, replacing each graph with its current actual value. Switching between the two themes preserves selection and history. Utilization and temperatures are rounded to integers; network rates use decimal MB/s, with `.0`–`.9` below 0.95 MB/s. Each cell uses the existing two-digit 3×5 font; values that round to three digits display `HI`.
 
 The original numeric theme and smart numeric share vertical digit rolls. Only changed digits roll, directly to their targets. Smart numeric uses a synchronized horizontal scan of the label and value when a metric changes, lasting about 0.19 seconds. Initial display, theme entry and reconnection show the current values immediately.
+
+## Processes and logs
+
+systemd manages the XKVM application directly. The application manages the Native video and VFD helpers separately. Follow logs with `journalctl -u xkvm -f`. Diagnostic downloads include up to 300 recent service log entries (32 KiB).
+
+Video startup failures and runtime exits share the `native_max_restart_attempts` limit. After retries run out, restart video from the video pane without reconnecting WebRTC. Keyboard, mouse, ATX, serial and settings remain available. Loss of HDMI signal does not restart the helper. If you set `XKVM_DISABLE_VIDEO=1`, unset it and restart the service to enable video.
 
 ## WebRTC sessions
 

@@ -8,7 +8,6 @@ import (
 var (
 	ConfigDir = getEnvOr("XKVM_CONFIG_DIR", "/etc/xkvm")
 	DataDir   = getEnvOr("XKVM_DATA_DIR", "/var/lib/xkvm")
-	LogDir    = getEnvOr("XKVM_LOG_DIR", "/var/log/xkvm")
 )
 
 func getEnvOr(key, fallback string) string {
@@ -24,8 +23,4 @@ func ConfigPath(elem ...string) string {
 
 func DataPath(elem ...string) string {
 	return filepath.Join(append([]string{DataDir}, elem...)...)
-}
-
-func LogPath(elem ...string) string {
-	return filepath.Join(append([]string{LogDir}, elem...)...)
 }

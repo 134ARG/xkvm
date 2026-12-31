@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/134ARG/xkvm/internal/logging"
 	gin_logger "github.com/gin-contrib/logger"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -153,8 +152,6 @@ func setupRouter() *gin.Engine {
 		debugRouter.GET("/pprof/heap", gin.WrapH(pprof.Handler("heap")))
 		debugRouter.GET("/pprof/mutex", gin.WrapH(pprof.Handler("mutex")))
 		debugRouter.GET("/pprof/threadcreate", gin.WrapH(pprof.Handler("threadcreate")))
-
-		logging.AttachSSEHandler(debugRouter)
 	}
 
 	// Protected routes (allows both password and noPassword modes)

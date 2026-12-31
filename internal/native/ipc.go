@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/134ARG/xkvm/internal/videostream"
 	"golang.org/x/sys/unix"
 )
 
@@ -164,12 +165,32 @@ func (p *NativeProxy) send(cmd command) error {
 	return err
 }
 
-func (p *NativeProxy) VideoSetRateControl(kbps int32, cbr bool, gop, maxReencode int32) error {
-	return p.send(command{Op: "rate", Bitrate: kbps, CBR: cbr, GOP: gop, MaxReencode: maxReencode})
+func rateCommand(v videostream.Tuning) command {
+	return command{Op: "rate", Bitrate: v.BitrateKbps, CBR: v.RateControl == "cbr", GOP: v.GOP, MaxReencode: v.MaxReencode}
 }
 
-func (p *NativeProxy) VideoSetEncoder(codec int32) error {
-	return p.send(command{Op: "codec", Codec: codec})
+func (p *NativeProxy) VideoSetRateControl(v videostream.Tuning) error {
+	return p.send(rateCommand(v))
+}
+
+// Bind the whole setup to one child. If it cannot serve the negotiated
+// stream, retire it so the monitor retries without dropping the peer.
+func (p *NativeProxy) ConfigureStream(v videostream.Tuning, codec int32, start bool) error {
+	c := p.child.Load()
+	if c == nil {
+		return errors.New("native video unavailable")
+	}
+	_, err := c.call(rateCommand(v), commandTimeout)
+	if err == nil {
+		_, err = c.call(command{Op: "codec", Codec: codec}, commandTimeout)
+	}
+	if err == nil && start {
+		_, err = c.call(command{Op: "start"}, commandTimeout)
+	}
+	if err != nil {
+		c.stop()
+	}
+	return err
 }
 
 func (p *NativeProxy) VideoSetEDID(edid string) error {
@@ -183,8 +204,6 @@ func (p *NativeProxy) VideoGetEDID() (string, error) {
 func (p *NativeProxy) VideoLogStatus() (string, error) {
 	return p.child.Load().call(command{Op: "status"}, commandTimeout)
 }
-
-func (p *NativeProxy) VideoStart() error { return p.send(command{Op: "start"}) }
 
 func (p *NativeProxy) VideoStop() error { return p.send(command{Op: "stop"}) }
 

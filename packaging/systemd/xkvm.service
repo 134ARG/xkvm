@@ -6,14 +6,15 @@ After=network.target
 [Service]
 Type=simple
 ExecStart=/usr/bin/xkvm
-# The supervisor forwards TERM to the app, which stops its own helpers.
+# Signal the app first so it can stop Native and VFD before exiting.
 KillMode=mixed
 Restart=on-failure
 RestartSec=5s
 Environment="LD_LIBRARY_PATH=/usr/lib/xkvm"
 ConfigurationDirectory=xkvm
 StateDirectory=xkvm
-LogsDirectory=xkvm
+StandardOutput=journal
+StandardError=inherit
 
 [Install]
 WantedBy=multi-user.target

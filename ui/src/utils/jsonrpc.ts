@@ -28,25 +28,15 @@ export interface CallOptions {
 type Callback = (response: JsonRpcResponse) => void;
 type Subscriber = (event: JsonRpcRequest) => void;
 
-const videoMethods = new Set([
-  "setVideoTuning",
-  "getEDID",
-  "setEDID",
-  "getVideoLogStatus",
-  "getVideoState",
-]);
-
 // One owner for the active control channel. Never queue commands across sessions.
 export class JsonRpcClient {
   private channel: RTCDataChannel | null = null;
   private nextId = 0;
   private pending = new Map<number, Callback>();
   private subscribers = new Set<Subscriber>();
-  private failsafeReason: () => string;
   private disconnected: () => void;
 
-  constructor(failsafeReason: () => string, disconnected: () => void) {
-    this.failsafeReason = failsafeReason;
+  constructor(disconnected: () => void) {
     this.disconnected = disconnected;
   }
 
@@ -116,11 +106,6 @@ export class JsonRpcClient {
       callback?.(failure(id, RpcDisconnected, "RPC channel is not open"));
       return;
     }
-    if (this.failsafeReason() === "video" && videoMethods.has(method)) {
-      callback?.(failure(id, -32000, "Method unavailable in failsafe mode (video)"));
-      return;
-    }
-
     // Fire-and-forget legacy mouse reports must not allocate timers or queue replies.
     if (callback) {
       const abort = () => this.pending.get(id)?.(failure(id, RpcAborted, "RPC request aborted"));

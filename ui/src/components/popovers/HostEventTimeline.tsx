@@ -30,7 +30,7 @@ const warningKinds = new Set([
   "usb.disconnected",
   "usb.failed",
   "media.failed",
-  "xkvm.failsafe",
+  "xkvm.video_faulted",
   "xkvm.native_restart",
 ]);
 
@@ -44,7 +44,7 @@ function labels(): Record<string, string> {
     xkvm: "XKVM",
     "xkvm.started": m.host_events_started(),
     "xkvm.stopping": m.host_events_stopping(),
-    "xkvm.failsafe": m.host_events_failsafe(),
+    "xkvm.video_faulted": m.video_helper_faulted(),
     "xkvm.native_restart": m.host_events_native_restart(),
     "power.on": m.host_events_power_on(),
     "power.off": m.host_events_power_off(),

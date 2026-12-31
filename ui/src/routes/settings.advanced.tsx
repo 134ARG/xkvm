@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSettingsStore, useHidStore, refreshUSBStatus } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
+import { DiagnosticsButton } from "@components/DiagnosticsButton";
 import Checkbox from "@components/Checkbox";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import { SettingsItem } from "@components/SettingsItem";
@@ -20,7 +21,6 @@ export default function SettingsAdvancedRoute() {
   const [switching, setSwitching] = useState(false);
   const [showLoopbackWarning, setShowLoopbackWarning] = useState(false);
   const [localLoopbackOnly, setLocalLoopbackOnly] = useState(false);
-  const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
   const settings = useSettingsStore();
 
   useEffect(() => {
@@ -108,37 +108,6 @@ export default function SettingsAdvancedRoute() {
     setShowLoopbackWarning(false);
   }, [applyLoopbackOnlyMode, setShowLoopbackWarning]);
 
-  const handleDownloadDiagnostics = useCallback(() => {
-    setDiagnosticsLoading(true);
-
-    send("getDiagnostics", {}, async (resp: JsonRpcResponse) => {
-      setDiagnosticsLoading(false);
-
-      if ("error" in resp) {
-        notifications.error(
-          m.advanced_error_download_diagnostics({ error: resp.error.data || m.unknown_error() }),
-        );
-        return;
-      }
-
-      const logContent = resp.result as string;
-      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-      const filename = `xkvm-diagnostics-${timestamp}.txt`;
-
-      const blob = new Blob([logContent], { type: "text/plain" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-
-      notifications.success(m.advanced_success_download_diagnostics());
-    });
-  }, [send]);
-
   return (
     <div className="space-y-4">
       <SettingsPageHeader title={m.advanced_title()} description={m.advanced_description()} />
@@ -206,14 +175,7 @@ export default function SettingsAdvancedRoute() {
               title={m.advanced_download_diagnostics_title()}
               description={m.advanced_download_diagnostics_description()}
             >
-              <Button
-                size="SM"
-                disabled={diagnosticsLoading}
-                theme="light"
-                text={m.advanced_download_diagnostics_button()}
-                loading={diagnosticsLoading}
-                onClick={handleDownloadDiagnostics}
-              />
+              <DiagnosticsButton />
             </SettingsItem>
           </NestedSettingsGroup>
         )}

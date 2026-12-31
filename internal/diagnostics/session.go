@@ -1,15 +1,9 @@
 package diagnostics
 
 // LogSessionInfo logs WebRTC session diagnostics.
-func (d *Diagnostics) LogSessionInfo() {
+func (d *Diagnostics) LogSessionInfo(info SessionInfo) {
 	d.logger.Info().Msg("--- Session Info ---")
 
-	if d.options.GetSessionInfo == nil {
-		d.logger.Warn().Msg("session diagnostics not available")
-		return
-	}
-
-	info := d.options.GetSessionInfo()
 	d.logger.Info().
 		Bool("has_current_session", info.HasCurrentSession).
 		Msg("WebRTC session")

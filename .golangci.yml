@@ -26,9 +26,6 @@ linters:
       - linters:
           - forbidigo
         path: cmd/main.go
-      - linters:
-          - gochecknoinits
-        path: internal/logging/sse.go
     paths:
       - ^ui/node_modules/
       - third_party$

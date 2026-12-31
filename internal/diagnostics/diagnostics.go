@@ -5,11 +5,8 @@ package diagnostics
 import (
 	"io"
 
-	"github.com/134ARG/xkvm/internal/logging"
 	"github.com/rs/zerolog"
 )
-
-var diagLogger = logging.GetSubsystemLogger("diagnostics")
 
 // DataChannelInfo contains information about a WebRTC data channel.
 type DataChannelInfo struct {
@@ -26,48 +23,18 @@ type SessionInfo struct {
 	DataChannels       []DataChannelInfo
 }
 
-// Options configures the Diagnostics instance.
-type Options struct {
-	// GetSessionInfo returns session diagnostics. Optional.
-	GetSessionInfo func() SessionInfo
-	// Writer is an optional output destination. If set, logs go here instead of default.
-	Writer io.Writer
-}
-
-// Diagnostics provides comprehensive system diagnostics logging.
 type Diagnostics struct {
-	logger  *zerolog.Logger
-	options Options
+	logger zerolog.Logger
 }
 
-// New creates a new Diagnostics instance using the default diagnostics logger.
-// If opts.Writer is set, logs are written there instead of the default logger.
-func New(opts Options) *Diagnostics {
-	if opts.Writer != nil {
-		logger := zerolog.New(opts.Writer)
-		return &Diagnostics{logger: &logger, options: opts}
-	}
-	return NewWithLogger(diagLogger, opts)
-}
-
-// NewWithLogger creates a new Diagnostics instance with a custom logger.
-func NewWithLogger(logger *zerolog.Logger, opts Options) *Diagnostics {
-	return &Diagnostics{
-		logger:  logger,
-		options: opts,
-	}
-}
-
-// LogAll runs all diagnostic checks and logs the results.
-// The phase parameter distinguishes context (e.g., "crash" vs "handshake" vs "download").
-func (d *Diagnostics) LogAll(phase string) {
-	d.logger.Error().Str("phase", phase).Msg("=== DIAGNOSTICS ===")
-
+// Write collects diagnostics only when a user requests a download.
+func Write(w io.Writer, session SessionInfo) {
+	d := Diagnostics{logger: zerolog.New(w)}
 	d.LogSystemInfo()
 	d.LogDeviceFiles()
 	d.LogUSBGadget()
 	d.LogNetworking()
-	d.LogSessionInfo()
+	d.LogSessionInfo(session)
 	d.LogGoRuntime()
 	d.LogKernelInfo()
 	d.LogDmesgTail()

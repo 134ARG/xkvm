@@ -15,9 +15,6 @@ var eventConfigMu sync.Mutex
 func startEventLog() {
 	eventLog = hostevents.Open(DataPath("events"), currentConfig().HostEventLog)
 	events.Note("xkvm.started", GetBuiltAppVersion())
-	if failsafeModeActive {
-		events.Note("xkvm.failsafe", "")
-	}
 }
 
 func rpcGetHostEvents(query hostevents.Query) (hostevents.Page, error) {

@@ -94,7 +94,7 @@ func networkStateChanged(_ string, state types.InterfaceState) {
 	}
 }
 
-func initNetwork() error {
+func initNetwork() {
 	// On full Linux systems, we only read network state - no configuration management
 	// Network management is handled by the OS (NetworkManager, systemd-networkd, etc.)
 	networkLogger.Info().Msg("initializing network manager in read-only mode")
@@ -111,7 +111,6 @@ func initNetwork() error {
 
 	networkManager = nm
 	networkLogger.Info().Msg("network manager initialized in read-only mode")
-	return nil
 }
 
 func rpcGetNetworkState() *types.RpcInterfaceState {

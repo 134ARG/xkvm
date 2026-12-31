@@ -323,7 +323,6 @@ func handleSessionRequest(
 		status := currentUSBStatus()
 		writeJSONRPCEvent("usbState", status.Host, session)
 		writeJSONRPCEvent("usbStatus", status, session)
-		notifyFailsafeMode(session)
 	}()
 	return session, nil
 }

@@ -20,8 +20,13 @@ requests 150 ms. A timeout waiting for the control slot does not kill the
 helper. A failed write or missing reply retires that child and its sockets.
 Recovery checks EDID before writing and restores the active session's rate
 control and negotiated codec before starting video. A minute of stable operation
-resets the consecutive restart budget. The optional debug marker enables
-local SIGHUP crash testing only; there is no crash command on the wire.
+resets the consecutive restart budget. Both initialization failures and runtime
+exits count toward the same limit. At the limit the monitor waits for the
+`restartVideo` RPC; the WebRTC session and controls stay up. HDMI signal
+loss is not a helper failure. `XKVM_DISABLE_VIDEO=1` skips the helper entirely.
+
+The optional debug marker enables local SIGHUP crash testing only; there
+is no crash command on the wire.
 
 ## RK3566 video rate checks
 

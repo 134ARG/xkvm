@@ -18,7 +18,7 @@ class Channel extends EventTarget {
 function setup(t) {
   const channel = new Channel();
   const disconnected = t.mock.fn();
-  const rpc = new JsonRpcClient(() => "", disconnected);
+  const rpc = new JsonRpcClient(disconnected);
   rpc.setChannel(channel);
   t.after(() => rpc.setChannel(null));
   return { rpc, channel, disconnected };

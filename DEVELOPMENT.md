@@ -343,9 +343,6 @@ npm run i18n:audit
 ```bash
 # On device
 ssh root@<device-ip>
-tail -f /var/log/xkvm.log
-
-# Or if running as systemd service
 journalctl -u xkvm -f
 ```
 

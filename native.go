@@ -31,13 +31,7 @@ func restoreNativeVideo(restarted bool) error {
 		nativeLogger.Warn().Err(err).Msg("restoring HDMI EDID")
 	}
 	if cs := getCurrentSession(); cs != nil {
-		if err := applyRateControl(currentConfig().Video.Tuning); err != nil {
-			return err
-		}
-		if err := nativeInstance.VideoSetEncoder(cs.videoCodec); err != nil {
-			return err
-		}
-		if err := nativeInstance.VideoStart(); err != nil {
+		if err := nativeInstance.ConfigureStream(currentConfig().Video.Tuning, cs.videoCodec, true); err != nil {
 			return err
 		}
 		syncEncoderClock()
@@ -50,19 +44,18 @@ func restoreNativeVideo(restarted bool) error {
 
 func initNative(ctx context.Context) func() {
 	config := currentConfig()
-	if failsafeModeActive {
-		nativeInstance = &native.EmptyNativeInterface{}
-		nativeLogger.Warn().Msg("failsafe mode active, using empty native interface")
-		return func() {}
-	}
-
 	nativeLogger.Info().Msg("initializing native proxy")
-	proxy, err := native.NewNativeProxy(native.NativeOptions{
+	proxy := native.NewNativeProxy(native.NativeOptions{
 		DefaultBitrateKbps: config.Video.BitrateKbps,
 		MaxRestartAttempts: config.NativeMaxRestart,
 		OnReady:            restoreNativeVideo,
 		OnVideoStateChange: func(state native.VideoState) {
-			events.HDMI(state.Ready, state.Error, state.Width, state.Height, state.FramePerSecond)
+			switch state.Phase {
+			case native.VideoReady:
+				events.HDMI(state.Ready, state.Error, state.Width, state.Height, state.FramePerSecond)
+			case native.VideoFaulted:
+				events.Note("xkvm.video_faulted", "")
+			}
 			previous := lastVideoState.Swap(&state)
 			if previous == nil || previous.Ready != state.Ready {
 				sessionMu.Lock()
@@ -89,18 +82,8 @@ func initNative(ctx context.Context) func() {
 				cs.videoStats.Observe(frame, readUS, monotonicUS(), packets)
 			}
 		},
-		GetSessionInfo: sessionDiagnostics,
 	})
-	if err != nil {
-		nativeLogger.Fatal().Err(err).Msg("failed to create native proxy")
-	}
-
 	nativeInstance = proxy
-	if err := proxy.Start(ctx); err != nil {
-		if ctx.Err() != nil {
-			return func() {}
-		}
-		nativeLogger.Fatal().Err(err).Msg("failed to start native proxy")
-	}
+	proxy.Start(ctx)
 	return proxy.Wait
 }

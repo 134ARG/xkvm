@@ -11,7 +11,7 @@ import (
 )
 
 type rateTestDevice struct {
-	native.EmptyNativeInterface
+	native.NativeInterface
 	calls   int
 	fail    bool
 	lastGOP int32
@@ -20,12 +20,12 @@ type rateTestDevice struct {
 	cbr     bool
 }
 
-func (d *rateTestDevice) VideoSetRateControl(_ int32, cbr bool, gop, _ int32) error {
+func (d *rateTestDevice) VideoSetRateControl(v videostream.Tuning) error {
 	d.calls++
 	if d.fail {
 		return errors.New("test device rejected update")
 	}
-	d.cbr, d.lastGOP = cbr, gop
+	d.cbr, d.lastGOP = v.RateControl == "cbr", v.GOP
 	return nil
 }
 
@@ -85,5 +85,13 @@ func TestTuningRPC(t *testing.T) {
 	}
 }
 
-func (d *rateTestDevice) VideoStart() error { d.starts++; return nil }
-func (d *rateTestDevice) VideoStop() error  { d.stops++; return nil }
+func (d *rateTestDevice) ConfigureStream(v videostream.Tuning, _ int32, start bool) error {
+	if start {
+		d.starts++
+	}
+	return d.VideoSetRateControl(v)
+}
+
+func (d *rateTestDevice) VideoStop() error       { d.stops++; return nil }
+func (d *rateTestDevice) Available() bool        { return true }
+func (d *rateTestDevice) VideoRequestIDR() error { return nil }

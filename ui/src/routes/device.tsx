@@ -19,7 +19,6 @@ import {
   useUiStore,
   useVideoStore,
   VideoState,
-  useFailsafeModeStore,
 } from "@hooks/stores";
 import { JsonRpcRequest, JsonRpcResponse, RpcMethodNotFound, useJsonRpc } from "@hooks/useJsonRpc";
 import WebRTCVideo from "@components/WebRTCVideo";
@@ -27,7 +26,6 @@ import Header from "@components/Header";
 const ConnectionStatsSidebar = lazy(() => import("@components/sidebar/connectionStats"));
 const Terminal = lazy(() => import("@components/Terminal"));
 import Modal from "@components/Modal";
-import { FailSafeModeOverlay } from "@components/FailSafeModeOverlay";
 import {
   ConnectionFailedOverlay,
   LoadingConnectionOverlay,
@@ -255,7 +253,6 @@ export default function DeviceRoute() {
   const setKeyboardLedState = useHidStore(s => s.setKeyboardLedState);
   const setKeysDownState = useHidStore(s => s.setKeysDownState);
   const setHidRpcDisabled = useRTCStore(state => state.setHidRpcDisabled);
-  const { setFailsafeMode } = useFailsafeModeStore();
 
   const navigate = useNavigate();
 
@@ -286,26 +283,23 @@ export default function DeviceRoute() {
       console.debug("Setting key down state:", downState);
       setKeysDownState(downState);
     }
-
-    if (resp.method === "failsafeMode") {
-      const { active, reason } = resp.params as { active: boolean; reason: string };
-      console.debug("Setting failsafe mode", { active, reason });
-      setFailsafeMode(active, reason);
-    }
   }
 
   const { send } = useJsonRpc(onJsonRpcRequest);
 
   useEffect(() => {
     if (rpcDataChannel?.readyState !== "open") return;
-    console.log("Requesting video state");
+    const snapshot = useVideoStore.getState().helper;
     send("getVideoState", {}, (resp: JsonRpcResponse) => {
+      // A live videoInputState event takes precedence over the initial snapshot.
+      if (useRTCStore.getState().rpcDataChannel !== rpcDataChannel) return;
+      if (useVideoStore.getState().helper !== snapshot) return;
       if ("error" in resp) return;
       const hdmiState = resp.result as Parameters<VideoState["setHdmiState"]>[0];
       console.debug("Setting HDMI state", hdmiState);
       setHdmiState(hdmiState);
     });
-  }, [rpcDataChannel?.readyState, send, setHdmiState]);
+  }, [rpcDataChannel, rpcDataChannel?.readyState, send, setHdmiState]);
 
   // request keyboard led state from the device
   useEffect(() => {
@@ -355,15 +349,9 @@ export default function DeviceRoute() {
     if (location.pathname !== "/other-session") navigate("/");
   }, [navigate, location.pathname]);
 
-  const { isFailsafeMode, reason: failsafeReason } = useFailsafeModeStore();
-
   const ConnectionStatusElement = useMemo(() => {
     const isOtherSession = location.pathname.includes("other-session");
     if (isOtherSession) return null;
-
-    if (isFailsafeMode && failsafeReason) {
-      return <FailSafeModeOverlay reason={failsafeReason} />;
-    }
 
     const hasConnectionFailed = ["failed", "closed"].includes(peerConnectionState ?? "");
 
@@ -387,8 +375,6 @@ export default function DeviceRoute() {
     return null;
   }, [
     location.pathname,
-    isFailsafeMode,
-    failsafeReason,
     peerConnectionState,
     peerConnection,
     setupPeerConnection,
@@ -418,19 +404,13 @@ export default function DeviceRoute() {
           <Header isLoggedIn={authMode === "password"} />
 
           <div className="relative flex h-full w-full overflow-hidden">
-            {isFailsafeMode && failsafeReason === "video" ? null : (
-              <WebRTCVideo hasConnectionIssues={!!ConnectionStatusElement} />
-            )}
+            <WebRTCVideo hasConnectionIssues={!!ConnectionStatusElement} />
             <div
               style={{ animationDuration: "500ms" }}
               className="pointer-events-none absolute inset-0 flex animate-slideUpFade items-center justify-center p-4"
             >
               <div className="relative h-full max-h-[720px] w-full max-w-7xl rounded-md">
-                {isFailsafeMode && failsafeReason ? (
-                  <FailSafeModeOverlay reason={failsafeReason} />
-                ) : (
-                  !!ConnectionStatusElement && ConnectionStatusElement
-                )}
+                {ConnectionStatusElement}
               </div>
             </div>
             <SidebarContainer sidebarView={sidebarView} />

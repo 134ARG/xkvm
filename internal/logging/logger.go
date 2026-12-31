@@ -2,7 +2,6 @@ package logging
 
 import (
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"sync"
@@ -26,27 +25,8 @@ const (
 	defaultLogLevel = zerolog.ErrorLevel
 )
 
-type logOutput struct {
-	mu *sync.Mutex
-}
-
-func (w *logOutput) Write(p []byte) (n int, err error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	// TODO: write to file or syslog
-	if sseServer != nil {
-		// The caller may reuse p as soon as Write returns.
-		message := string(p)
-		go func() {
-			sseServer.Message <- message
-		}()
-	}
-	return len(p), nil
-}
-
 var (
-	consoleLogOutput io.Writer = zerolog.ConsoleWriter{
+	defaultLogOutput = zerolog.ConsoleWriter{
 		Out:           os.Stdout,
 		TimeFormat:    time.RFC3339,
 		PartsOrder:    []string{"time", "level", "scope", "component", "message"},
@@ -61,9 +41,6 @@ var (
 			return val
 		},
 	}
-	fileLogOutput    io.Writer = &logOutput{mu: &sync.Mutex{}}
-	defaultLogOutput           = zerolog.MultiLevelWriter(consoleLogOutput, fileLogOutput)
-
 	zerologLevels = map[string]zerolog.Level{
 		"DISABLE": zerolog.Disabled,
 		"NOLEVEL": zerolog.NoLevel,
@@ -74,12 +51,6 @@ var (
 		"INFO":    zerolog.InfoLevel,
 		"DEBUG":   zerolog.DebugLevel,
 		"TRACE":   zerolog.TraceLevel,
-	}
-
-	// subsystemDefaultLevels defines default log levels for specific subsystems
-	// that should always log at a certain level regardless of the global default.
-	subsystemDefaultLevels = map[string]zerolog.Level{
-		"diagnostics": zerolog.InfoLevel,
 	}
 )
 
@@ -144,14 +115,6 @@ func (l *Logger) getScopeLoggerLevelLocked(scope string) zerolog.Level {
 	}
 	if l.defaultLogLevelFromEnv != -2 {
 		scopeLevel = l.defaultLogLevelFromEnv
-	}
-
-	// Check if this subsystem has a specific default level
-	if subsystemLevel, ok := subsystemDefaultLevels[scope]; ok {
-		// Use the more verbose level (lower value = more verbose)
-		if subsystemLevel < scopeLevel {
-			scopeLevel = subsystemLevel
-		}
 	}
 
 	// if the scope is not in the map, use the default level from the root logger

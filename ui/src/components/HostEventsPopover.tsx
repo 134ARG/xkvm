@@ -7,15 +7,14 @@ import { m } from "@localizations/messages.js";
 
 const HostEventTimeline = lazy(() => import("@components/popovers/HostEventTimeline"));
 
-export function HostEventsPopover({ recovery = false }: { recovery?: boolean }) {
+export function HostEventsPopover() {
   return (
     <StatusPopover
       title={m.host_events_title()}
-      size={recovery ? "SM" : "XS"}
       label={
         <>
           <LuHistory className="size-3.5 shrink-0" />
-          <span>{recovery ? m.host_events_title() : m.host_events_short()}</span>
+          <span>{m.host_events_short()}</span>
         </>
       }
       panelClassName="h-[min(640px,80dvh)] w-[460px] text-sm text-slate-900 select-text dark:text-slate-100"

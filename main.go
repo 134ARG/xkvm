@@ -2,9 +2,7 @@ package kvm
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -13,14 +11,8 @@ import (
 	"github.com/gwatts/rootcerts"
 )
 
-var procPrefix string = "xkvm: [app]"
-
 func setProcTitle(status string) {
-	if status != "" {
-		status = " " + status
-	}
-	title := fmt.Sprintf("%s%s", procPrefix, status)
-	gspt.SetProcTitle(title)
+	gspt.SetProcTitle("xkvm: [app] " + status)
 }
 
 func Main() {
@@ -30,12 +22,6 @@ func Main() {
 	defer stop()
 
 	LoadConfig()
-
-	checkFailsafeReason()
-	if failsafeModeActive {
-		procPrefix = "xkvm: [app+failsafe]"
-		logger.Warn().Str("reason", failsafeModeReason).Msg("failsafe mode activated")
-	}
 
 	startEventLog()
 	if err := encoderClock.Recover(); err != nil {
@@ -59,8 +45,6 @@ func Main() {
 	setProcTitle("initNative")
 	waitNative := initNative(ctx)
 
-	http.DefaultClient.Timeout = 1 * time.Minute
-
 	err = rootcerts.UpdateDefaultTransport()
 	if err != nil {
 		logger.Warn().Err(err).Msg("failed to load Root CA certificates")
@@ -73,11 +57,7 @@ func Main() {
 
 	// Initialize network
 	setProcTitle("initNetwork")
-	if err := initNetwork(); err != nil {
-		logger.Error().Err(err).Msg("failed to initialize network")
-		// TODO: reset config to default
-		os.Exit(1)
-	}
+	initNetwork()
 
 	// Initialize mDNS
 	setProcTitle("initMdns")

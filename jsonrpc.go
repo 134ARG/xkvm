@@ -298,6 +298,7 @@ var rpcHandlers = map[string]rpcMethod{
 	"getJigglerConfig":    {rpcAsync, value(rpcGetJigglerConfig)},
 	"getTimezones":        {rpcAsync, value(rpcGetTimezones)},
 
+	"restartVideo":           {rpcAsync, action(rpcRestartVideo)},
 	"getVideoState":          {rpcAsync, query(rpcGetVideoState)},
 	"setVideoTuning":         {rpcWrite, command("settings", rpcSetVideoTuning)},
 	"getEDID":                {rpcAsync, query(rpcGetEDID)},

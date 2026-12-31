@@ -146,17 +146,14 @@ func (s *Session) activate() error {
 	if err := s.videoSender.Configure(tuning, s.playout); err != nil {
 		return err
 	}
-	if err := applyRateControl(tuning); err != nil {
-		return err
-	}
-	if err := nativeInstance.VideoSetEncoder(s.videoCodec); err != nil {
-		return err
-	}
-	if old == nil {
-		if err := nativeInstance.VideoStart(); err != nil {
-			return err
+	// Video is optional. If the helper drops during setup, the monitor
+	// restores the negotiated codec on this same session when it returns.
+	if nativeInstance.Available() {
+		if err := nativeInstance.ConfigureStream(tuning, s.videoCodec, old == nil); err != nil {
+			nativeLogger.Warn().Err(err).Msg("video setup failed; keeping control session")
 		}
-	} else {
+	}
+	if old != nil {
 		closeSerialPort(nil)
 	}
 	setInputOwner(s)
@@ -203,8 +200,10 @@ func (s *Session) finish(pendingOnly bool) {
 		setInputOwner(nil)
 		closeSerialPort(nil)
 		syncEncoderClock()
-		if err := nativeInstance.VideoStop(); err != nil {
-			nativeLogger.Warn().Err(err).Msg("stopping video")
+		if nativeInstance.Available() {
+			if err := nativeInstance.VideoStop(); err != nil {
+				nativeLogger.Warn().Err(err).Msg("stopping video")
+			}
 		}
 	}
 	close(s.done)
@@ -415,7 +414,7 @@ func newSession(logger *zerolog.Logger, videoCodec int32) (*Session, error) {
 			if err != nil {
 				return
 			}
-			if session == getCurrentSession() && session.videoSender.ShouldRequestIDR(packets, time.Now()) {
+			if session == getCurrentSession() && nativeInstance.Available() && session.videoSender.ShouldRequestIDR(packets, time.Now()) {
 				go func() {
 					if err := nativeInstance.VideoRequestIDR(); err != nil {
 						scopedLogger.Warn().Err(err).Msg("requesting video keyframe")

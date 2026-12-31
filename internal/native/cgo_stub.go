@@ -4,7 +4,7 @@ package native
 
 import "errors"
 
-// Non-board builds can run the supervisor without loading the Rockchip SDK.
+// Non-board builds can run the application without loading the Rockchip SDK.
 var errNoVideo = errors.New("native video is unavailable on this platform")
 
 func setUpNativeHandlers()                                {}

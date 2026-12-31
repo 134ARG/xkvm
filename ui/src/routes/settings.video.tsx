@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { useSettingsStore } from "@hooks/stores";
+import { useSettingsStore, useVideoStore } from "@hooks/stores";
 import VideoTuningControls from "@components/VideoTuningControls";
 import { useDeviceVideoState } from "@hooks/useDeviceVideoState";
 import { Button } from "@components/Button";
@@ -66,6 +66,7 @@ const edids = [
 export default function SettingsVideoRoute() {
   const { send, ready } = useJsonRpc();
   const controls = useDeviceVideoState();
+  const videoAvailable = useVideoStore(s => s.helper.phase === "ready");
   const [customEdidValue, setCustomEdidValue] = useState<string | null>(null);
   const [edid, setEdid] = useState<string | null>(null);
   const [edidLoading, setEdidLoading] = useState(true);
@@ -108,7 +109,7 @@ export default function SettingsVideoRoute() {
         setCustomEdidValue(receivedEdid);
       }
     });
-  }, [ready, send]);
+  }, [ready, send, videoAvailable]);
 
   const handleEDIDChange = (newEdid: string) => {
     setEdidLoading(true);
@@ -161,6 +162,11 @@ export default function SettingsVideoRoute() {
 
         <div className="space-y-4">
           <div className="space-y-4">
+            {!videoAvailable && (
+              <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
+                {m.video_helper_pending_settings()}
+              </p>
+            )}
             {controls?.tuning && <VideoTuningControls {...controls} />}
             {/* Video Enhancement Settings */}
             <SettingsItem
@@ -335,7 +341,7 @@ export default function SettingsVideoRoute() {
                   theme="primary"
                   text={m.video_get_debugging_info()}
                   loading={debugInfoLoading}
-                  disabled={debugInfoLoading}
+                  disabled={debugInfoLoading || !videoAvailable}
                   onClick={() => {
                     getDebugInfo();
                   }}

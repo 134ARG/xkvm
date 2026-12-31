@@ -15,6 +15,7 @@ import InfoBar from "@components/InfoBar";
 import VideoCasCanvas from "@components/VideoCasCanvas";
 import {
   HDMIErrorOverlay,
+  VideoHelperOverlay,
   LoadingVideoOverlay,
   NoAutoplayPermissionsOverlay,
   PointerLockBar,
@@ -48,6 +49,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
     width: videoWidth,
     height: videoHeight,
     hdmiState,
+    helper,
     setVideoElement,
   } = useVideoStore();
 
@@ -59,7 +61,8 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
   const { peerConnection } = useRTCStore();
 
   // HDMI and UI states
-  const hdmiError = ["no_lock", "no_signal", "out_of_range"].includes(hdmiState);
+  const hdmiError =
+    helper.phase !== "ready" || ["no_lock", "no_signal", "out_of_range"].includes(hdmiState);
   const isVideoLoading = !isPlaying;
   const shouldRenderCas =
     isCasEnabled &&
@@ -745,14 +748,20 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
                           className="pointer-events-none absolute inset-0 flex animate-slideUpFade items-center justify-center"
                         >
                           <div className="relative h-full w-full rounded-md">
-                            <LoadingVideoOverlay show={isVideoLoading} />
-                            <HDMIErrorOverlay show={hdmiError} hdmiState={hdmiState} />
-                            <NoAutoplayPermissionsOverlay
-                              show={hasNoAutoPlayPermissions}
-                              onPlayClick={() => {
-                                videoElm.current?.play();
-                              }}
-                            />
+                            {helper.phase !== "ready" ? (
+                              <VideoHelperOverlay helper={helper} />
+                            ) : (
+                              <>
+                                <LoadingVideoOverlay show={isVideoLoading} />
+                                <HDMIErrorOverlay show={hdmiError} hdmiState={hdmiState} />
+                                <NoAutoplayPermissionsOverlay
+                                  show={hasNoAutoPlayPermissions}
+                                  onPlayClick={() => {
+                                    videoElm.current?.play();
+                                  }}
+                                />
+                              </>
+                            )}
                           </div>
                         </div>
                       )}

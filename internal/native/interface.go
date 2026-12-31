@@ -1,13 +1,16 @@
 package native
 
+import "github.com/134ARG/xkvm/internal/videostream"
+
 // NativeInterface is the application-facing video control surface.
 type NativeInterface interface {
-	VideoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error
-	VideoSetEncoder(encoder int32) error
+	Available() bool
+	Retry() error
+	VideoSetRateControl(videostream.Tuning) error
+	ConfigureStream(tuning videostream.Tuning, codec int32, start bool) error
 	VideoSetEDID(edid string) error
 	VideoGetEDID() (string, error)
 	VideoLogStatus() (string, error)
 	VideoStop() error
-	VideoStart() error
 	VideoRequestIDR() error
 }

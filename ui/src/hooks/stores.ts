@@ -222,7 +222,14 @@ export type HdmiErrorStates = Extract<
   "no_signal" | "no_lock" | "out_of_range"
 >;
 
-export interface HdmiState {
+export interface VideoHelper {
+  phase: "ready" | "recovering" | "faulted" | "disabled";
+  detail?: string;
+  attempt?: number;
+  limit?: number;
+}
+
+export interface HdmiState extends Partial<VideoHelper> {
   ready: boolean;
   error?: HdmiErrorStates;
 }
@@ -235,7 +242,8 @@ export interface VideoState {
   setClientSize: (width: number, height: number) => void;
   setSize: (width: number, height: number) => void;
   hdmiState: HdmiStates;
-  setHdmiState: (state: { ready: boolean; error?: HdmiErrorStates }) => void;
+  helper: VideoHelper;
+  setHdmiState: (state: HdmiState) => void;
   videoElement: HTMLVideoElement | null;
   setVideoElement: (element: HTMLVideoElement | null) => void;
 }
@@ -254,19 +262,12 @@ export const useVideoStore = create<VideoState>(set => ({
   setSize: (width: number, height: number) => set({ width, height }),
 
   hdmiState: "connecting",
-  setHdmiState: (state: HdmiState) => {
-    if (!state) return;
-    const { ready, error } = state;
-
-    if (ready) {
-      return set({ hdmiState: "ready" });
-    } else if (error) {
-      return set({ hdmiState: error });
-    } else {
-      return set({ hdmiState: "connecting" });
-    }
-  },
-
+  helper: { phase: "ready" },
+  setHdmiState: ({ ready, error, phase = "ready", detail, attempt, limit }) =>
+    set({
+      hdmiState: ready ? "ready" : (error ?? "connecting"),
+      helper: { phase, detail, attempt, limit },
+    }),
   videoElement: null,
   setVideoElement: (element: HTMLVideoElement | null) => set({ videoElement: element }),
 }));
@@ -636,27 +637,9 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
   },
 }));
 
-export interface FailsafeModeState {
-  isFailsafeMode: boolean;
-  reason: string; // "video", "network", etc.
-  setFailsafeMode: (active: boolean, reason: string) => void;
-}
-
-export const useFailsafeModeStore = create<FailsafeModeState>(set => ({
-  isFailsafeMode: false,
-  reason: "",
-  setFailsafeMode: (active, reason) => set({ isFailsafeMode: active, reason }),
-}));
-
 // Bind synchronously when the channel opens so initial device events are not
 // lost while React is rendering, even when no component is awaiting a reply.
-export const rpc = new JsonRpcClient(
-  () => {
-    const { isFailsafeMode, reason } = useFailsafeModeStore.getState();
-    return isFailsafeMode ? reason : "";
-  },
-  () => useRTCStore.getState().setRpcDataChannel(null),
-);
+export const rpc = new JsonRpcClient(() => useRTCStore.getState().setRpcDataChannel(null));
 
 export function refreshUSBStatus() {
   const channel = useRTCStore.getState().rpcDataChannel;
@@ -676,7 +659,5 @@ useRTCStore.subscribe((state, previous) => {
   rpc.setChannel(state.rpcDataChannel);
   useHidStore.setState({ usbStatus: null });
   refreshUSBStatus();
-  // Healthy backends don't send a failsafe notification on connect.
-  const failsafe = useFailsafeModeStore.getState();
-  if (state.rpcDataChannel && failsafe.isFailsafeMode) failsafe.setFailsafeMode(false, "");
+  useVideoStore.getState().setHdmiState({ ready: false });
 });

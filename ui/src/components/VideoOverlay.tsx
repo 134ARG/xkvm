@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { ExclamationTriangleIcon } from "@heroicons/react/24/solid";
 import { ArrowPathIcon, ArrowRightIcon } from "@heroicons/react/16/solid";
 import { motion, AnimatePresence } from "framer-motion";
@@ -9,6 +9,11 @@ import { m } from "@localizations/messages.js";
 import { Button, LinkButton } from "@components/Button";
 import LoadingSpinner from "@components/LoadingSpinner";
 import Card, { GridCard } from "@components/Card";
+
+import { DiagnosticsButton } from "@components/DiagnosticsButton";
+import type { VideoHelper } from "@hooks/stores";
+import { useJsonRpc } from "@hooks/useJsonRpc";
+import notifications from "@/notifications";
 
 interface OverlayContentProps {
   readonly children: React.ReactNode;
@@ -393,5 +398,59 @@ export function PointerLockBar({ show }: PointerLockBarProps) {
         </motion.div>
       ) : null}
     </AnimatePresence>
+  );
+}
+
+export function VideoHelperOverlay({ helper }: { helper: VideoHelper }) {
+  const { call } = useJsonRpc();
+  const [busy, setBusy] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    try {
+      await call("restartVideo");
+    } catch (err) {
+      notifications.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const faulted = helper.phase === "faulted";
+  const title = faulted
+    ? m.video_helper_faulted()
+    : helper.phase === "disabled"
+      ? m.video_helper_disabled()
+      : m.video_helper_recovering();
+  return (
+    <OverlayContent>
+      <div
+        role="status"
+        className="flex max-w-lg flex-col items-center gap-3 p-5 text-center text-sm text-slate-700 dark:text-slate-300"
+      >
+        {helper.phase === "recovering" ? (
+          <LoadingSpinner className="size-7" />
+        ) : (
+          <ExclamationTriangleIcon className="size-9 text-amber-500" />
+        )}
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {helper.attempt && (
+          <p>{m.video_helper_attempt({ attempt: helper.attempt, limit: helper.limit ?? 0 })}</p>
+        )}
+        {helper.detail && <p className="font-mono text-xs break-all">{helper.detail}</p>}
+        {faulted && (
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button
+              size="SM"
+              theme="primary"
+              LeadingIcon={ArrowPathIcon}
+              onClick={retry}
+              disabled={busy}
+              loading={busy}
+              text={m.video_helper_restart()}
+            />
+            <DiagnosticsButton />
+          </div>
+        )}
+      </div>
+    </OverlayContent>
   );
 }
