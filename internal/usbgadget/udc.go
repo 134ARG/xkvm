@@ -3,129 +3,83 @@ package usbgadget
 import (
 	"fmt"
 	"os"
-	"path"
+	"path/filepath"
 	"strings"
-	"time"
 )
 
-func getUdcs() []string {
-	var udcs []string
+const udcClass = "/sys/class/udc"
 
-	files, err := os.ReadDir("/sys/devices/platform/usbdrd")
+// Only registered peripheral controllers are candidates, never the host DWC3.
+func findUDC() (string, error) {
+	entries, err := os.ReadDir(udcClass)
 	if err != nil {
-		return nil
+		return "", err
 	}
-
-	for _, file := range files {
-		if !file.IsDir() || !strings.HasSuffix(file.Name(), ".usb") {
-			continue
+	for _, entry := range entries {
+		if entry.Name() == "fcc00000.usb" {
+			return entry.Name(), nil
 		}
-		udcs = append(udcs, file.Name())
 	}
-
-	return udcs
-}
-
-func rebindUsb(udc string, ignoreUnbindError bool) error {
-	// Check if already bound before unbinding
-	udcPath := path.Join(dwc3Path, udc)
-	if _, err := os.Stat(udcPath); err == nil {
-		// UDC is bound, unbind it
-		err = os.WriteFile(path.Join(dwc3Path, "unbind"), []byte(udc), 0644)
-		if err != nil && !ignoreUnbindError {
-			return fmt.Errorf("failed to unbind UDC: %w", err)
-		}
-		// Give it a moment to unbind
-		time.Sleep(100 * time.Millisecond)
+	if len(entries) != 1 {
+		return "", fmt.Errorf("expected one USB device controller, found %d", len(entries))
 	}
+	return entries[0].Name(), nil
+}
 
-	// Now bind
-	err := os.WriteFile(path.Join(dwc3Path, "bind"), []byte(udc), 0644)
-	if err != nil {
-		return fmt.Errorf("failed to bind UDC: %w", err)
+func readAttr(file string) (string, error) {
+	b, err := os.ReadFile(file)
+	return strings.TrimSuffix(string(b), "\n"), err
+}
+
+func (u *UsbGadget) boundUDC() (string, error) {
+	name, err := readAttr(filepath.Join(u.kvmGadgetPath, "UDC"))
+	if os.IsNotExist(err) {
+		return "", nil
 	}
-
-	// Wait for HID devices to become available after bind
-	time.Sleep(500 * time.Millisecond)
-
-	return nil
+	return name, err
 }
 
-func (u *UsbGadget) rebindUsb(ignoreUnbindError bool) error {
-	u.log.Info().Str("udc", u.udc).Msg("rebinding USB gadget to UDC")
-	return rebindUsb(u.udc, ignoreUnbindError)
-}
-
-// RebindUsb rebinds the USB gadget to the UDC.
-func (u *UsbGadget) RebindUsb(ignoreUnbindError bool) error {
-	u.configLock.Lock()
-	defer u.configLock.Unlock()
-
-	return u.rebindUsb(ignoreUnbindError)
-}
-
-// GetUsbState returns the current state of the USB gadget
-func (u *UsbGadget) GetUsbState() (state string) {
-	stateFile := path.Join("/sys/class/udc", u.udc, "state")
-	stateBytes, err := os.ReadFile(stateFile)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "not attached"
-		} else {
-			u.log.Trace().Err(err).Msg("failed to read usb state")
-		}
-		return "unknown"
-	}
-	return strings.TrimSpace(string(stateBytes))
-}
-
-// IsUDCBound checks if the UDC state is bound.
 func (u *UsbGadget) IsUDCBound() (bool, error) {
-	udcFilePath := path.Join(dwc3Path, u.udc)
-	_, err := os.Stat(udcFilePath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return false, nil
-		}
-		return false, fmt.Errorf("error checking USB emulation state: %w", err)
+	if u == nil {
+		return false, fmt.Errorf("USB gadget unavailable")
 	}
-	return true, nil
+	name, err := u.boundUDC()
+	return name != "" && name == u.udc, err
 }
 
-// BindUDC binds the gadget to the UDC.
-func (u *UsbGadget) BindUDC() error {
-	// Check if already bound
-	bound, err := u.IsUDCBound()
-	if err != nil {
-		return fmt.Errorf("error checking UDC bind state: %w", err)
+func (u *UsbGadget) setUDC(name string) error {
+	if err := writeAttr(filepath.Join(u.kvmGadgetPath, "UDC"), name); err != nil {
+		return err
 	}
-	if bound {
-		u.log.Debug().Msg("UDC already bound, skipping")
-		return nil
-	}
-
-	err = os.WriteFile(path.Join(dwc3Path, "bind"), []byte(u.udc), 0644)
+	got, err := u.boundUDC()
 	if err != nil {
-		return fmt.Errorf("error binding UDC: %w", err)
+		return err
+	}
+	if got != name {
+		return fmt.Errorf("USB binding mismatch: expected %q, got %q", name, got)
 	}
 	return nil
 }
 
-// UnbindUDC unbinds the gadget from the UDC.
-func (u *UsbGadget) UnbindUDC() error {
-	// Check if bound before unbinding
-	bound, err := u.IsUDCBound()
-	if err != nil {
-		return fmt.Errorf("error checking UDC bind state: %w", err)
+func (u *UsbGadget) unbind() error {
+	bound, err := u.boundUDC()
+	if err != nil || bound == "" {
+		return err
 	}
-	if !bound {
-		u.log.Debug().Msg("UDC not bound, skipping unbind")
-		return nil
-	}
+	return u.setUDC("")
+}
 
-	err = os.WriteFile(path.Join(dwc3Path, "unbind"), []byte(u.udc), 0644)
-	if err != nil {
-		return fmt.Errorf("error unbinding UDC: %w", err)
+func (u *UsbGadget) bind() error {
+	err := u.setUDC(u.udc)
+	if err == nil || u.closeMetrics == nil {
+		return err
 	}
-	return nil
+	u.log.Warn().Err(err).Msg("retrying USB bind without host metrics")
+	if err := u.unbind(); err != nil {
+		return err
+	}
+	if err := u.detachMetrics(); err != nil {
+		return err
+	}
+	return u.setUDC(u.udc)
 }

@@ -9,15 +9,7 @@ import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
 import Fieldset from "@components/Fieldset";
 import notifications from "@/notifications";
-import { sleep } from "@/utils";
-
-export interface USBConfig {
-  vendor_id: string;
-  product_id: string;
-  serial_number: string;
-  manufacturer: string;
-  product: string;
-}
+import { refreshUSBStatus } from "@hooks/stores";
 
 export interface UsbDeviceConfig {
   keyboard: boolean;
@@ -98,17 +90,18 @@ export function UsbDeviceSetting() {
   const handleUsbConfigChange = useCallback(
     (devices: UsbDeviceConfig) => {
       setLoading(true);
-      send("setUsbDevices", { devices }, async (resp: JsonRpcResponse) => {
+      send("setUsbDevices", { devices }, (resp: JsonRpcResponse) => {
         if ("error" in resp) {
           notifications.error(
             m.usb_device_failed_set({ error: String(resp.error.data || m.unknown_error()) }),
           );
           setLoading(false);
+          refreshUSBStatus();
+          syncUsbDeviceConfig();
           return;
         }
 
-        // We need some time to ensure the USB devices are updated
-        await sleep(2000);
+        refreshUSBStatus();
         setLoading(false);
         syncUsbDeviceConfig();
         notifications.success(m.usb_device_updated());

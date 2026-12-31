@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { LuRadioReceiver, LuCheck, LuUpload } from "react-icons/lu";
+import { LuCheck, LuUpload } from "react-icons/lu";
 import { PlusCircleIcon, ExclamationTriangleIcon } from "@heroicons/react/20/solid";
 import { TrashIcon } from "@heroicons/react/16/solid";
 
-import DebianIcon from "@assets/debian-icon.png";
-import UbuntuIcon from "@assets/ubuntu-icon.png";
-import FedoraIcon from "@assets/fedora-icon.png";
-import OpenSUSEIcon from "@assets/opensuse-icon.png";
-import ArchIcon from "@assets/arch-icon.png";
-import NetBootIcon from "@assets/netboot-icon.svg";
 import LogoBlueIcon from "@assets/logo-blue.svg";
 import LogoWhiteIcon from "@assets/logo-white.svg";
 import { cx } from "@/cva.config";
@@ -17,54 +11,41 @@ import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import AutoHeight from "@components/AutoHeight";
 import { Button } from "@components/Button";
 import Card, { GridCard } from "@components/Card";
-import Fieldset from "@components/Fieldset";
-import { InputFieldWithLabel } from "@/components/InputField";
 import { formatters } from "@/utils";
 import { isNative } from "@/api";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
-import { RemoteVirtualMediaState, useMountMediaStore, useRTCStore } from "../hooks/stores";
+import { refreshUSBStatus, useRTCStore, useHidStore } from "../hooks/stores";
 
 export default function MountRoute() {
   const navigate = useNavigate();
-  return <Dialog onClose={() => navigate("..")} />;
-}
-
-export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
-  const { modalView, setModalView, setRemoteVirtualMediaState, errorMessage, setErrorMessage } =
-    useMountMediaStore();
-  const navigate = useNavigate();
-
+  const onClose = () => navigate("..");
+  const [modalView, setModalView] = useState<"device" | "upload" | "error">("device");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [incompleteFileName, setIncompleteFileName] = useState<string | null>(null);
   const [mountInProgress, setMountInProgress] = useState(false);
   const { call } = useJsonRpc();
 
-  async function mount(method: "mountWithHTTP" | "mountWithStorage", params: object) {
+  async function mount(filename: string) {
     setMountInProgress(true);
     try {
-      await call<void>(method, params, { timeoutMs: 60000 });
-      const state = await call<RemoteVirtualMediaState | null>("getVirtualMediaState");
-      setRemoteVirtualMediaState(state);
-      navigate("..");
+      await call<void>("mountWithStorage", { filename, mode: "Disk" });
+      onClose();
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : String(error));
       setModalView("error");
     } finally {
-      // Keep the storage dialog stable during its exit animation.
-      if (method === "mountWithStorage") setTimeout(() => setMountInProgress(false), 500);
-      else setMountInProgress(false);
+      setMountInProgress(false);
+      refreshUSBStatus();
     }
   }
-
-  const [selectedMode, setSelectedMode] = useState<"url" | "device">("url");
   return (
     <AutoHeight>
       <div
         className={cx("mx-auto max-w-4xl px-4 transition-all duration-300 ease-in-out", {
-          "max-w-4xl": modalView === "mode",
           "max-w-2xl": modalView === "device",
-          "max-w-xl": modalView === "url" || modalView === "upload" || modalView === "error",
+          "max-w-xl": modalView === "upload" || modalView === "error",
         })}
       >
         <GridCard cardClassName="relative w-full text-left pointer-events-auto">
@@ -76,37 +57,11 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
                 alt={m.xkvm_logo()}
                 className="hidden h-[24px] dark:mt-0! dark:block"
               />
-              {modalView === "mode" && (
-                <ModeSelectionView
-                  onClose={() => onClose()}
-                  selectedMode={selectedMode}
-                  setSelectedMode={setSelectedMode}
-                />
-              )}
-
-              {modalView === "url" && (
-                <UrlView
-                  mountInProgress={mountInProgress}
-                  onBack={() => {
-                    setMountInProgress(false);
-                    setModalView("mode");
-                  }}
-                  onMount={(url, mode) => {
-                    void mount("mountWithHTTP", { url, mode });
-                  }}
-                />
-              )}
-
               {modalView === "device" && (
                 <DeviceFileView
-                  onBack={() => {
-                    setMountInProgress(false);
-                    setModalView("mode");
-                  }}
+                  onBack={onClose}
                   mountInProgress={mountInProgress}
-                  onMountStorageFile={(fileName, mode) => {
-                    void mount("mountWithStorage", { filename: fileName, mode });
-                  }}
+                  onMountStorageFile={mount}
                   onNewImageClick={incompleteFile => {
                     setIncompleteFileName(incompleteFile || null);
                     setModalView("upload");
@@ -119,7 +74,6 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
                   onBack={() => setModalView("device")}
                   onCancelUpload={() => {
                     setModalView("device");
-                    // Implement cancel upload logic here
                   }}
                   incompleteFileName={incompleteFileName || undefined}
                 />
@@ -133,7 +87,7 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
                     setErrorMessage(null);
                   }}
                   onRetry={() => {
-                    setModalView("mode");
+                    setModalView("device");
                     setErrorMessage(null);
                   }}
                 />
@@ -143,279 +97,6 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
         </GridCard>
       </div>
     </AutoHeight>
-  );
-}
-
-function ModeSelectionView({
-  onClose,
-  selectedMode,
-  setSelectedMode,
-}: {
-  onClose: () => void;
-  selectedMode: "url" | "device";
-  setSelectedMode: (mode: "url" | "device") => void;
-}) {
-  const { setModalView } = useMountMediaStore();
-
-  return (
-    <div className="w-full space-y-4">
-      <div className="animate-fadeIn space-y-0 opacity-0">
-        <h2 className="text-lg leading-tight font-bold dark:text-white">
-          {m.mount_virtual_media_source()}
-        </h2>
-        <div className="text-sm leading-snug text-slate-600 dark:text-slate-400">
-          {m.mount_virtual_media_source_description()}
-        </div>
-      </div>
-      <div className="grid gap-4 md:grid-cols-3">
-        {[
-          // URL mount hidden - experimental feature not needed
-          // {
-          //   label: m.mount_url_mount(),
-          //   value: "url",
-          //   description: m.mount_url_description(),
-          //   icon: LuLink,
-          //   tag: m.experimental(),
-          //   disabled: false,
-          // },
-          {
-            label: m.mount_xkvm_storage(),
-            value: "device",
-            description: m.mount_xkvm_storage_description(),
-            icon: LuRadioReceiver,
-            tag: null,
-            disabled: false,
-          },
-        ].map(({ label, description, value: mode, icon: Icon, tag, disabled }, index) => (
-          <div
-            key={label}
-            className="animate-fadeIn opacity-0"
-            style={{
-              animationDuration: "0.7s",
-              animationDelay: `${25 * (index * 5)}ms`,
-            }}
-          >
-            <Card
-              className={cx(
-                "w-full min-w-[250px] cursor-pointer bg-white shadow-xs transition-all duration-100 hover:shadow-md dark:bg-slate-800",
-                {
-                  "ring-2 ring-blue-700": selectedMode === mode,
-                  "hover:ring-2 hover:ring-blue-500": selectedMode !== mode && !disabled,
-                  "cursor-not-allowed!": disabled,
-                },
-              )}
-            >
-              <div
-                className="relative z-50 flex flex-col items-start p-4 select-none"
-                onClick={() => (disabled ? null : setSelectedMode(mode as "url" | "device"))}
-              >
-                <div>
-                  <Card>
-                    <div className="p-1">
-                      <Icon className="h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400" />
-                    </div>
-                  </Card>
-                </div>
-                <div className="mt-2 space-y-0">
-                  <p className="block pt-1 text-xs text-red-500">{tag ? tag : <>&nbsp;</>}</p>
-
-                  <h3 className="text-sm font-medium dark:text-white">{label}</h3>
-                  <p className="text-sm text-gray-700 dark:text-slate-400">{description}</p>
-                </div>
-                <input
-                  type="radio"
-                  name="localAuthMode"
-                  value={mode}
-                  disabled={disabled}
-                  checked={selectedMode === mode}
-                  className="absolute top-4 right-4 form-radio h-4 w-4 rounded-full text-blue-700"
-                />
-              </div>
-            </Card>
-          </div>
-        ))}
-      </div>
-      <div
-        className="flex animate-fadeIn justify-end opacity-0"
-        style={{
-          animationDuration: "0.7s",
-          animationDelay: "0.2s",
-        }}
-      >
-        <div className="flex gap-x-2 pt-2">
-          <Button size="MD" theme="blank" onClick={onClose} text={m.cancel()} />
-          <Button
-            size="MD"
-            theme="primary"
-            onClick={() => {
-              setModalView(selectedMode);
-            }}
-            text={m.continue()}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function UrlView({
-  onBack,
-  onMount,
-  mountInProgress,
-}: {
-  onBack: () => void;
-  onMount: (url: string, usbMode: RemoteVirtualMediaState["mode"]) => void;
-  mountInProgress: boolean;
-}) {
-  const [usbMode, setUsbMode] = useState<RemoteVirtualMediaState["mode"]>("Disk");
-  const [url, setUrl] = useState<string>("");
-  const [isUrlValid, setIsUrlValid] = useState(false);
-
-  const popularImages = [
-    {
-      name: "Ubuntu 24.04 LTS",
-      url: "https://releases.ubuntu.com/24.04.3/ubuntu-24.04.3-desktop-amd64.iso",
-      icon: UbuntuIcon,
-    },
-    {
-      name: "Debian 13 Trixie",
-      url: "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.0.0-amd64-netinst.iso",
-      icon: DebianIcon,
-    },
-    {
-      name: "Debian 12 Bookworm (old-stable)",
-      url: "https://cdimage.debian.org/mirror/cdimage/archive/12.11.0/amd64/iso-cd/debian-12.11.0-amd64-netinst.iso",
-      icon: DebianIcon,
-    },
-    {
-      name: "Fedora 42",
-      url: "https://download.fedoraproject.org/pub/fedora/linux/releases/42/Workstation/x86_64/iso/Fedora-Workstation-Live-42-1.1.x86_64.iso",
-      icon: FedoraIcon,
-    },
-    {
-      name: "openSUSE Leap 16.0",
-      url: "https://download.opensuse.org/distribution/leap/16.0/offline/Leap-16.0-online-installer-x86_64.install.iso",
-      icon: OpenSUSEIcon,
-    },
-    {
-      name: "openSUSE Tumbleweed",
-      url: "https://download.opensuse.org/tumbleweed/iso/openSUSE-Tumbleweed-NET-x86_64-Current.iso",
-      icon: OpenSUSEIcon,
-    },
-    {
-      name: "Arch Linux",
-      url: "https://archlinux.doridian.net/iso/latest/archlinux-x86_64.iso",
-      icon: ArchIcon,
-    },
-    {
-      name: "netboot.xyz",
-      url: "https://boot.netboot.xyz/ipxe/netboot.xyz.iso",
-      icon: NetBootIcon,
-      description: m.mount_os_netboot_description(),
-    },
-  ];
-
-  const urlRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (urlRef.current) {
-      setIsUrlValid(urlRef.current.validity.valid);
-    }
-  }, [url]);
-
-  function handleUrlChange(url: string) {
-    setUrl(url);
-    // Always use Disk mode
-    setUsbMode("Disk");
-  }
-
-  return (
-    <div className="w-full space-y-4">
-      <ViewHeader title={m.mount_view_url_title()} description={m.mount_view_url_description()} />
-
-      <div
-        className="animate-fadeIn opacity-0"
-        style={{
-          animationDuration: "0.7s",
-        }}
-      >
-        <InputFieldWithLabel
-          placeholder="https://example.com/image.iso"
-          type="url"
-          label={m.mount_url_input_label()}
-          ref={urlRef}
-          value={url}
-          onChange={e => handleUrlChange(e.target.value)}
-        />
-      </div>
-      <div
-        className="flex w-full animate-fadeIn items-end justify-between opacity-0"
-        style={{
-          animationDuration: "0.7s",
-          animationDelay: "0.1s",
-        }}
-      >
-        <Fieldset disabled={!isUrlValid || url.length === 0}>
-          <UsbModeSelector usbMode={usbMode} setUsbMode={setUsbMode} />
-        </Fieldset>
-        <div className="flex space-x-2">
-          <Button size="MD" theme="blank" text={m.back()} onClick={onBack} />
-          <Button
-            size="MD"
-            theme="primary"
-            loading={mountInProgress}
-            text={m.mount_button_mount_url()}
-            onClick={() => onMount(url, usbMode)}
-            disabled={mountInProgress || !isUrlValid || url.length === 0}
-          />
-        </div>
-      </div>
-
-      <hr className="border-slate-800/30 dark:border-slate-300/20" />
-      <div
-        className="animate-fadeIn opacity-0"
-        style={{
-          animationDuration: "0.7s",
-          animationDelay: "0.2s",
-        }}
-      >
-        <h2 className="mb-2 text-sm font-semibold text-black dark:text-white">
-          {m.mount_popular_images()}
-        </h2>
-        <Card className="w-full divide-y divide-slate-800/20 dark:divide-slate-300/20">
-          {popularImages.map((image, index) => (
-            <div key={index} className="flex items-center justify-between gap-x-4 p-3.5">
-              <div className="flex items-center gap-x-4">
-                <img
-                  src={image.icon}
-                  alt={m.mount_image_icon_alt({ name: image.name })}
-                  className="w-6"
-                />
-                <div className="flex flex-col gap-y-1">
-                  <h3 className="text-sm leading-none font-semibold dark:text-white">
-                    {formatters.truncateMiddle(image.name, 40)}
-                  </h3>
-                  {image.description && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
-                      {image.description}
-                    </p>
-                  )}
-                  <p className="text-xs leading-none text-slate-800 dark:text-slate-300">
-                    {formatters.truncateMiddle(image.url, 50)}
-                  </p>
-                </div>
-              </div>
-              <Button
-                size="XS"
-                theme="light"
-                text={m.mount_button_select()}
-                onClick={() => handleUrlChange(image.url)}
-              />
-            </div>
-          ))}
-        </Card>
-      </div>
-    </div>
   );
 }
 
@@ -431,7 +112,7 @@ function DeviceFileView({
   onBack,
   onNewImageClick,
 }: {
-  onMountStorageFile: (name: string, mode: RemoteVirtualMediaState["mode"]) => void;
+  onMountStorageFile: (name: string) => void;
   mountInProgress: boolean;
   onBack: () => void;
   onNewImageClick: (incompleteFileName?: string) => void;
@@ -439,7 +120,7 @@ function DeviceFileView({
   const [onStorageFiles, setOnStorageFiles] = useState<StorageFile[]>([]);
 
   const [selected, setSelected] = useState<string | null>(null);
-  const [usbMode, setUsbMode] = useState<RemoteVirtualMediaState["mode"]>("Disk");
+  const usb = useHidStore(s => s.usbStatus);
   const [currentPage, setCurrentPage] = useState(1);
   const filesPerPage = 5;
 
@@ -514,7 +195,9 @@ function DeviceFileView({
     console.log("Deleting file:", file);
     send("deleteStorageFile", { filename: file.name }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        notifications.error(m.mount_error_delete_file({ error: resp.error }));
+        notifications.error(
+          m.mount_error_delete_file({ error: resp.error.data || resp.error.message }),
+        );
         return;
       }
 
@@ -524,8 +207,6 @@ function DeviceFileView({
 
   function handleOnSelectFile(file: StorageFile) {
     setSelected(file.name);
-    // Always use Disk mode
-    setUsbMode("Disk");
   }
 
   const indexOfLastFile = currentPage * filesPerPage;
@@ -639,23 +320,21 @@ function DeviceFileView({
             animationDelay: "0.15s",
           }}
         >
-          <Fieldset disabled={selected === null}>
-            <UsbModeSelector usbMode={usbMode} setUsbMode={setUsbMode} />
-          </Fieldset>
           <div className="flex items-center gap-x-2">
             <Button size="MD" theme="blank" text={m.back()} onClick={() => onBack()} />
             <Button
               size="MD"
-              disabled={selected === null || mountInProgress}
+              disabled={
+                !selected ||
+                mountInProgress ||
+                !!usb?.media ||
+                !usb?.massStorage ||
+                usb.phase !== "ready"
+              }
               theme="primary"
               text={m.mount_button_mount_file()}
               loading={mountInProgress}
-              onClick={() =>
-                onMountStorageFile(
-                  onStorageFiles.find(f => f.name === selected)?.name || "",
-                  usbMode,
-                )
-              }
+              onClick={() => selected && onMountStorageFile(selected)}
             />
           </div>
         </div>
@@ -746,14 +425,15 @@ function UploadFileView({
   const rtcDataChannelRef = useRef<RTCDataChannel | null>(null);
 
   useEffect(() => {
-    const ref = rtcDataChannelRef.current;
     return () => {
+      const ref = rtcDataChannelRef.current;
       console.log("unmounting");
       if (ref) {
         ref.onopen = null;
         ref.onerror = null;
         ref.onmessage = null;
         ref.onclose = null;
+        ref.onbufferedamountlow = null;
         ref.close();
       }
     };
@@ -831,6 +511,7 @@ function UploadFileView({
 
         const chunk = file.slice(offset, offset + chunkSize);
         chunk.arrayBuffer().then(buffer => {
+          if (rtcDataChannel.readyState !== "open") return;
           rtcDataChannel.send(buffer);
 
           if (rtcDataChannel.bufferedAmount >= highWaterMark) {
@@ -1284,49 +965,6 @@ function ViewHeader({ title, description }: { title: string; description: string
     <div className="space-y-0">
       <h2 className="text-lg leading-tight font-bold text-black dark:text-white">{title}</h2>
       <div className="text-sm leading-snug text-slate-600 dark:text-slate-400">{description}</div>
-    </div>
-  );
-}
-
-function UsbModeSelector({
-  usbMode,
-  setUsbMode,
-}: {
-  usbMode: RemoteVirtualMediaState["mode"];
-  setUsbMode: (mode: RemoteVirtualMediaState["mode"]) => void;
-}) {
-  return (
-    <div className="flex flex-col items-start space-y-1 select-none">
-      <label className="text-sm font-semibold text-black dark:text-white">{m.mount_as()}</label>
-      <div className="flex space-x-4">
-        {/* CDROM option hidden - causes USB stability issues */}
-        {/* <label htmlFor="cdrom" className="flex items-center">
-          <input
-            type="radio"
-            id="cdrom"
-            name="mountType"
-            onChange={() => setUsbMode("CDROM")}
-            checked={usbMode === "CDROM"}
-            className="form-radio h-3 w-3 rounded-full border-slate-800/30 bg-white text-blue-700 transition-opacity focus:ring-blue-500 disabled:opacity-30 dark:bg-slate-800"
-          />
-          <span className="ml-2 text-sm font-medium text-slate-900 dark:text-white">
-            {m.mount_mode_cdrom()}
-          </span>
-        </label> */}
-        <label htmlFor="disk" className="flex items-center">
-          <input
-            type="radio"
-            id="disk"
-            name="mountType"
-            checked={usbMode === "Disk"}
-            onChange={() => setUsbMode("Disk")}
-            className="form-radio h-3 w-3 rounded-full border-slate-800/30 bg-white text-blue-700 transition-opacity focus:ring-blue-500 disabled:opacity-30 dark:bg-slate-800"
-          />
-          <span className="ml-2 text-sm font-medium text-slate-900 dark:text-white">
-            {m.mount_mode_disk()}
-          </span>
-        </label>
-      </div>
     </div>
   );
 }

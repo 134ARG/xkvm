@@ -40,6 +40,7 @@ export default function useKeyboard() {
 
   // Keepalive timer management
   const keepAliveTimerRef = useRef<number | null>(null);
+  const heldKeys = useRef(new Set<number>());
 
   // HidRPC is a binary format for exchanging keyboard and mouse events
   const {
@@ -74,7 +75,13 @@ export default function useKeyboard() {
     }
   }, []);
 
-  useEffect(() => cancelKeepAlive, [hidChannel, cancelKeepAlive]);
+  useEffect(() => {
+    const held = heldKeys.current;
+    return () => {
+      held.clear();
+      cancelKeepAlive();
+    };
+  }, [hidChannel, cancelKeepAlive]);
 
   const scheduleKeepAlive = useCallback(() => {
     // Clears existing keepalive timer
@@ -89,6 +96,7 @@ export default function useKeyboard() {
   // This is useful for macros, in case of client-side rollover, and when the browser loses focus
   const resetKeyboardState = useCallback(async () => {
     // Cancel keepalive since we're resetting the keyboard state
+    heldKeys.current.clear();
     cancelKeepAlive();
     // Reset the keys buffer to zeros and the modifier state to zero
     const { keys, modifier } = MACRO_RESET_KEYBOARD_STATE;
@@ -165,13 +173,11 @@ export default function useKeyboard() {
 
   const sendKeypress = useCallback(
     (key: number, press: boolean) => {
-      cancelKeepAlive();
-
       sendKeypressEventHidRpc(key, press);
-
-      if (press) {
-        scheduleKeepAlive();
-      }
+      if (press) heldKeys.current.add(key);
+      else heldKeys.current.delete(key);
+      if (heldKeys.current.size === 0) cancelKeepAlive();
+      else if (keepAliveTimerRef.current === null) scheduleKeepAlive();
     },
     [sendKeypressEventHidRpc, scheduleKeepAlive, cancelKeepAlive],
   );

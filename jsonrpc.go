@@ -308,6 +308,7 @@ var rpcHandlers = map[string]rpcMethod{
 	"tryUpdateBackend":       {rpcAsync, action(rpcTryUpdateBackend)},
 	"cancelBackendUpdate":    {rpcAsync, action(rpcCancelBackendUpdate)},
 
+	"getUsbStatus":           {rpcAsync, value(currentUSBStatus)},
 	"getUsbEmulationState":   {rpcAsync, query(rpcGetUsbEmulationState)},
 	"setUsbEmulationState":   {rpcWrite, command("enabled", rpcSetUsbEmulationState)},
 	"getUsbConfig":           {rpcAsync, value(rpcGetUsbConfig)},
@@ -317,7 +318,6 @@ var rpcHandlers = map[string]rpcMethod{
 	"getVirtualMediaState":   {rpcAsync, query(rpcGetVirtualMediaState)},
 	"getStorageSpace":        {rpcAsync, query(rpcGetStorageSpace)},
 	"unmountImage":           {rpcAsync, action(rpcUnmountImage)},
-	"mountWithHTTP":          {rpcAsync, pair("url", "mode", rpcMountWithHTTP)},
 	"mountWithStorage":       {rpcAsync, pair("filename", "mode", rpcMountWithStorage)},
 	"listStorageFiles":       {rpcAsync, query(rpcListStorageFiles)},
 	"deleteStorageFile":      {rpcAsync, command("filename", rpcDeleteStorageFile)},

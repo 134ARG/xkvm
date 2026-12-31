@@ -1,6 +1,6 @@
 import { useMemo, useCallback, useEffect, useState } from "react";
 
-import { UsbConfigState } from "@hooks/stores";
+import { UsbConfigState, refreshUSBStatus } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
 import Fieldset from "@components/Fieldset";
@@ -9,7 +9,6 @@ import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsItem } from "@components/SettingsItem";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
-import { sleep } from "@/utils";
 
 const generatedSerialNumber = [generateNumber(1, 9), generateHex(7, 7), 0, 1].join("&");
 
@@ -21,14 +20,6 @@ function generateHex(min: number, max: number) {
   const len = generateNumber(min, max);
   const n = (Math.random() * 0xfffff * 1000000).toString(16);
   return n.slice(0, len);
-}
-
-export interface USBConfig {
-  vendor_id: string;
-  product_id: string;
-  serial_number: string;
-  manufacturer: string;
-  product: string;
 }
 
 const usbConfigs = [
@@ -50,7 +41,7 @@ const usbConfigs = [
   },
 ];
 
-type UsbConfigMap = Record<string, USBConfig>;
+type UsbConfigMap = Record<string, UsbConfigState>;
 
 export function UsbInfoSetting() {
   const { send, ready } = useJsonRpc();
@@ -125,19 +116,20 @@ export function UsbInfoSetting() {
   }, [send, usbConfigData]);
 
   const handleUsbConfigChange = useCallback(
-    (usbConfig: USBConfig) => {
+    (usbConfig: UsbConfigState) => {
       setLoading(true);
-      send("setUsbConfig", { usbConfig }, async (resp: JsonRpcResponse) => {
+      send("setUsbConfig", { usbConfig }, (resp: JsonRpcResponse) => {
         if ("error" in resp) {
           notifications.error(
             m.usb_config_failed_set({ error: String(resp.error.data || m.unknown_error()) }),
           );
           setLoading(false);
+          refreshUSBStatus();
+          syncUsbConfigProduct();
           return;
         }
 
-        // We need some time to ensure the USB devices are updated
-        await sleep(2000);
+        refreshUSBStatus();
         setLoading(false);
         notifications.success(
           m.usb_config_set_success({
@@ -211,10 +203,10 @@ function USBConfigDialog({
   onRestoreToDefault,
 }: {
   loading: boolean;
-  onSetUsbConfig: (usbConfig: USBConfig) => void;
+  onSetUsbConfig: (usbConfig: UsbConfigState) => void;
   onRestoreToDefault: () => void;
 }) {
-  const [usbConfigState, setUsbConfigState] = useState<USBConfig>({
+  const [usbConfigState, setUsbConfigState] = useState<UsbConfigState>({
     vendor_id: "",
     product_id: "",
     serial_number: "",

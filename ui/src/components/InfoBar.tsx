@@ -28,7 +28,7 @@ export default function InfoBar() {
   const keysDownState = useHidStore(s => (showPressedKeys ? s.keysDownState : null));
   const isPasteInProgress = useHidStore(s => s.isPasteInProgress);
   const keyboardLedState = useHidStore(s => s.keyboardLedState);
-  const usbState = useHidStore(s => s.usbState);
+  const usbState = useHidStore(s => s.usbStatus?.host ?? "unknown");
   const hdmiState = useVideoStore(s => s.hdmiState);
 
   const displayKeys = useMemo(() => {

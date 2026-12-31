@@ -32,11 +32,8 @@ func reportPipe(t *testing.T, dest **os.File) func(...byte) {
 
 func TestMouseReleaseAndWheel(t *testing.T) {
 	l := zerolog.Nop()
-	u := &UsbGadget{
-		log:                   &l,
-		kbdAutoReleaseTimers:  map[byte]*time.Timer{},
-		logSuppressionCounter: map[string]int{},
-	}
+	u := New("test", &l, nil, nil)
+	u.phase.Store(Ready)
 	u.enabledDevices.Store(&Devices{AbsoluteMouse: true, RelativeMouse: true, Keyboard: true})
 	abs := reportPipe(t, &u.absMouseHidFile)
 	rel := reportPipe(t, &u.relMouseHidFile)
@@ -47,6 +44,10 @@ func TestMouseReleaseAndWheel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Modifiers live outside the ordinary key array but must time out too.
+	check(u.KeypressReport(LeftShift, true))
+	kbd(2, 0, 0, 0, 0, 0, 0, 0)
+	kbd(0, 0, 0, 0, 0, 0, 0, 0)
 	check(u.KeyboardReport(2, []byte{4}))
 	kbd(2, 0, 4, 0, 0, 0, 0, 0)
 	check(u.AbsMouseReport(0x1234, 0x5678, 0xf8))

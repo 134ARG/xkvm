@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { useSettingsStore } from "@hooks/stores";
+import { useSettingsStore, useHidStore, refreshUSBStatus } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
 import Checkbox from "@components/Checkbox";
@@ -15,34 +15,27 @@ export default function SettingsAdvancedRoute() {
   const { send, ready } = useJsonRpc();
   const [resetting, setResetting] = useState(false);
 
-  const [usbEmulationEnabled, setUsbEmulationEnabled] = useState(false);
+  const usb = useHidStore(s => s.usbStatus);
+  const usbEmulationEnabled = usb?.enabled;
+  const [switching, setSwitching] = useState(false);
   const [showLoopbackWarning, setShowLoopbackWarning] = useState(false);
   const [localLoopbackOnly, setLocalLoopbackOnly] = useState(false);
   const [diagnosticsLoading, setDiagnosticsLoading] = useState(false);
   const settings = useSettingsStore();
 
   useEffect(() => {
-    send("getUsbEmulationState", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return;
-      setUsbEmulationEnabled(resp.result as boolean);
-    });
-
     send("getLocalLoopbackOnly", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
       setLocalLoopbackOnly(resp.result as boolean);
     });
   }, [send]);
 
-  const getUsbEmulationState = useCallback(() => {
-    send("getUsbEmulationState", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return;
-      setUsbEmulationEnabled(resp.result as boolean);
-    });
-  }, [send]);
-
   const handleUsbEmulationToggle = useCallback(
     (enabled: boolean) => {
-      send("setUsbEmulationState", { enabled: enabled }, (resp: JsonRpcResponse) => {
+      setSwitching(true);
+      send("setUsbEmulationState", { enabled }, (resp: JsonRpcResponse) => {
+        setSwitching(false);
+        refreshUSBStatus();
         if ("error" in resp) {
           notifications.error(
             enabled
@@ -55,11 +48,9 @@ export default function SettingsAdvancedRoute() {
           );
           return;
         }
-        setUsbEmulationEnabled(enabled);
-        getUsbEmulationState();
       });
     },
-    [getUsbEmulationState, send],
+    [send],
   );
 
   const handleResetConfig = useCallback(() => {
@@ -179,7 +170,9 @@ export default function SettingsAdvancedRoute() {
           <NestedSettingsGroup>
             <SettingsItem
               title={m.advanced_usb_emulation_title()}
-              description={m.advanced_usb_emulation_description()}
+              description={
+                usb?.media ? m.usb_unmount_first() : m.advanced_usb_emulation_description()
+              }
             >
               <Button
                 size="SM"
@@ -189,6 +182,8 @@ export default function SettingsAdvancedRoute() {
                     ? m.advanced_disable_usb_emulation()
                     : m.advanced_enable_usb_emulation()
                 }
+                loading={switching}
+                disabled={!usb || !!usb.media || usb.phase === "reconfiguring" || switching}
                 onClick={() => handleUsbEmulationToggle(!usbEmulationEnabled)}
               />
             </SettingsItem>
@@ -201,7 +196,7 @@ export default function SettingsAdvancedRoute() {
                 size="SM"
                 theme="light"
                 text={m.advanced_reset_config_button()}
-                disabled={!ready || resetting}
+                disabled={!ready || !usb || !!usb.media || resetting}
                 loading={resetting}
                 onClick={handleResetConfig}
               />

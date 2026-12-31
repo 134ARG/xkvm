@@ -7,7 +7,7 @@ import { CommandLineIcon } from "@heroicons/react/20/solid";
 import { useNavigate } from "react-router";
 
 import { cx } from "@/cva.config";
-import { useHidStore, useMountMediaStore, useUiStore } from "@hooks/stores";
+import { useHidStore, useUiStore } from "@hooks/stores";
 import { Button } from "@components/Button";
 import Container from "@components/Container";
 import { ToolbarPopoverPanel } from "@components/ToolbarPopoverPanel";
@@ -30,7 +30,7 @@ export default function Actionbar({
   const setVirtualKeyboardEnabled = useHidStore(s => s.setVirtualKeyboardEnabled);
   const { setDisableVideoFocusTrap, terminalType, setTerminalType, toggleSidebarView } =
     useUiStore();
-  const { remoteVirtualMediaState } = useMountMediaStore();
+  const media = useHidStore(s => s.usbStatus?.media);
 
   // This is the only way to get a reliable state change for the popover
   // at time of writing this there is no mount, or unmount event for the popover
@@ -101,7 +101,7 @@ export default function Actionbar({
                         <LuHardDrive className={className} />
                         <div
                           className={cx(className, "h-2 w-2 rounded-full bg-blue-700", {
-                            hidden: !remoteVirtualMediaState,
+                            hidden: !media,
                           })}
                         />
                       </>

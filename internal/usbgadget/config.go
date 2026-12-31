@@ -1,177 +1,236 @@
 package usbgadget
 
 import (
+	"errors"
 	"fmt"
-	"os/exec"
+	"os"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
-type gadgetConfigItem struct {
-	order       uint
-	device      string
-	path        []string
-	attrs       gadgetAttributes
-	configAttrs gadgetAttributes
-	configPath  []string
-	reportDesc  []byte
+const (
+	Disabled uint32 = iota
+	Reconfiguring
+	Ready
+	Faulted
+)
+
+type Status struct {
+	Phase       string `json:"phase"`
+	Enabled     bool   `json:"enabled"`
+	Bound       bool   `json:"bound"`
+	Host        string `json:"host"`
+	Error       string `json:"error,omitempty"`
+	Metrics     bool   `json:"metrics"`
+	MassStorage bool   `json:"massStorage"`
 }
 
-type gadgetAttributes map[string]string
-
-type gadgetConfigItemWithKey struct {
-	key  string
-	item gadgetConfigItem
-}
-
-type orderedGadgetConfigItems []gadgetConfigItemWithKey
-
-var defaultGadgetConfig = map[string]gadgetConfigItem{
-	"base": {
-		order: 0,
-		attrs: gadgetAttributes{
-			"bcdUSB":    "0x0200", // USB 2.0
-			"idVendor":  "0x1d6b", // The Linux Foundation
-			"idProduct": "0x0104", // Multifunction Composite Gadget
-			"bcdDevice": "0x0100", // USB2
-		},
-		configAttrs: gadgetAttributes{
-			"MaxPower": "250", // in unit of 2mA
-		},
-	},
-	"base_info": {
-		order:      1,
-		path:       []string{"strings", "0x409"},
-		configPath: []string{"strings", "0x409"},
-		attrs: gadgetAttributes{
-			"serialnumber": "", // Will be set to device ID at runtime via loadGadgetConfig
-			"manufacturer": "XKVM",
-			"product":      "XKVM USB Emulation Device",
-		},
-		configAttrs: gadgetAttributes{
-			"configuration": "Config 1: HID",
-		},
-	},
-	// keyboard HID
-	"keyboard": keyboardConfig,
-	// mouse HID
-	"absolute_mouse": absoluteMouseConfig,
-	// relative mouse HID
-	"relative_mouse": relativeMouseConfig,
-	// mass storage
-	"mass_storage_base": massStorageBaseConfig,
-	"mass_storage_lun0": massStorageLun0Config,
-}
-
-func (u *UsbGadget) isGadgetConfigItemEnabled(itemKey string) bool {
-	switch itemKey {
-	case "absolute_mouse":
-		return u.enabledDevices.Load().AbsoluteMouse
-	case "relative_mouse":
-		return u.enabledDevices.Load().RelativeMouse
-	case "keyboard":
-		return u.enabledDevices.Load().Keyboard
-	case "mass_storage_base":
-		return u.enabledDevices.Load().MassStorage
-	case "mass_storage_lun0":
-		return u.enabledDevices.Load().MassStorage
-	default:
-		return true
+func (u *UsbGadget) Status() Status {
+	phase := [...]string{"disabled", "reconfiguring", "ready", "faulted"}[u.phase.Load()]
+	bound, err := u.IsUDCBound()
+	status := Status{
+		Phase:       phase,
+		Enabled:     u.enabled,
+		Host:        "unknown",
+		Bound:       bound,
+		Error:       u.lastError,
+		MassStorage: bound && u.IsInitialized() && u.enabledDevices.Load().MassStorage,
+		Metrics:     u.closeMetrics != nil && bound,
 	}
-}
-
-func (u *UsbGadget) loadGadgetConfig() {
-	if u.customConfig.isEmpty {
-		u.log.Trace().Msg("using default gadget config")
-		return
-	}
-
-	u.configMap["base"].attrs["idVendor"] = u.customConfig.VendorId
-	u.configMap["base"].attrs["idProduct"] = u.customConfig.ProductId
-
-	u.configMap["base_info"].attrs["serialnumber"] = u.customConfig.SerialNumber
-	u.configMap["base_info"].attrs["manufacturer"] = u.customConfig.Manufacturer
-	u.configMap["base_info"].attrs["product"] = u.customConfig.Product
-}
-
-// GetConfigPath returns the path to the config item.
-func (u *UsbGadget) GetConfigPath(itemKey string) (string, error) {
-	item, ok := u.configMap[itemKey]
-	if !ok {
-		return "", fmt.Errorf("config item %s not found", itemKey)
-	}
-	return joinPath(u.kvmGadgetPath, item.configPath), nil
-}
-
-// GetPath returns the path to the item.
-func (u *UsbGadget) GetPath(itemKey string) (string, error) {
-	item, ok := u.configMap[itemKey]
-	if !ok {
-		return "", fmt.Errorf("config item %s not found", itemKey)
-	}
-	return joinPath(u.kvmGadgetPath, item.path), nil
-}
-
-func mountConfigFS(path string) error {
-	err := exec.Command("mount", "-t", "configfs", "none", path).Run()
 	if err != nil {
-		return fmt.Errorf("failed to mount configfs: %w", err)
+		status.Error = err.Error()
 	}
+	if bound {
+		if host, err := readAttr(filepath.Join(udcClass, u.udc, "state")); err == nil {
+			status.Host = host
+		}
+	}
+	return status
+}
+
+func (u *UsbGadget) fail(err error) error {
+	u.lastError = err.Error()
+	u.phase.Store(Faulted)
+	u.backoff = min(max(time.Second, 2*u.backoff), 30*time.Second)
+	u.retryAt = time.Now().Add(u.backoff)
+	return err
+}
+
+func (u *UsbGadget) publish(phase uint32) {
+	u.lastError = ""
+	u.backoff = 0
+	u.retryAt = time.Time{}
+	u.phase.Store(phase)
+	if phase == Ready && u.enabledDevices.Load().Keyboard {
+		u.startKeyboardLedListener()
+	}
+}
+
+// The normal switch only changes the gadget's UDC, never the platform driver.
+func (u *UsbGadget) SetEnabled(enabled bool, c Config, d Devices) error {
+	if u.closed {
+		return errors.New("USB gadget closed")
+	}
+	bound, err := u.boundUDC()
+	if err != nil {
+		return err
+	}
+	if enabled && u.IsInitialized() && bound != "" && bound == u.udc {
+		return nil
+	}
+	if !enabled && u.phase.Load() == Disabled && bound == "" && !u.enabled {
+		return nil
+	}
+	if err := u.CheckUnmounted(); err != nil {
+		return err
+	}
+	if enabled {
+		if err := c.Validate(d); err != nil {
+			return err
+		}
+	}
+	u.enabled = enabled
+	if !enabled {
+		u.quiesce()
+		if err := u.unbind(); err != nil {
+			return u.fail(err)
+		}
+		u.publish(Disabled)
+		return nil
+	}
+	if u.phase.Load() == Disabled && u.identity == c && *u.enabledDevices.Load() == d {
+		u.quiesce()
+		err := u.bind()
+		if err == nil {
+			err = u.waitReady(c, d)
+		}
+		if err == nil {
+			u.publish(Ready)
+			return nil
+		}
+		u.log.Warn().Err(err).Msg("existing USB layout unavailable; rebuilding")
+	}
+	return u.rebuild(c, d)
+}
+
+// Configure is also the rollback path: only publish the new layout once
+// the binding, function links and device nodes have been read back.
+func (u *UsbGadget) Configure(c Config, d Devices) error {
+	if u.closed {
+		return errors.New("USB gadget closed")
+	}
+	if err := c.Validate(d); err != nil {
+		return err
+	}
+	if !u.enabled {
+		return nil
+	}
+	if u.IsInitialized() && u.identity == c && *u.enabledDevices.Load() == d {
+		return nil
+	}
+	if err := u.CheckUnmounted(); err != nil {
+		return err
+	}
+	return u.rebuild(c, d)
+}
+
+func ensureConfigFS() error {
+	if _, err := os.Stat(gadgetPath); !os.IsNotExist(err) {
+		return err
+	}
+	// libcomposite can load later than configfs. Don't stack mounts while
+	// waiting for usb_gadget to appear.
+	const configfsMagic = 0x62656570 // linux/magic.h
+	var fs unix.Statfs_t
+	if err := unix.Statfs(configFSPath, &fs); err != nil {
+		return err
+	}
+	if fs.Type != configfsMagic {
+		if err := unix.Mount("none", configFSPath, "configfs", 0, ""); err != nil {
+			return err
+		}
+	}
+	_, err := os.Stat(gadgetPath)
+	return err
+}
+
+func (u *UsbGadget) rebuild(c Config, d Devices) error {
+	u.quiesce()
+	if err := ensureConfigFS(); err != nil {
+		return u.fail(err)
+	}
+	if err := u.CheckUnmounted(); err != nil {
+		return u.fail(err)
+	}
+	udc, err := findUDC()
+	if err != nil {
+		return u.fail(err)
+	}
+	u.udc = udc
+	if err := u.cleanupStaleGadget(); err != nil {
+		return u.fail(err)
+	}
+	err = u.build(c, d)
+	if err == nil {
+		err = u.waitReady(c, d)
+	}
+	if err != nil {
+		// Never expose a partially verified layout while waiting for a retry.
+		return u.fail(errors.Join(err, u.cleanupStaleGadget()))
+	}
+	u.identity = c
+	u.enabledDevices.Store(&d)
+	u.publish(Ready)
+	u.log.Info().Str("udc", u.udc).Msg("USB gadget ready")
 	return nil
 }
 
-func (u *UsbGadget) Init() error {
-	u.configLock.Lock()
-	defer u.configLock.Unlock()
-
-	u.loadGadgetConfig()
-
-	udcs := getUdcs()
-	if len(udcs) < 1 {
-		u.log.Warn().Msg("no udc found, skipping USB stack init")
-		return nil
+func (u *UsbGadget) waitReady(c Config, d Devices) error {
+	deadline := time.Now().Add(time.Second)
+	for {
+		err := u.verify(c, d)
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
-
-	u.udc = udcs[0]
-
-	if err := u.cleanupStaleGadget(); err != nil {
-		u.log.Warn().Err(err).Msg("failed to cleanup stale gadget, continuing with init")
-	}
-
-	if err := u.writeGadget(); err != nil {
-		u.log.Error().Err(err).Msg("unable to initialize USB stack")
-		return nil
-	}
-
-	u.initialized.Store(true)
-	return nil
 }
 
-func (u *UsbGadget) UpdateGadgetConfig(config Config, devices Devices) error {
-	u.lifecycleLock.Lock()
-	defer u.lifecycleLock.Unlock()
-
-	u.prepareHidForReconfigure()
-	defer u.ResumeHidOperations()
-
-	u.configLock.Lock()
-	defer u.configLock.Unlock()
-
-	// Release held input on the old interfaces before switching the layout.
-	u.customConfig = config
-	u.enabledDevices.Store(&devices)
-	u.loadGadgetConfig()
-
-	// Tear the gadget down completely (unbinds the UDC and removes the tree),
-	// then rebuild and re-bind from scratch. Reconfiguring the function set
-	// requires re-enumeration anyway, so a full teardown+rebuild is both simpler
-	// and matches the observable behavior of the old rebind path.
-	if err := u.cleanupStaleGadget(); err != nil {
-		u.log.Warn().Err(err).Msg("failed to tear down gadget before rebuild, continuing")
+// Maintain checks topology, not host enumeration. A disconnected or sleeping
+// PC is not a reason to interrupt the gadget.
+func (u *UsbGadget) Maintain(c Config, d Devices) error {
+	if u.closed || time.Now().Before(u.retryAt) {
+		return nil
 	}
-
-	if err := u.writeGadget(); err != nil {
-		return fmt.Errorf("unable to update gadget config: %w", err)
+	if !u.enabled {
+		if bound, err := u.boundUDC(); err == nil && bound == "" {
+			if u.phase.Load() != Disabled {
+				u.publish(Disabled)
+			}
+			return nil
+		}
+		return u.SetEnabled(false, c, d)
 	}
-
-	u.StartKeyboardLedListener()
-	return nil
+	if u.IsInitialized() {
+		if err := u.verify(c, d); err != nil {
+			u.quiesce()
+			return u.fail(fmt.Errorf("USB verification failed: %w", err))
+		}
+		return nil
+	}
+	// A transient missing node can recover without a disconnect. Never
+	// rebuild around a mounted disk, even on the automatic repair path.
+	if u.phase.Load() == Faulted && u.identity == c && *u.enabledDevices.Load() == d && u.verify(c, d) == nil {
+		u.publish(Ready)
+		return nil
+	}
+	if err := c.Validate(d); err != nil {
+		return u.fail(err)
+	}
+	if err := u.CheckUnmounted(); err != nil {
+		return u.fail(err)
+	}
+	return u.rebuild(c, d)
 }

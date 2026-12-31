@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -36,13 +37,6 @@ func metricsDescriptors() ([]byte, []byte) {
 	return d, strings
 }
 
-func (u *UsbGadget) metricsPaths() (string, string, string, string) {
-	instance := u.name + "-metrics"
-	function := "ffs." + instance
-	return instance, filepath.Join(u.kvmGadgetPath, "functions", function),
-		filepath.Join(u.configC1Path, function), filepath.Join("/run", function)
-}
-
 // Prepare the descriptors before linking. Keep ep0 open for the lifetime
 // of the gadget: closing it while still bound can disconnect all functions.
 func (u *UsbGadget) attachMetrics() (err error) {
@@ -50,11 +44,6 @@ func (u *UsbGadget) attachMetrics() (err error) {
 	if err = os.Mkdir(dir, 0755); err != nil {
 		return err
 	}
-	defer func() {
-		if err != nil {
-			u.detachMetrics()
-		}
-	}()
 	if err = os.MkdirAll(mount, 0700); err != nil {
 		return err
 	}
@@ -64,14 +53,20 @@ func (u *UsbGadget) attachMetrics() (err error) {
 	var fds []int
 	stop, done := make(chan struct{}), make(chan struct{})
 	started := false
-	u.closeMetrics = func() {
+	stopOnce := sync.OnceFunc(func() { close(stop) })
+	u.closeMetrics = func() error {
 		if started {
-			close(stop)
-			<-done
+			stopOnce()
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+				return errors.New("USB metrics did not stop")
+			}
 		}
 		for i := len(fds) - 1; i >= 0; i-- {
 			_ = unix.Close(fds[i])
 		}
+		return nil
 	}
 	desc, str := metricsDescriptors()
 	for i := 0; i < 3; i++ {
@@ -103,25 +98,28 @@ func (u *UsbGadget) attachMetrics() (err error) {
 
 // The caller first unbinds the UDC, which wakes blocked bulk IO. A previous
 // process may also have exited without unmounting its FunctionFS instance.
-func (u *UsbGadget) detachMetrics() {
+func (u *UsbGadget) detachMetrics() error {
 	_, dir, link, mount := u.metricsPaths()
 	if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
-		u.log.Warn().Err(err).Msg("unlink USB metrics")
+		return fmt.Errorf("unlink USB metrics: %w", err)
 	}
 	if u.closeMetrics != nil {
-		u.closeMetrics()
+		if err := u.closeMetrics(); err != nil {
+			return err
+		}
 		u.closeMetrics = nil
 	}
 	if _, err := os.Stat(filepath.Join(mount, "ep0")); err == nil {
 		if err = unix.Unmount(mount, 0); err != nil {
-			u.log.Warn().Err(err).Msg("unmount USB metrics")
+			return fmt.Errorf("unmount USB metrics: %w", err)
 		}
 	}
 	for _, path := range []string{mount, dir} {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			u.log.Warn().Err(err).Str("path", path).Msg("remove USB metrics directory")
+			return fmt.Errorf("remove USB metrics directory: %w", err)
 		}
 	}
+	return nil
 }
 
 func writeEndpoint(fd int, data []byte) error {

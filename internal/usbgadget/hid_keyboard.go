@@ -2,20 +2,18 @@ package usbgadget
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"os"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/rs/xid"
 	"github.com/rs/zerolog"
 )
 
-var keyboardConfig = gadgetConfigItem{
-	order:      1000,
-	device:     "hid.usb0",
-	path:       []string{"functions", "hid.usb0"},
-	configPath: []string{"hid.usb0"},
+var keyboardConfig = hidFunction{
+	device: "hid.usb0",
 	attrs: gadgetAttributes{
 		"protocol":        "1",
 		"subclass":        "1",
@@ -189,23 +187,24 @@ func (u *UsbGadget) scheduleAutoRelease(key byte) {
 			return
 		}
 		u.performAutoRelease(key)
+		if u.onKeepAliveReset != nil {
+			(*u.onKeepAliveReset)()
+		}
 	})
 	u.kbdAutoReleaseTimers[key] = timer
 }
 
 func (u *UsbGadget) cancelAutoRelease(key byte) {
 	u.kbdAutoReleaseLock.Lock()
-	defer unlockWithLog(&u.kbdAutoReleaseLock, u.log, "autoRelease cancelled")
-
-	if timer := u.kbdAutoReleaseTimers[key]; timer != nil {
+	timer := u.kbdAutoReleaseTimers[key]
+	if timer != nil {
 		timer.Stop()
-		u.kbdAutoReleaseTimers[key] = nil
 		delete(u.kbdAutoReleaseTimers, key)
-
-		// Reset keep-alive timing when key is released
-		if u.onKeepAliveReset != nil {
-			(*u.onKeepAliveReset)()
-		}
+	}
+	u.kbdAutoReleaseLock.Unlock()
+	// Keepalive takes the session timing lock before the timer lock.
+	if timer != nil && u.onKeepAliveReset != nil {
+		(*u.onKeepAliveReset)()
 	}
 }
 
@@ -224,86 +223,96 @@ func (u *UsbGadget) DelayAutoReleaseWithDuration(resetDuration time.Duration) {
 
 // Caller holds keyboardLock.
 func (u *UsbGadget) performAutoRelease(key byte) {
-	// Skip if already released
-	state := u.GetKeysDownState()
-	alreadyReleased := true
-
-	for i := range state.Keys {
-		if state.Keys[i] == key {
-			alreadyReleased = false
-			break
-		}
-	}
-
-	if alreadyReleased {
+	if !u.GetKeysDownState().held(key) {
 		return
 	}
-
 	if _, err := u.keypressReportLocked(key, false); err != nil {
 		u.log.Warn().Uint8("key", key).Msg("failed to release key")
 	}
 }
 
-func (u *UsbGadget) listenKeyboardEvents(ctx context.Context) {
-	var path string
-	if u.keyboardReadHidFile != nil {
-		path = u.keyboardReadHidFile.Name()
-	}
-	l := u.log.With().Str("listener", "keyboardEvents").Str("path", path).Logger()
-	l.Trace().Msg("starting")
-
+// The reader owns its descriptor. Join it before tearing down the function;
+// poll bounds cancellation even when the host sends no LED reports.
+func (u *UsbGadget) startKeyboardLedListener() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	u.keyboardStateCancel = func() { close(stop); <-done }
 	go func() {
-		buf := make([]byte, hidReadBufferSize)
-		for {
-			select {
-			case <-ctx.Done():
-				l.Info().Msg("context done")
+		defer close(done)
+		for u.IsInitialized() {
+			err := u.readLEDs(stop)
+			if err == nil {
 				return
-			default:
-				l.Trace().Msg("reading from keyboard for LED state changes")
-				file, err := u.ensureKeyboardReadHidFile()
-				if err != nil {
-					u.logWithSuppression("keyboardReadHidFileOpen", 100, &l, err, "failed to open keyboard LED reader")
-					time.Sleep(time.Second)
-					continue
-				}
-				u.resetLogSuppressionCounter("keyboardReadHidFileOpen")
-
-				n, err := file.Read(buf)
-				if err != nil {
-					select {
-					case <-ctx.Done():
-						return
-					default:
-					}
-					u.closeKeyboardReadHidFile(file)
-					u.logWithSuppression("keyboardReadHidFileRead", 100, &l, err, "failed to read keyboard LED state")
-					time.Sleep(100 * time.Millisecond)
-					continue
-				}
-				u.resetLogSuppressionCounter("keyboardReadHidFileRead")
-
-				l.Trace().Int("n", n).Uints8("buf", buf).Msg("got data from keyboard")
-				if n != 1 {
-					l.Trace().Int("n", n).Msg("expected 1 byte, got")
-					continue
-				}
-				u.updateKeyboardState(buf[0])
+			}
+			u.logWithSuppression("keyboardLED", 100, u.log, err, "reading keyboard LEDs")
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Second):
 			}
 		}
 	}()
 }
 
-func (u *UsbGadget) openKeyboardDevice(flags int) (*os.File, error) {
-	keyboardHidPath, err := u.hidDevicePath("keyboard")
+func (u *UsbGadget) readLEDs(stop <-chan struct{}) error {
+	path, err := u.hidDevicePath(keyboardConfig.device)
+	if err != nil {
+		return err
+	}
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		fd, err = unix.Open(path, unix.O_RDWR|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+		if err != nil {
+			return err
+		}
+	}
+	defer unix.Close(fd)
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	var buf [hidReadBufferSize]byte
+	for {
+		select {
+		case <-stop:
+			return nil
+		default:
+		}
+		n, err := unix.Poll(fds, 100)
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			continue
+		}
+		if fds[0].Revents&unix.POLLIN == 0 {
+			return unix.EIO
+		}
+		n, err = unix.Read(fd, buf[:])
+		if err == unix.EAGAIN || err == unix.EINTR {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return unix.EIO
+		}
+		if n == 1 && u.IsInitialized() {
+			u.updateKeyboardState(buf[0])
+		}
+	}
+}
+
+func (u *UsbGadget) openKeyboardWriter() (*os.File, error) {
+	keyboardHidPath, err := u.hidDevicePath(keyboardConfig.device)
 	if err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(keyboardHidPath, flags, 0666)
-	if err == nil || flags == os.O_RDWR {
+	file, err := os.OpenFile(keyboardHidPath, os.O_WRONLY, 0)
+	if err == nil {
 		return file, err
 	}
-	return os.OpenFile(keyboardHidPath, os.O_RDWR, 0666)
+	return os.OpenFile(keyboardHidPath, os.O_RDWR, 0)
 }
 
 func (u *UsbGadget) openKeyboardWriteHidFileLocked() error {
@@ -311,70 +320,12 @@ func (u *UsbGadget) openKeyboardWriteHidFileLocked() error {
 		return nil
 	}
 
-	file, err := u.openKeyboardDevice(os.O_WRONLY)
+	file, err := u.openKeyboardWriter()
 	if err != nil {
 		return fmt.Errorf("open keyboard HID for writes: %w", err)
 	}
 	u.keyboardWriteHidFile = file
 	return nil
-}
-
-func (u *UsbGadget) openKeyboardReadHidFileLocked() error {
-	if u.keyboardReadHidFile != nil {
-		return nil
-	}
-
-	file, err := u.openKeyboardDevice(os.O_RDONLY)
-	if err != nil {
-		return fmt.Errorf("open keyboard HID for LED reads: %w", err)
-	}
-	u.keyboardReadHidFile = file
-	return nil
-}
-
-func (u *UsbGadget) ensureKeyboardReadHidFile() (*os.File, error) {
-	u.keyboardLock.Lock()
-	defer u.keyboardLock.Unlock()
-
-	if !u.enabledDevices.Load().Keyboard {
-		return nil, fmt.Errorf("keyboard HID device is disabled")
-	}
-	if err := u.openKeyboardReadHidFileLocked(); err != nil {
-		return nil, err
-	}
-	return u.keyboardReadHidFile, nil
-}
-
-func (u *UsbGadget) closeKeyboardReadHidFile(file *os.File) {
-	u.keyboardLock.Lock()
-	defer u.keyboardLock.Unlock()
-
-	if u.keyboardReadHidFile == file {
-		_ = u.keyboardReadHidFile.Close()
-		u.keyboardReadHidFile = nil
-	}
-}
-
-func (u *UsbGadget) StartKeyboardLedListener() {
-	u.keyboardLock.Lock()
-	defer u.keyboardLock.Unlock()
-
-	if u.keyboardStateCancel != nil {
-		u.keyboardStateCancel()
-		u.keyboardStateCancel = nil
-	}
-	if u.keyboardReadHidFile != nil {
-		_ = u.keyboardReadHidFile.Close()
-		u.keyboardReadHidFile = nil
-	}
-
-	if !u.enabledDevices.Load().Keyboard {
-		return
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	u.keyboardStateCancel = cancel
-	u.listenKeyboardEvents(ctx)
 }
 
 func (u *UsbGadget) writeKeyboardHidReportLocked(modifier byte, keys []byte) error {
@@ -478,11 +429,12 @@ func (u *UsbGadget) KeyboardReport(modifier byte, keys []byte) error {
 	defer u.keyboardLock.Unlock()
 
 	// Check suspension under the lock the reconfigure path also takes, so a
-	// report can't reopen a HID file that CloseHidFiles just closed.
+	// report can't reopen a HID file during teardown.
 	if u.IsHidSuspended() {
 		return nil
 	}
 
+	u.cancelAutoReleaseTimers()
 	if err := u.writeKeyboardHidReportLocked(modifier, keys); err != nil {
 		u.log.Warn().Uint8("modifier", modifier).Uints8("keys", keys).Msg("could not write keyboard report")
 		if clearErr := u.forceKeyboardClearLocked(); clearErr != nil {
@@ -615,14 +567,20 @@ func (u *UsbGadget) keypressReportLocked(key byte, press bool) (KeysDownState, e
 	return u.UpdateKeysDown(modifier, keys), nil
 }
 
+func (s KeysDownState) held(key byte) bool {
+	if mask, ok := KeyCodeToMaskMap[key]; ok {
+		return s.Modifier&mask != 0
+	}
+	return key != 0 && bytes.IndexByte(s.Keys, key) >= 0
+}
+
 func (u *UsbGadget) KeypressReport(key byte, press bool) error {
 	u.keyboardLock.Lock()
+	defer u.keyboardLock.Unlock()
 	if u.IsHidSuspended() {
-		u.keyboardLock.Unlock()
 		return nil
 	}
 	state, err := u.keypressReportLocked(key, press)
-	u.keyboardLock.Unlock()
 
 	if err != nil {
 		u.log.Warn().Uint8("key", key).Bool("press", press).Msg("failed to report key")
@@ -631,11 +589,7 @@ func (u *UsbGadget) KeypressReport(key byte, press bool) error {
 		}
 		return err
 	}
-	isRolledOver := state.Keys[0] == hidErrorRollOver
-
-	if isRolledOver {
-		u.cancelAutoRelease(key)
-	} else if press {
+	if press && state.held(key) {
 		u.scheduleAutoRelease(key)
 	} else {
 		u.cancelAutoRelease(key)

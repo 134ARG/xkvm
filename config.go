@@ -395,10 +395,22 @@ func setLoginToken(previous *Config, token string) bool {
 }
 
 func rpcResetConfig() error {
-	if err := updateConfig(func(c *Config) error {
-		*c = getDefaultConfig()
-		return nil
-	}); err != nil {
+	usbLifecycle.Lock()
+	defer usbLifecycle.Unlock()
+	defaults := getDefaultConfig()
+	edit := func(c *Config) error { *c = defaults; return nil }
+	var err error
+	if gadget == nil || currentConfig().USB == defaults.USB {
+		if gadget != nil {
+			if err := gadget.CheckUnmounted(); err != nil {
+				return err
+			}
+		}
+		err = updateConfig(edit)
+	} else {
+		err = commitUSB(defaults.USB, edit)
+	}
+	if err != nil {
 		return fmt.Errorf("failed to reset config: %w", err)
 	}
 

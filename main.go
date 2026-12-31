@@ -54,7 +54,7 @@ func Main() {
 
 	// initialize usb gadget
 	setProcTitle("initUsbGadget")
-	initUsbGadget()
+	stopUSB := initUsbGadget(ctx)
 
 	setProcTitle("initNative")
 	waitNative := initNative(ctx)
@@ -87,10 +87,6 @@ func Main() {
 
 	setProcTitle("initPrometheus")
 	initPrometheus()
-	if err := setInitialVirtualMediaState(); err != nil {
-		logger.Warn().Err(err).Msg("failed to set initial virtual media state")
-	}
-
 	if err := initImagesFolder(); err != nil {
 		logger.Warn().Err(err).Msg("failed to init images folder")
 	}
@@ -113,12 +109,8 @@ func Main() {
 	if err := encoderClock.Close(); err != nil {
 		nativeLogger.Warn().Err(err).Msg("could not restore VENC frequency floor")
 	}
+	stopUSB()
 	events.Note("xkvm.stopping", "")
 	eventLog.Close()
 	shutdownVU()
-	if gadget != nil {
-		if err := gadget.Close(); err != nil {
-			usbLogger.Warn().Err(err).Msg("failed to close USB gadget")
-		}
-	}
 }

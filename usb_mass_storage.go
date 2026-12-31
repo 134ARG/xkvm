@@ -17,88 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/pion/webrtc/v4"
-	"github.com/psanford/httpreadat"
 )
-
-func writeFile(path string, data string) error {
-	return os.WriteFile(path, []byte(data), 0644)
-}
-
-func getMassStorageImage() (string, error) {
-	if gadget == nil || !gadget.IsInitialized() {
-		return "", fmt.Errorf("USB gadget not initialized")
-	}
-
-	massStorageFunctionPath, err := gadget.GetPath("mass_storage_lun0")
-	if err != nil {
-		return "", fmt.Errorf("failed to get mass storage path: %w", err)
-	}
-
-	imagePath, err := os.ReadFile(path.Join(massStorageFunctionPath, "file"))
-	if err != nil {
-		return "", fmt.Errorf("failed to get mass storage image path: %w", err)
-	}
-	return strings.TrimSpace(string(imagePath)), nil
-}
-
-// setMassStorageImage attaches (or, with an empty path, detaches) the backing
-// image by writing the LUN's "file" attribute. The host can briefly hold the
-// LUN busy after a medium change, so an EBUSY write is retried with exponential
-// backoff.
-func setMassStorageImage(imagePath string) error {
-	if gadget == nil || !gadget.IsInitialized() {
-		return fmt.Errorf("USB gadget not initialized")
-	}
-
-	massStorageFunctionPath, err := gadget.GetPath("mass_storage_lun0")
-	if err != nil {
-		return fmt.Errorf("failed to get mass storage path: %w", err)
-	}
-	filePath := path.Join(massStorageFunctionPath, "file")
-
-	const maxAttempts = 5
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		err = writeFile(filePath, imagePath)
-		if err == nil {
-			if imagePath != "" {
-				events.Note("media.mounted", mediaLabel(imagePath))
-			}
-			return nil
-		}
-		if !errors.Is(err, syscall.EBUSY) || attempt == maxAttempts-1 {
-			break
-		}
-		backoff := 50 * time.Millisecond * time.Duration(int64(1)<<attempt)
-		logger.Warn().Err(err).Dur("backoff", backoff).Int("attempt", attempt+1).
-			Msg("mass storage LUN busy, retrying")
-		time.Sleep(backoff)
-	}
-	return fmt.Errorf("failed to set image path: %w", err)
-}
-
-// ejectMassStorage detaches the current medium, preferring forced_eject (a clean
-// SCSI medium-change notification) and falling back to clearing the LUN file.
-func ejectMassStorage() error {
-	if gadget == nil || !gadget.IsInitialized() {
-		return fmt.Errorf("USB gadget not initialized")
-	}
-
-	massStorageFunctionPath, err := gadget.GetPath("mass_storage_lun0")
-	if err != nil {
-		return fmt.Errorf("failed to get mass storage path: %w", err)
-	}
-
-	forcedEjectPath := path.Join(massStorageFunctionPath, "forced_eject")
-	if _, statErr := os.Stat(forcedEjectPath); statErr == nil {
-		if err := writeFile(forcedEjectPath, "1"); err == nil {
-			return nil
-		}
-		// fall through to clearing the file if forced_eject fails
-	}
-	return setMassStorageImage("")
-}
-
-var nbdDevice *NBDDevice
 
 var imagesFolder = DataPath("images")
 
@@ -110,182 +29,75 @@ func initImagesFolder() error {
 	return nil
 }
 
-type VirtualMediaSource string
-
-const (
-	HTTP    VirtualMediaSource = "HTTP"
-	Storage VirtualMediaSource = "Storage"
-)
-
-type VirtualMediaMode string
-
-const (
-	CDROM VirtualMediaMode = "CDROM"
-	Disk  VirtualMediaMode = "Disk"
-)
-
+// Only local, read-only disk images are exposed to the USB host.
 type VirtualMediaState struct {
-	Source   VirtualMediaSource `json:"source"`
-	Mode     VirtualMediaMode   `json:"mode"`
-	Filename string             `json:"filename,omitempty"`
-	URL      string             `json:"url,omitempty"`
-	Size     int64              `json:"size"`
+	Source   string `json:"source"`
+	Mode     string `json:"mode"`
+	Filename string `json:"filename"`
+	Size     int64  `json:"size"`
 }
 
-var currentVirtualMediaState *VirtualMediaState
-var virtualMediaStateMutex sync.RWMutex
+// Caller owns usbLifecycle. Never use a cached filename to decide whether
+// a USB operation can disconnect the host.
+func mountedMedia() (*VirtualMediaState, error) {
+	file, err := gadget.Image()
+	if err != nil || file == "" {
+		return nil, err
+	}
+	state := &VirtualMediaState{Source: "Storage", Mode: "Disk", Filename: filepath.Base(file)}
+	if info, err := os.Stat(file); err == nil {
+		state.Size = info.Size()
+	}
+	return state, nil
+}
 
 func rpcGetVirtualMediaState() (*VirtualMediaState, error) {
-	virtualMediaStateMutex.RLock()
-	defer virtualMediaStateMutex.RUnlock()
-	return currentVirtualMediaState, nil
+	usbLifecycle.Lock()
+	defer usbLifecycle.Unlock()
+	return mountedMedia()
 }
 
 func rpcUnmountImage() error {
-	virtualMediaStateMutex.Lock()
-	defer virtualMediaStateMutex.Unlock()
-	mounted, _ := getMassStorageImage()
-	if err := ejectMassStorage(); err != nil {
-		logger.Warn().Err(err).Msg("Remove Mass Storage Image Error")
-		events.Note("media.failed", mediaLabel(mounted))
-	} else if mounted != "" {
-		events.Note("media.unmounted", mediaLabel(mounted))
+	usbLifecycle.Lock()
+	defer usbLifecycle.Unlock()
+	file, err := gadget.Image()
+	if err != nil || file == "" {
+		return err
 	}
-	//TODO: check if we still need it
-	time.Sleep(500 * time.Millisecond)
-	if nbdDevice != nil {
-		nbdDevice.Close()
-		nbdDevice = nil
+	if err = gadget.SetImage(""); err != nil {
+		events.Note("media.failed", mediaLabel(file))
+		return err
 	}
-	currentVirtualMediaState = nil
+	events.Note("media.unmounted", mediaLabel(file))
 	return nil
 }
 
-var httpRangeReader *httpreadat.RangeReader
-
-func getInitialVirtualMediaState() (*VirtualMediaState, error) {
-	diskPath, err := getMassStorageImage()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get mass storage image: %w", err)
+func rpcMountWithStorage(filename, mode string) error {
+	if mode != "Disk" {
+		return errors.New("only disk mode is supported")
 	}
-
-	initialState := &VirtualMediaState{
-		Source: Storage,
-		Mode:   Disk,
-	}
-
-	switch diskPath {
-	case "":
-		return nil, nil
-	case "/dev/nbd0":
-		initialState.Source = HTTP
-		initialState.URL = "/"
-		initialState.Size = 1
-	default:
-		initialState.Filename = filepath.Base(diskPath)
-		// get size from file
-		logger.Info().Str("diskPath", diskPath).Msg("getting file size")
-		info, err := os.Stat(diskPath)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get file info: %w", err)
-		}
-		initialState.Size = info.Size()
-	}
-
-	return initialState, nil
-}
-
-func setInitialVirtualMediaState() error {
-	virtualMediaStateMutex.Lock()
-	defer virtualMediaStateMutex.Unlock()
-
-	// Clear any stale mass storage image from previous runs
-	// This must be done after USB gadget initialization
-	logger.Info().Msg("clearing any stale mass storage configuration from previous runs")
-	if err := setMassStorageImage(""); err != nil {
-		// This is expected to fail if the gadget was just cleaned up
-		// The mass storage function will be recreated with empty file
-		logger.Debug().Err(err).Msg("could not clear mass storage (expected if gadget was just cleaned up)")
-	}
-
-	initialState, err := getInitialVirtualMediaState()
-	if err != nil {
-		return fmt.Errorf("failed to get initial virtual media state: %w", err)
-	}
-	currentVirtualMediaState = initialState
-
-	logger.Info().Interface("initial_virtual_media_state", initialState).Msg("initial virtual media state set")
-	return nil
-}
-
-func rpcMountWithHTTP(url string, mode VirtualMediaMode) error {
-	virtualMediaStateMutex.Lock()
-	if currentVirtualMediaState != nil {
-		virtualMediaStateMutex.Unlock()
-		return fmt.Errorf("another virtual media is already mounted")
-	}
-	httpRangeReader = httpreadat.New(url)
-	n, err := httpRangeReader.Size()
-	if err != nil {
-		virtualMediaStateMutex.Unlock()
-		return fmt.Errorf("failed to use http url: %w", err)
-	}
-	logger.Info().Str("url", url).Int64("size", n).Msg("using remote url")
-
-	currentVirtualMediaState = &VirtualMediaState{
-		Source: HTTP,
-		Mode:   Disk,
-		URL:    url,
-		Size:   n,
-	}
-	virtualMediaStateMutex.Unlock()
-
-	logger.Debug().Msg("Starting nbd device")
-	nbdDevice = NewNBDDevice()
-	err = nbdDevice.Start()
-	if err != nil {
-		logger.Warn().Err(err).Msg("failed to start nbd device")
-		return err
-	}
-	logger.Debug().Msg("nbd device started")
-	//TODO: replace by polling on block device having right size
-	time.Sleep(1 * time.Second)
-	err = setMassStorageImage("/dev/nbd0")
+	name, err := sanitizeFilename(filename)
 	if err != nil {
 		return err
 	}
-	logger.Info().Msg("usb mass storage mounted")
-	return nil
-}
-
-func rpcMountWithStorage(filename string, mode VirtualMediaMode) error {
-	filename, err := sanitizeFilename(filename)
+	if strings.HasSuffix(name, ".incomplete") || strings.ContainsAny(name, "\r\n") {
+		return errors.New("invalid image filename")
+	}
+	usbLifecycle.Lock()
+	defer usbLifecycle.Unlock()
+	file := filepath.Join(imagesFolder, name)
+	info, err := os.Lstat(file)
 	if err != nil {
 		return err
 	}
-
-	virtualMediaStateMutex.Lock()
-	defer virtualMediaStateMutex.Unlock()
-	if currentVirtualMediaState != nil {
-		return fmt.Errorf("another virtual media is already mounted")
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return errors.New("expected a nonempty local image file")
 	}
-
-	fullPath := filepath.Join(imagesFolder, filename)
-	fileInfo, err := os.Stat(fullPath)
-	if err != nil {
-		return fmt.Errorf("failed to get file info: %w", err)
+	if err = gadget.SetImage(file); err != nil {
+		events.Note("media.failed", name)
+		return err
 	}
-
-	err = setMassStorageImage(fullPath)
-	if err != nil {
-		return fmt.Errorf("failed to set mass storage image: %w", err)
-	}
-	currentVirtualMediaState = &VirtualMediaState{
-		Source:   Storage,
-		Mode:     Disk,
-		Filename: filename,
-		Size:     fileInfo.Size(),
-	}
+	events.Note("media.mounted", name)
 	return nil
 }
 
@@ -366,10 +178,22 @@ func rpcDeleteStorageFile(filename string) error {
 		return err
 	}
 
+	usbLifecycle.Lock()
+	defer usbLifecycle.Unlock()
 	fullPath := filepath.Join(imagesFolder, sanitizedFilename)
-
-	if _, err := os.Stat(fullPath); os.IsNotExist(err) {
-		return fmt.Errorf("file does not exist: %s", filename)
+	mounted, err := gadget.Image()
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(fullPath)
+	if err != nil {
+		return err
+	}
+	if mounted != "" {
+		active, statErr := os.Stat(mounted)
+		if mounted == fullPath || (statErr == nil && os.SameFile(info, active)) {
+			return errors.New("unmount the image before deleting it")
+		}
 	}
 
 	err = os.Remove(fullPath)

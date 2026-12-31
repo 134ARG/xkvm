@@ -110,11 +110,17 @@ Only one client receives video and controls the keyboard and mouse at a time. A 
 
 The web terminal and serial console open on demand. Select **Serial Console** on the toolbar to choose a port, configure it and open the console. Closing the panel (including with Esc) ends the shell or releases the serial port.
 
+## USB and virtual media
+
+**Virtual Media** lists local images and accepts uploads from the browser or desktop client. Images appear on the host as removable read-only disks. Eject the medium before changing USB identity or functions, disabling USB emulation, or deleting the mounted file. Ejecting from the host also updates the UI.
+
+The USB switch binds or unbinds only the XKVM gadget, not the DWC3 driver. Host sleep and cable disconnects are normal states. If the controller, function links or HID nodes fail verification, XKVM pauses input and retries with backoff (up to 30 seconds). Recovery will not force re-enumeration while an image is attached. Eject it first if needed. Recovery never overrides an intentional USB disable.
+
 ## Host event log
 
 Click **Events** on the main toolbar to view the timeline in a popover without resizing the video. Click outside or press Esc to close it. Expand a row for the power LED, HDMI and USB state at that point. Filter by category or warnings, search loaded records, page back through history, or export the visible results as JSONL.
 
-XKVM records ATX requests, power LED changes, HDMI signal and mode changes, USB state and reconfiguration, virtual media and service lifecycle events even without a WebRTC session or Host Agent. The log does not collect keyboard or mouse input, host telemetry or remote image URLs. A power LED is not an OS state.
+XKVM records ATX requests, power LED changes, HDMI signal and mode changes, USB state and reconfiguration, virtual media and service lifecycle events even without a WebRTC session or Host Agent. The log does not collect keyboard or mouse input or host telemetry. A power LED is not an OS state.
 
 **Settings → Host event log** controls recording, maximum age and storage. Files live under `$XKVM_DATA_DIR/events/` (default `/var/lib/xkvm/events/`). Expired records and the oldest over-budget segments are pruned even while recording is off.
 

@@ -4,11 +4,8 @@ import (
 	"fmt"
 )
 
-var relativeMouseConfig = gadgetConfigItem{
-	order:      1002,
-	device:     "hid.usb2",
-	path:       []string{"functions", "hid.usb2"},
-	configPath: []string{"hid.usb2"},
+var relativeMouseConfig = hidFunction{
+	device: "hid.usb2",
 	attrs: gadgetAttributes{
 		"protocol":        "2",
 		"subclass":        "1",
@@ -63,7 +60,7 @@ func (u *UsbGadget) relMouseWriteHidFile(data []byte) error {
 	if !u.enabledDevices.Load().RelativeMouse {
 		return fmt.Errorf("relative mouse HID device is disabled")
 	}
-	return u.hidWriteLocked(&u.relMouseHidFile, "relative_mouse", data, hidWriteTimeout, "relMouseWriteHidFile")
+	return u.hidWriteLocked(&u.relMouseHidFile, relativeMouseConfig.device, data, hidWriteTimeout, "relMouseWriteHidFile")
 }
 
 func relativeReport(x, y int8, buttons byte, wheelY, wheelX int8) []byte {

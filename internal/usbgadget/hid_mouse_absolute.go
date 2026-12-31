@@ -4,11 +4,8 @@ import (
 	"fmt"
 )
 
-var absoluteMouseConfig = gadgetConfigItem{
-	order:      1001,
-	device:     "hid.usb1",
-	path:       []string{"functions", "hid.usb1"},
-	configPath: []string{"hid.usb1"},
+var absoluteMouseConfig = hidFunction{
+	device: "hid.usb1",
 	attrs: gadgetAttributes{
 		"protocol":        "0",
 		"subclass":        "0",
@@ -71,7 +68,7 @@ func (u *UsbGadget) absMouseWriteHidFile(data []byte) error {
 	if !u.enabledDevices.Load().AbsoluteMouse {
 		return fmt.Errorf("absolute mouse HID device is disabled")
 	}
-	return u.hidWriteLocked(&u.absMouseHidFile, "absolute_mouse", data, hidWriteTimeout, "absMouseWriteHidFile")
+	return u.hidWriteLocked(&u.absMouseHidFile, absoluteMouseConfig.device, data, hidWriteTimeout, "absMouseWriteHidFile")
 }
 
 func absoluteReport(x, y int, buttons byte) []byte {

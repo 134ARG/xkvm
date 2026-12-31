@@ -12,7 +12,6 @@ import {
   KeyboardLedState,
   KeysDownState,
   NetworkState,
-  USBStates,
   useHidStore,
   useNetworkStateStore,
   useRTCStore,
@@ -255,7 +254,6 @@ export default function DeviceRoute() {
   const { setHdmiState } = useVideoStore();
   const setKeyboardLedState = useHidStore(s => s.setKeyboardLedState);
   const setKeysDownState = useHidStore(s => s.setKeysDownState);
-  const setUsbState = useHidStore(s => s.setUsbState);
   const setHidRpcDisabled = useRTCStore(state => state.setHidRpcDisabled);
   const { setFailsafeMode } = useFailsafeModeStore();
 
@@ -264,12 +262,6 @@ export default function DeviceRoute() {
   function onJsonRpcRequest(resp: JsonRpcRequest) {
     if (resp.method === "otherSessionConnected") {
       navigate("/other-session");
-    }
-
-    if (resp.method === "usbState") {
-      const usbState = resp.params as unknown as USBStates;
-      console.debug("Setting USB state", usbState);
-      setUsbState(usbState);
     }
 
     if (resp.method === "videoInputState") {

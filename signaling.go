@@ -320,7 +320,9 @@ func handleSessionRequest(
 		}
 		scopedLogger.Info().Int32("codec", session.videoCodec).Msg("session activated")
 		writeJSONRPCEvent("videoInputState", currentVideoState(), session)
-		writeJSONRPCEvent("usbState", currentUSBState(), session)
+		status := currentUSBStatus()
+		writeJSONRPCEvent("usbState", status.Host, session)
+		writeJSONRPCEvent("usbStatus", status, session)
 		notifyFailsafeMode(session)
 	}()
 	return session, nil

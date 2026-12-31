@@ -13,11 +13,7 @@ import (
 // Function names (hid.usbN) are stable; Linux allocates hidg minors when
 // functions are created. Resolve again on each open, never guess on error.
 func (u *UsbGadget) hidDevicePath(key string) (string, error) {
-	dir, err := u.GetPath(key)
-	if err != nil {
-		return "", err
-	}
-	path := filepath.Join(dir, "dev")
+	path := filepath.Join(u.kvmGadgetPath, "functions", key, "dev")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err

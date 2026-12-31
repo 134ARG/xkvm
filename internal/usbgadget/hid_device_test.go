@@ -7,12 +7,10 @@ import (
 )
 
 func TestHIDNodeFollowsFunction(t *testing.T) {
-	u := &UsbGadget{kvmGadgetPath: t.TempDir(), configMap: defaultGadgetConfig}
-	for _, key := range []string{"relative_mouse", "keyboard", "absolute_mouse"} {
-		dir, err := u.GetPath(key)
-		if err != nil {
-			t.Fatal(err)
-		}
+	u := &UsbGadget{kvmGadgetPath: t.TempDir()}
+	for _, key := range []string{"hid.usb0", "hid.usb1", "hid.usb2"} {
+		dir := filepath.Join(u.kvmGadgetPath, "functions", key)
+		var err error
 		if err = os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
 		}

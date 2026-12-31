@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -35,11 +34,6 @@ func (s *ByteSlice) UnmarshalJSON(data []byte) error {
 		(*s)[i] = byte(v)
 	}
 	return nil
-}
-
-func joinPath(basePath string, paths []string) string {
-	pathArr := append([]string{basePath}, paths...)
-	return filepath.Join(pathArr...)
 }
 
 func (u *UsbGadget) writeWithTimeout(file *os.File, data []byte) (n int, err error) {

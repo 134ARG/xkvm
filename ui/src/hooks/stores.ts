@@ -359,52 +359,6 @@ export const useSettingsStore = create(
   ),
 );
 
-export interface RemoteVirtualMediaState {
-  source: "HTTP" | "Storage" | null;
-  mode: "CDROM" | "Disk" | null;
-  filename: string | null;
-  url: string | null;
-  path: string | null;
-  size: number | null;
-}
-
-export interface MountMediaState {
-  remoteVirtualMediaState: RemoteVirtualMediaState | null;
-  setRemoteVirtualMediaState: (state: MountMediaState["remoteVirtualMediaState"]) => void;
-
-  modalView: "mode" | "url" | "device" | "upload" | "error" | null;
-  setModalView: (view: MountMediaState["modalView"]) => void;
-
-  isMountMediaDialogOpen: boolean;
-  setIsMountMediaDialogOpen: (isOpen: MountMediaState["isMountMediaDialogOpen"]) => void;
-
-  uploadedFiles: { name: string; size: string; uploadedAt: string }[];
-  addUploadedFile: (file: { name: string; size: string; uploadedAt: string }) => void;
-
-  errorMessage: string | null;
-  setErrorMessage: (message: string | null) => void;
-}
-
-export const useMountMediaStore = create<MountMediaState>(set => ({
-  remoteVirtualMediaState: null,
-  setRemoteVirtualMediaState: (state: MountMediaState["remoteVirtualMediaState"]) =>
-    set({ remoteVirtualMediaState: state }),
-
-  modalView: "mode",
-  setModalView: (view: MountMediaState["modalView"]) => set({ modalView: view }),
-
-  isMountMediaDialogOpen: false,
-  setIsMountMediaDialogOpen: (isOpen: MountMediaState["isMountMediaDialogOpen"]) =>
-    set({ isMountMediaDialogOpen: isOpen }),
-
-  uploadedFiles: [],
-  addUploadedFile: (file: { name: string; size: string; uploadedAt: string }) =>
-    set(state => ({ uploadedFiles: [...state.uploadedFiles, file] })),
-
-  errorMessage: null,
-  setErrorMessage: (message: string | null) => set({ errorMessage: message }),
-}));
-
 export interface KeyboardLedState {
   num_lock: boolean;
   caps_lock: boolean;
@@ -422,7 +376,16 @@ export interface KeysDownState {
   keys: number[];
 }
 
-export type USBStates = "configured" | "attached" | "not attached" | "suspended" | "addressed";
+export interface USBStatus {
+  phase: "ready" | "disabled" | "reconfiguring" | "faulted";
+  host: string;
+  enabled: boolean;
+  bound: boolean;
+  massStorage: boolean;
+  metrics: boolean;
+  error?: string;
+  media: { filename: string; size: number } | null;
+}
 
 export interface HidState {
   keyboardLedState: KeyboardLedState;
@@ -437,8 +400,7 @@ export interface HidState {
   isPasteInProgress: boolean;
   setPasteModeEnabled: (enabled: boolean) => void;
 
-  usbState: USBStates;
-  setUsbState: (state: USBStates) => void;
+  usbStatus: USBStatus | null;
 }
 
 export const useHidStore = create<HidState>(set => ({
@@ -460,20 +422,8 @@ export const useHidStore = create<HidState>(set => ({
 
   isPasteInProgress: false,
   setPasteModeEnabled: (enabled: boolean): void => set({ isPasteInProgress: enabled }),
-
-  // Add these new properties for USB state
-  usbState: "not attached",
-  setUsbState: (state: USBStates) => set({ usbState: state }),
+  usbStatus: null,
 }));
-
-export type UsbConfigModalViews = "updateUsbConfig" | "updateUsbConfigSuccess";
-
-export interface UsbConfigModalState {
-  modalView: UsbConfigModalViews;
-  errorMessage: string | null;
-  setModalView: (view: UsbConfigModalViews) => void;
-  setErrorMessage: (message: string | null) => void;
-}
 
 export interface UsbConfigState {
   vendor_id: string;
@@ -482,13 +432,6 @@ export interface UsbConfigState {
   manufacturer: string;
   product: string;
 }
-
-export const useUsbConfigModalStore = create<UsbConfigModalState>(set => ({
-  modalView: "updateUsbConfig",
-  errorMessage: null,
-  setModalView: (view: UsbConfigModalViews) => set({ modalView: view }),
-  setErrorMessage: (message: string | null) => set({ errorMessage: message }),
-}));
 
 export type LocalAuthModalViews =
   | "createPassword"
@@ -715,9 +658,24 @@ export const rpc = new JsonRpcClient(
   () => useRTCStore.getState().setRpcDataChannel(null),
 );
 
+export function refreshUSBStatus() {
+  const channel = useRTCStore.getState().rpcDataChannel;
+  if (!channel) return;
+  rpc.send(channel, "getUsbStatus", {}, response => {
+    if ("result" in response && useRTCStore.getState().rpcDataChannel === channel)
+      useHidStore.setState({ usbStatus: response.result as USBStatus });
+  });
+}
+
+rpc.subscribe(event => {
+  if (event.method === "usbStatus") useHidStore.setState({ usbStatus: event.params as USBStatus });
+});
+
 useRTCStore.subscribe((state, previous) => {
   if (state.rpcDataChannel === previous.rpcDataChannel) return;
   rpc.setChannel(state.rpcDataChannel);
+  useHidStore.setState({ usbStatus: null });
+  refreshUSBStatus();
   // Healthy backends don't send a failsafe notification on connect.
   const failsafe = useFailsafeModeStore.getState();
   if (state.rpcDataChannel && failsafe.isFailsafeMode) failsafe.setFailsafeMode(false, "");

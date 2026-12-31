@@ -42,7 +42,7 @@ func rpcSetHostEventConfig(settings hostevents.Config) (hostevents.Page, error) 
 
 // Never persist remote URLs, query strings, arbitrary paths or RPC payloads.
 func mediaLabel(path string) string {
-	if path == "" || path == "/dev/nbd0" || strings.Contains(path, "://") {
+	if path == "" || strings.Contains(path, "://") {
 		return ""
 	}
 	return filepath.Base(path)

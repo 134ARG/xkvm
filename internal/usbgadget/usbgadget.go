@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/134ARG/xkvm/internal/logging"
 	"github.com/rs/zerolog"
 )
 
@@ -23,22 +22,12 @@ type Devices struct {
 }
 
 // Config is a struct that represents the customizations for a USB gadget.
-// TODO: rename to something else that won't confuse with the USB gadget configuration
 type Config struct {
 	VendorId     string `json:"vendor_id"`
 	ProductId    string `json:"product_id"`
 	SerialNumber string `json:"serial_number"`
 	Manufacturer string `json:"manufacturer"`
 	Product      string `json:"product"`
-
-	isEmpty bool
-}
-
-var defaultUsbGadgetDevices = Devices{
-	AbsoluteMouse: true,
-	RelativeMouse: true,
-	Keyboard:      true,
-	MassStorage:   true,
 }
 
 type KeysDownState struct {
@@ -53,20 +42,24 @@ type HostMetricsHandler func([]byte) uint64
 // UsbGadget is a struct that represents a USB gadget.
 type UsbGadget struct {
 	metrics       HostMetricsHandler
-	closeMetrics  func()
+	closeMetrics  func() error
 	name          string
 	udc           string
 	kvmGadgetPath string
 	configC1Path  string
 
-	configMap    map[string]gadgetConfigItem
-	customConfig Config
-
-	configLock    sync.Mutex
-	lifecycleLock sync.Mutex
+	// Lifecycle operations, including LUN changes and config rollback, are
+	// serialized by the application. Input observes readiness without the lifecycle lock.
+	phase       atomic.Uint32
+	enabled     bool
+	closed      bool
+	identity    Config
+	lastError   string
+	retryAt     time.Time
+	backoff     time.Duration
+	cancelInput func()
 
 	keyboardWriteHidFile   *os.File
-	keyboardReadHidFile    *os.File
 	keyboardLock           sync.Mutex
 	absMouseHidFile        *os.File
 	absMouseLock           sync.Mutex
@@ -97,121 +90,39 @@ type UsbGadget struct {
 
 	logSuppressionCounter map[string]int
 	logSuppressionLock    sync.Mutex
-
-	hidSuspended     bool
-	hidSuspendedLock sync.RWMutex
-
-	// initialized is set once Init() successfully builds and binds the gadget.
-	// It is read on every HID report, so it avoids the per-call filesystem stat
-	// that IsInitialized used to perform.
-	initialized atomic.Bool
 }
 
 const configFSPath = "/sys/kernel/config"
 const gadgetPath = "/sys/kernel/config/usb_gadget"
 
-var defaultLogger = logging.GetSubsystemLogger("usbgadget")
-
-type Option func(*UsbGadget)
-
-func WithHostMetrics(receive HostMetricsHandler) Option {
-	return func(u *UsbGadget) { u.metrics = receive }
-}
-
-// NewUsbGadget creates a new UsbGadget.
-func NewUsbGadget(name string, enabledDevices *Devices, config *Config, logger *zerolog.Logger, options ...Option) (*UsbGadget, error) {
-	if logger == nil {
-		logger = defaultLogger
-	}
-
-	if enabledDevices == nil {
-		enabledDevices = &defaultUsbGadgetDevices
-	}
-
-	if config == nil {
-		config = &Config{isEmpty: true}
-	}
-
-	g := &UsbGadget{
-		name:                 name,
-		kvmGadgetPath:        path.Join(gadgetPath, name),
-		configC1Path:         path.Join(gadgetPath, name, "configs/c.1"),
-		configMap:            defaultGadgetConfig,
-		customConfig:         *config,
-		configLock:           sync.Mutex{},
-		lifecycleLock:        sync.Mutex{},
-		keyboardLock:         sync.Mutex{},
-		absMouseLock:         sync.Mutex{},
-		relMouseLock:         sync.Mutex{},
-		keyboardState:        0,
-		keysDownState:        KeysDownState{Modifier: 0, Keys: []byte{0, 0, 0, 0, 0, 0}}, // must be initialized to hidKeyBufferSize (6) zero bytes
-		kbdAutoReleaseTimers: make(map[byte]*time.Timer),
-		lastUserInput:        time.Now(),
-		log:                  logger,
-
+// New constructs a detached gadget. Register callbacks before the first reconcile.
+func New(name string, logger *zerolog.Logger, metrics HostMetricsHandler, cancelInput func()) *UsbGadget {
+	u := &UsbGadget{
+		name:                  name,
+		log:                   logger,
+		metrics:               metrics,
+		enabled:               true,
+		cancelInput:           cancelInput,
+		kvmGadgetPath:         path.Join(gadgetPath, name),
+		configC1Path:          path.Join(gadgetPath, name, "configs/c.1"),
+		keysDownState:         KeysDownState{Keys: make([]byte, hidKeyBufferSize)},
+		kbdAutoReleaseTimers:  make(map[byte]*time.Timer),
+		lastUserInput:         time.Now(),
 		logSuppressionCounter: make(map[string]int),
 	}
-	devices := *enabledDevices
-	g.enabledDevices.Store(&devices)
-	for _, opt := range options {
-		opt(g)
-	}
-	if err := g.Init(); err != nil {
-		logger.Error().Err(err).Msg("failed to init USB gadget")
-		return nil, err
-	}
-
-	return g, nil
+	u.enabledDevices.Store(&Devices{})
+	return u
 }
 
-// Close cleans up resources used by the USB gadget
 func (u *UsbGadget) Close() error {
-	u.lifecycleLock.Lock()
-	defer u.lifecycleLock.Unlock()
-
-	u.prepareHidForReconfigure()
-	return u.cleanupStaleGadget()
-}
-
-// CloseHidFiles closes all open HID device files
-func (u *UsbGadget) CloseHidFiles() {
-	u.keyboardLock.Lock()
-	// keyboardStateCancel is also mutated under keyboardLock in
-	// StartKeyboardLedListener; access it here under the same lock to avoid a
-	// data race. cancel() is non-blocking so it's safe to call while holding it.
-	if u.keyboardStateCancel != nil {
-		u.keyboardStateCancel()
-		u.keyboardStateCancel = nil
+	u.closed = true
+	u.enabled = false
+	u.quiesce()
+	if err := u.cleanupStaleGadget(); err != nil {
+		return u.fail(err)
 	}
-	if u.keyboardWriteHidFile != nil {
-		u.keyboardWriteHidFile.Close()
-		u.keyboardWriteHidFile = nil
-		u.log.Debug().Msg("closed keyboard HID write file")
-	}
-	if u.keyboardReadHidFile != nil {
-		u.keyboardReadHidFile.Close()
-		u.keyboardReadHidFile = nil
-		u.log.Debug().Msg("closed keyboard HID read file")
-	}
-	u.keyboardLock.Unlock()
-
-	u.absMouseLock.Lock()
-	u.absButtons = 0
-	if u.absMouseHidFile != nil {
-		u.absMouseHidFile.Close()
-		u.absMouseHidFile = nil
-		u.log.Debug().Msg("closed absolute mouse HID file")
-	}
-	u.absMouseLock.Unlock()
-
-	u.relMouseLock.Lock()
-	u.relButtons = 0
-	if u.relMouseHidFile != nil {
-		u.relMouseHidFile.Close()
-		u.relMouseHidFile = nil
-		u.log.Debug().Msg("closed relative mouse HID file")
-	}
-	u.relMouseLock.Unlock()
+	u.phase.Store(Disabled)
+	return nil
 }
 
 func (u *UsbGadget) cancelAutoReleaseTimers() {
@@ -279,33 +190,39 @@ func (u *UsbGadget) releaseHidStateBeforeClose() {
 	}
 }
 
-func (u *UsbGadget) prepareHidForReconfigure() {
-	u.SuspendHidOperations()
-	u.cancelAutoReleaseTimers()
+func (u *UsbGadget) quiesce() {
+	u.phase.Store(Reconfiguring)
+	if u.cancelInput != nil {
+		u.cancelInput()
+	}
+	if u.keyboardStateCancel != nil {
+		u.keyboardStateCancel()
+		u.keyboardStateCancel = nil
+	}
 	u.releaseHidStateBeforeClose()
+	u.keyboardLock.Lock()
+	u.cancelAutoReleaseTimers()
 	u.clearKeysDownState()
-	u.CloseHidFiles()
+	closeFile(&u.keyboardWriteHidFile)
+	u.keyboardLock.Unlock()
+	u.absMouseLock.Lock()
+	u.absButtons = 0
+	closeFile(&u.absMouseHidFile)
+	u.absMouseLock.Unlock()
+	u.relMouseLock.Lock()
+	u.relButtons = 0
+	closeFile(&u.relMouseHidFile)
+	u.relMouseLock.Unlock()
+	u.updateKeyboardState(0)
 }
 
-// SuspendHidOperations suspends HID operations during USB reconfiguration
-func (u *UsbGadget) SuspendHidOperations() {
-	u.hidSuspendedLock.Lock()
-	defer u.hidSuspendedLock.Unlock()
-	u.hidSuspended = true
-	u.log.Debug().Msg("HID operations suspended")
+func closeFile(file **os.File) {
+	if *file != nil {
+		_ = (*file).Close()
+		*file = nil
+	}
 }
 
-// ResumeHidOperations resumes HID operations after USB reconfiguration
-func (u *UsbGadget) ResumeHidOperations() {
-	u.hidSuspendedLock.Lock()
-	defer u.hidSuspendedLock.Unlock()
-	u.hidSuspended = false
-	u.log.Debug().Msg("HID operations resumed")
-}
-
-// IsHidSuspended checks if HID operations are currently suspended
-func (u *UsbGadget) IsHidSuspended() bool {
-	u.hidSuspendedLock.RLock()
-	defer u.hidSuspendedLock.RUnlock()
-	return u.hidSuspended
-}
+func (u *UsbGadget) Rebuilding() bool     { return u.phase.Load() == Reconfiguring }
+func (u *UsbGadget) IsInitialized() bool  { return u != nil && u.phase.Load() == Ready }
+func (u *UsbGadget) IsHidSuspended() bool { return !u.IsInitialized() }

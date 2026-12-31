@@ -2,153 +2,236 @@ package usbgadget
 
 import (
 	"fmt"
+	"io"
 	"os"
-	"path"
 	"path/filepath"
-	"sort"
+	"strconv"
+	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
-// getOrderedConfigItems returns the config items sorted by their .order field.
-// configfs records function symlink creation order, so a stable order here gives
-// a deterministic, correct gadget layout.
-func (u *UsbGadget) getOrderedConfigItems() orderedGadgetConfigItems {
-	items := make(orderedGadgetConfigItems, 0, len(u.configMap))
-	for key, item := range u.configMap {
-		items = append(items, gadgetConfigItemWithKey{key, item})
-	}
-
-	sort.Slice(items, func(i, j int) bool {
-		return items[i].item.order < items[j].item.order
-	})
-
-	return items
+type gadgetAttributes map[string]string
+type hidFunction struct {
+	device     string
+	attrs      gadgetAttributes
+	reportDesc []byte
 }
 
-// writeGadget builds the entire USB gadget tree in configfs from scratch.
-//
-// The set of functions and their order is statically known, and callers always
-// invoke this on a freshly cleaned-up tree (see cleanupStaleGadget), so there is
-// no need for idempotent diffing or dependency resolution: we simply create
-// directories, write attributes, write report descriptors, create the enable
-// symlinks in order, and finally bind by writing the UDC.
-//
-// configfs orders functions in a configuration by the order in which their
-// symlinks are created, so iterating getOrderedConfigItems() (sorted by .order)
-// gives a stable, correct enumeration order.
-//
-// It returns raw errors so callers (Init/UpdateGadgetConfig) decide how to
-// surface them via logError/logWarn. Routing failures through logError here
-// would, in non-strict mode, turn them into nil and let a half-built gadget be
-// reported as initialized.
-func (u *UsbGadget) writeGadget() error {
-	if u.udc == "" {
-		return fmt.Errorf("no udc available, cannot write gadget")
+func (d Devices) hids() []hidFunction {
+	var list []hidFunction
+	if d.Keyboard {
+		list = append(list, keyboardConfig)
 	}
+	if d.AbsoluteMouse {
+		list = append(list, absoluteMouseConfig)
+	}
+	if d.RelativeMouse {
+		list = append(list, relativeMouseConfig)
+	}
+	return list
+}
 
-	if err := u.ensureConfigFSMounted(); err != nil {
-		return fmt.Errorf("failed to mount configfs: %w", err)
+// configfs consumes a write, not a truncate. In particular a zero-length
+// write would not detach the controller or eject the backing file.
+func writeAttr(file, value string) error {
+	if value == "" {
+		value = "\n"
 	}
-
-	if err := os.MkdirAll(u.kvmGadgetPath, 0755); err != nil {
-		return fmt.Errorf("failed to create gadget path: %w", err)
-	}
-
-	for _, val := range u.getOrderedConfigItems() {
-		if !u.isGadgetConfigItemEnabled(val.key) {
-			continue
-		}
-		if err := u.writeGadgetItem(val.item); err != nil {
-			return fmt.Errorf("failed to write gadget item %s: %w", val.key, err)
-		}
-	}
-
-	// Append metrics last. Failure to prepare the optional function must
-	// never take the keyboard or boot media down with it.
-	if u.metrics != nil {
-		if err := u.attachMetrics(); err != nil {
-			u.log.Warn().Err(err).Msg("USB host metrics unavailable; keeping standard gadget")
-		}
-	}
-
-	// Bind the gadget to the UDC. This must happen after everything else is in
-	// place, including the function symlinks.
-	udcPath := path.Join(u.kvmGadgetPath, "UDC")
-	bind := func() error { return os.WriteFile(udcPath, []byte(u.udc), 0644) }
-	err := bind()
-	if err != nil && u.closeMetrics != nil {
-		u.log.Warn().Err(err).Msg("retrying USB bind without host metrics")
-		u.detachMetrics()
-		err = bind()
-	}
+	f, err := os.OpenFile(file, os.O_WRONLY, 0)
 	if err != nil {
-		return fmt.Errorf("failed to bind UDC: %w", err)
-	}
-
-	u.log.Info().Str("udc", u.udc).Msg("USB gadget written and bound")
-	return nil
-}
-
-// writeGadgetItem writes a single config item: its function-side attributes and
-// report descriptor, its config-side attributes, and (for plain functions) the
-// enable symlink into configs/c.1.
-func (u *UsbGadget) writeGadgetItem(item gadgetConfigItem) error {
-	// Function-side path: gadget root when item.path is nil (e.g. base device
-	// descriptors), otherwise functions/<device> or strings/0x409.
-	itemPath := joinPath(u.kvmGadgetPath, item.path)
-	if err := os.MkdirAll(itemPath, 0755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", itemPath, err)
-	}
-
-	if err := writeAttrs(itemPath, item.attrs); err != nil {
 		return err
 	}
-
-	if item.reportDesc != nil {
-		reportDescPath := path.Join(itemPath, "report_desc")
-		if err := os.WriteFile(reportDescPath, item.reportDesc, 0644); err != nil {
-			return fmt.Errorf("write report_desc %s: %w", reportDescPath, err)
-		}
+	n, err := f.WriteString(value)
+	closeErr := f.Close()
+	if err != nil {
+		return err
 	}
+	if n != len(value) {
+		return io.ErrShortWrite
+	}
+	return closeErr
+}
 
-	// Config-side attributes (e.g. MaxPower, configuration string) live under
-	// configs/c.1[/<configPath>].
-	if len(item.configAttrs) > 0 {
-		configItemPath := joinPath(u.configC1Path, item.configPath)
-		if err := os.MkdirAll(configItemPath, 0755); err != nil {
-			return fmt.Errorf("mkdir %s: %w", configItemPath, err)
-		}
-		if err := writeAttrs(configItemPath, item.configAttrs); err != nil {
+func writeGroup(dir string, attrs gadgetAttributes) error {
+	if err := os.Mkdir(dir, 0755); err != nil {
+		return err
+	}
+	for name, value := range attrs {
+		if err := writeAttr(filepath.Join(dir, name), value); err != nil {
 			return err
 		}
 	}
-
-	// A plain function (configPath set, no configAttrs) is enabled by symlinking
-	// it into the configuration. configfs records the creation order.
-	if item.configPath != nil && item.configAttrs == nil {
-		linkPath := joinPath(u.configC1Path, item.configPath)
-		if err := os.Symlink(itemPath, linkPath); err != nil && !os.IsExist(err) {
-			return fmt.Errorf("symlink %s -> %s: %w", linkPath, itemPath, err)
-		}
-	}
-
 	return nil
 }
 
-func writeAttrs(basePath string, attrs gadgetAttributes) error {
-	for key, val := range attrs {
-		attrPath := filepath.Join(basePath, key)
-		if err := os.WriteFile(attrPath, []byte(val), 0644); err != nil {
-			return fmt.Errorf("write attr %s: %w", attrPath, err)
+// Link functions in fixed interface order. All attributes, including lun.0,
+// must be written before linking; the final UDC write enables the layout.
+func (u *UsbGadget) build(c Config, d Devices) error {
+	root := u.kvmGadgetPath
+	if err := writeGroup(root, gadgetAttributes{"idVendor": c.VendorId, "idProduct": c.ProductId, "bcdUSB": "0x0200", "bcdDevice": "0x0100"}); err != nil {
+		return err
+	}
+	if err := writeGroup(filepath.Join(root, "strings/0x409"), c.strings()); err != nil {
+		return err
+	}
+	if err := writeGroup(u.configC1Path, gadgetAttributes{"MaxPower": "250"}); err != nil {
+		return err
+	}
+	if err := writeGroup(filepath.Join(u.configC1Path, "strings/0x409"), gadgetAttributes{"configuration": "Config 1: HID"}); err != nil {
+		return err
+	}
+	for _, hid := range d.hids() {
+		dir := filepath.Join(root, "functions", hid.device)
+		if err := writeGroup(dir, hid.attrs); err != nil {
+			return err
+		}
+		if err := writeAttr(filepath.Join(dir, "report_desc"), string(hid.reportDesc)); err != nil {
+			return err
+		}
+		if err := os.Symlink(dir, filepath.Join(u.configC1Path, hid.device)); err != nil {
+			return err
+		}
+	}
+	if d.MassStorage {
+		if err := u.addStorage(); err != nil {
+			return err
+		}
+	}
+	if u.metrics != nil {
+		if err := u.attachMetrics(); err != nil {
+			u.log.Warn().Err(err).Msg("USB metrics unavailable; keeping standard gadget")
+			if cleanup := u.detachMetrics(); cleanup != nil {
+				return cleanup
+			}
+		}
+	}
+	return u.bind()
+}
+
+func (c Config) strings() gadgetAttributes {
+	return gadgetAttributes{"serialnumber": c.SerialNumber, "manufacturer": c.Manufacturer, "product": c.Product}
+}
+
+func (c Config) Validate(d Devices) error {
+	if d == (Devices{}) {
+		return fmt.Errorf("select at least one USB function")
+	}
+	for _, id := range []string{c.VendorId, c.ProductId} {
+		if _, err := strconv.ParseUint(id, 0, 16); err != nil {
+			return fmt.Errorf("invalid USB ID %q", id)
+		}
+	}
+	for name, s := range c.strings() {
+		if len(s) > 126 || strings.ContainsAny(s, "\x00\r\n") {
+			return fmt.Errorf("invalid USB %s", name)
 		}
 	}
 	return nil
 }
 
-// ensureConfigFSMounted mounts configfs if the usb_gadget directory is not
-// already present.
-func (u *UsbGadget) ensureConfigFSMounted() error {
-	if _, err := os.Stat(gadgetPath); err == nil {
-		return nil
+func (u *UsbGadget) verify(c Config, d Devices) error {
+	bound, err := u.IsUDCBound()
+	if err != nil {
+		return err
 	}
-	return mountConfigFS(configFSPath)
+	if !bound {
+		return fmt.Errorf("gadget is not bound to %s", u.udc)
+	}
+	if _, err := os.Stat(filepath.Join(udcClass, u.udc)); err != nil {
+		return err
+	}
+	for key, want := range map[string]string{"idVendor": c.VendorId, "idProduct": c.ProductId} {
+		got, err := readAttr(filepath.Join(u.kvmGadgetPath, key))
+		if err != nil {
+			return err
+		}
+		id, _ := strconv.ParseUint(want, 0, 16)
+		actual, err := strconv.ParseUint(got, 0, 16)
+		if err != nil || id != actual {
+			return fmt.Errorf("USB %s mismatch", key)
+		}
+	}
+	for key, want := range c.strings() {
+		got, err := readAttr(filepath.Join(u.kvmGadgetPath, "strings/0x409", key))
+		if err != nil {
+			return err
+		}
+		if got != want {
+			return fmt.Errorf("USB %s mismatch", key)
+		}
+	}
+	expected := make(map[string]bool)
+	for _, h := range d.hids() {
+		expected[h.device] = true
+		path, err := u.hidDevicePath(h.device)
+		if err != nil {
+			return err
+		}
+		var stat unix.Stat_t
+		if err := unix.Stat(path, &stat); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		dev, err := readAttr(filepath.Join(u.kvmGadgetPath, "functions", h.device, "dev"))
+		if err != nil {
+			return err
+		}
+		if stat.Mode&unix.S_IFMT != unix.S_IFCHR || dev != fmt.Sprintf("%d:%d", unix.Major(uint64(stat.Rdev)), unix.Minor(uint64(stat.Rdev))) {
+			return fmt.Errorf("incorrect HID node %s", path)
+		}
+	}
+	if d.MassStorage {
+		expected[storageFunction] = true
+		if ro, err := readAttr(u.lun("ro")); err != nil || ro != "1" {
+			return fmt.Errorf("missing or writable USB backing device")
+		}
+		if _, err := os.Stat(u.lun("file")); err != nil {
+			return err
+		}
+	}
+	if u.closeMetrics != nil {
+		_, _, _, mount := u.metricsPaths()
+		for _, ep := range []string{"ep0", "ep1", "ep2"} {
+			if _, err := os.Stat(filepath.Join(mount, ep)); err != nil {
+				return err
+			}
+		}
+		expected["ffs."+u.name+"-metrics"] = true
+	}
+	entries, err := os.ReadDir(u.configC1Path)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		name := entry.Name()
+		if !expected[name] {
+			return fmt.Errorf("unexpected USB function %s", name)
+		}
+		link, err := os.Stat(filepath.Join(u.configC1Path, name))
+		if err != nil {
+			return err
+		}
+		fn, err := os.Stat(filepath.Join(u.kvmGadgetPath, "functions", name))
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(fn, link) {
+			return fmt.Errorf("incorrect USB link %s", name)
+		}
+		delete(expected, name)
+	}
+	for name := range expected {
+		return fmt.Errorf("missing USB link %s", name)
+	}
+	return nil
+}
+
+func (u *UsbGadget) metricsPaths() (string, string, string, string) {
+	instance := u.name + "-metrics"
+	function := "ffs." + instance
+	return instance, filepath.Join(u.kvmGadgetPath, "functions", function),
+		filepath.Join(u.configC1Path, function), filepath.Join("/run", function)
 }

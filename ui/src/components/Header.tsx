@@ -12,7 +12,7 @@ import { m } from "@localizations/messages.js";
 
 export default function Header({ isLoggedIn }: { isLoggedIn: boolean }) {
   const peerConnectionState = useRTCStore(state => state.peerConnectionState);
-  const usbState = useHidStore(state => state.usbState);
+  const usb = useHidStore(state => state.usbStatus);
   const navigate = useNavigate();
 
   async function logout() {
@@ -34,7 +34,7 @@ export default function Header({ isLoggedIn }: { isLoggedIn: boolean }) {
                 <PeerConnectionStatusCard state={peerConnectionState} title={m.xkvm_device()} />
               </div>
               <div className="w-[159px]">
-                <USBStateStatus state={usbState} peerConnectionState={peerConnectionState} />
+                <USBStateStatus usb={usb} peerConnectionState={peerConnectionState} />
               </div>
             </div>
             {isLoggedIn && (
