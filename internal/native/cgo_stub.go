@@ -2,56 +2,19 @@
 
 package native
 
-func panicPlatformNotSupported() {
-	panic("platform not supported")
-}
+import "errors"
 
-func setUpNativeHandlers() {
-	panicPlatformNotSupported()
-}
+// Non-board builds can run the supervisor without loading the Rockchip SDK.
+var errNoVideo = errors.New("native video is unavailable on this platform")
 
-func videoInit(int32) error { panicPlatformNotSupported(); return nil }
-func videoShutdown()        { panicPlatformNotSupported() }
-func videoStart()           { panicPlatformNotSupported() }
-func videoStop()            { panicPlatformNotSupported() }
-
-func videoGetBitrateKbps() (int32, error) {
-	panicPlatformNotSupported()
-	return 0, nil
-}
-
-func videoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
-	panicPlatformNotSupported()
-	return nil
-}
-
-func videoLogStatus() string {
-	panicPlatformNotSupported()
-	return ""
-}
-
-func videoGetEDID() (string, error) {
-	panicPlatformNotSupported()
-	return "", nil
-}
-
-func videoSetEDID(edid string) error {
-	panicPlatformNotSupported()
-	return nil
-}
-
-func videoGetEncoder() (int32, error) {
-	panicPlatformNotSupported()
-	return 0, nil
-}
-
-func videoRequestIDR() { panicPlatformNotSupported() }
-
-func videoSetEncoder(encoder int32) error {
-	panicPlatformNotSupported()
-	return nil
-}
-
-func crash() {
-	panicPlatformNotSupported()
-}
+func setUpNativeHandlers()                                {}
+func videoInit(int32) error                               { return errNoVideo }
+func videoStart() error                                   { return errNoVideo }
+func videoStop()                                          {}
+func videoSetRateControl(int32, bool, int32, int32) error { return errNoVideo }
+func videoLogStatus() string                              { return "" }
+func videoGetEDID() (string, error)                       { return "", errNoVideo }
+func videoSetEDID(string) error                           { return errNoVideo }
+func videoRequestIDR()                                    {}
+func videoSetEncoder(int32) error                         { return errNoVideo }
+func crash()                                              { panic(errNoVideo) }

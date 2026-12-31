@@ -2,157 +2,164 @@ package native
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/134ARG/xkvm/internal/videostream"
-	"github.com/caarlos0/env/v11"
 	"github.com/erikdubbelboer/gspt"
-	"github.com/rs/zerolog"
 )
 
-// Native Process
-// stdout - exchange messages with the parent process
-// stderr - logging and error messages
-
-var (
-	procPrefix    string = "xkvm: [native]"
-	lastProcTitle string
-)
-
-const (
-	DebugModeFile = "/etc/xkvm/.native-debug-mode"
-)
-
-func setProcTitle(status string) {
-	lastProcTitle = status
-	if status != "" {
-		status = " " + status
-	}
-	title := fmt.Sprintf("%s%s", procPrefix, status)
-	gspt.SetProcTitle(title)
-}
-
-func monitorCrashSignal(ctx context.Context, logger *zerolog.Logger, nativeInstance NativeInterface) {
-	logger.Info().Msg("DEBUG mode: will crash the process on SIGHUP signal")
-
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGHUP)
-
-	for {
-		select {
-		case sig := <-sigChan:
-			logger.Info().Str("signal", sig.String()).Msg("received termination signal")
-			nativeInstance.DoNotUseThisIsForCrashTestingOnly()
-		case <-ctx.Done():
-			logger.Info().Msg("context done, stopping monitor process")
-			return
-		}
-	}
-}
-
-func updateProcessTitle(state *VideoState) {
-	if state == nil {
-		procPrefix = "xkvm: [native]"
-	} else {
-		var status string
-		if state.Streaming == VideoStreamingStatusInactive {
-			status = "inactive"
-		} else if !state.Ready {
-			status = "not ready"
-		} else if state.Error != "" {
-			status = state.Error
-		} else {
-			status = fmt.Sprintf("%s,%dx%d,%.1ffps", state.Streaming.String(), state.Width, state.Height, state.FramePerSecond)
-		}
-		procPrefix = fmt.Sprintf("xkvm: [native+video{%s}]", status)
-	}
-	setProcTitle(lastProcTitle)
-}
-
-// RunNativeProcess runs the native process mode
-func RunNativeProcess(binaryName string) {
-	appCtx, appCtxCancel := context.WithCancel(context.Background())
-	defer appCtxCancel()
-
-	logger := nativeLogger.With().Int("pid", os.Getpid()).Logger()
-	setProcTitle("starting")
-
-	// Parse native options
-	var proxyOptions nativeProxyOptions
-	if err := env.Parse(&proxyOptions); err != nil {
-		logger.Fatal().Err(err).Msg("failed to parse native proxy options")
-	}
-
-	// Connect to video stream socket
-	conn, err := net.Dial("unix", proxyOptions.VideoStreamUnixSocket)
+// RunNativeProcess runs in a dedicated process. Returning exits the process,
+// even when an SDK call in the command goroutine cannot be interrupted.
+func RunNativeProcess() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	control, err := inheritedSocket(controlFD, "control")
 	if err != nil {
-		logger.Fatal().Err(err).Msg("failed to connect to video stream socket")
+		nativeLogger.Fatal().Err(err).Msg("native control socket")
 	}
-	logger.Info().Str("videoStreamSocketPath", proxyOptions.VideoStreamUnixSocket).Msg("connected to video stream socket")
+	defer control.Close()
+	video, err := inheritedSocket(videoFD, "video")
+	if err != nil {
+		nativeLogger.Fatal().Err(err).Msg("native video socket")
+	}
+	defer video.Close()
 
-	nativeOptions := NativeOptions{DefaultBitrateKbps: proxyOptions.DefaultBitrateKbps}
-	nativeOptions.OnVideoFrameReceived = func(frame videostream.Frame) {
-		if err := videostream.WriteFrame(conn, frame); err != nil {
-			logger.Fatal().Err(err).Msg("failed to write video frame")
-		}
-	}
-	nativeOptions.OnVideoStateChange = func(state VideoState) {
-		updateProcessTitle(&state)
+	if _, err := os.Stat("/etc/xkvm/.native-debug-mode"); err == nil {
+		hup := make(chan os.Signal, 1)
+		signal.Notify(hup, syscall.SIGHUP)
+		defer signal.Stop(hup)
+		go func() { <-hup; crash() }()
 	}
 
-	// Create native instance
-	nativeInstance := NewNative(nativeOptions)
 	gspt.SetProcTitle("xkvm: [native] initializing")
+	go handleLogChan()
+	go func() {
+		if err := writeFrames(video); err != nil && ctx.Err() == nil {
+			nativeLogger.Error().Err(err).Msg("native frame delivery stopped")
+			stop()
+		}
+	}()
+	if err := serveControl(ctx, control); err != nil && ctx.Err() == nil && !errors.Is(err, io.EOF) {
+		nativeLogger.Error().Err(err).Msg("native control stopped")
+	}
+}
 
-	// Start native instance
-	if err := nativeInstance.Start(); err != nil {
-		logger.Fatal().Err(err).Msg("failed to start native instance")
+// Only this goroutine writes control messages or updates the process title.
+// On startup the callback mailbox already holds any state observed during init.
+func serveControl(ctx context.Context, control net.Conn) error {
+	dec, enc := json.NewDecoder(control), json.NewEncoder(control)
+	var init command
+	if err := dec.Decode(&init); err != nil {
+		return err
+	}
+	if init.Op != "init" {
+		return errors.New("expected native init")
+	}
+	setUpNativeHandlers()
+	if err := videoInit(init.Bitrate); err != nil {
+		_ = enc.Encode(reply{Error: err.Error()})
+		return err
+	}
+	gspt.SetProcTitle("xkvm: [native] ready")
+	ready := reply{Ready: true}
+	select {
+	case state := <-videoStateChan:
+		ready.State = &state
+	default:
+	}
+	if err := enc.Encode(ready); err != nil {
+		return err
 	}
 
-	grpcLogger := logger.With().Str("socketPath", fmt.Sprintf("@%v", proxyOptions.CtrlUnixSocket)).Logger()
-	setProcTitle("starting gRPC server")
-	// Create gRPC server
-	grpcServer := NewGRPCServer(nativeInstance, &grpcLogger)
-
-	logger.Info().Msg("starting gRPC server")
-	// Start gRPC server
-	server, lis, err := StartGRPCServer(grpcServer, fmt.Sprintf("@%v", proxyOptions.CtrlUnixSocket), &logger)
-	if err != nil {
-		logger.Fatal().Err(err).Msg("failed to start gRPC server")
+	replies := make(chan reply)
+	go func() {
+		defer close(replies)
+		for {
+			var cmd command
+			if err := dec.Decode(&cmd); err != nil {
+				return
+			}
+			if cmd.Op == "idr" {
+				videoRequestIDR()
+				continue
+			}
+			value, err := execute(cmd)
+			r := reply{Value: value}
+			if err != nil {
+				r.Error = err.Error()
+			}
+			select {
+			case replies <- r:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	for {
+		var r reply
+		select {
+		case <-ctx.Done():
+			return nil
+		case result, ok := <-replies:
+			if !ok {
+				return io.EOF
+			}
+			r = result
+		case state := <-videoStateChan:
+			r.State = &state
+			gspt.SetProcTitle(fmt.Sprintf("xkvm: [native+video{%s,%dx%d,%.1ffps}]", state.Streaming, state.Width, state.Height, state.FramePerSecond))
+		}
+		if err := enc.Encode(r); err != nil {
+			return err
+		}
 	}
-	setProcTitle("ready")
+}
 
-	if _, err := os.Stat(DebugModeFile); err == nil {
-		logger.Info().Msg("DEBUG mode: enabled")
-		go monitorCrashSignal(appCtx, &logger, nativeInstance)
+// Hardware operations are serialized here, not behind another layer of Go
+// mutexes. The C lifecycle lock still coordinates the HDMI detection thread.
+func execute(cmd command) (string, error) {
+	switch cmd.Op {
+	case "rate":
+		return "", videoSetRateControl(cmd.Bitrate, cmd.CBR, cmd.GOP, cmd.MaxReencode)
+	case "codec":
+		return "", videoSetEncoder(cmd.Codec)
+	case "setEDID":
+		if cmd.EDID == "" {
+			cmd.EDID = DefaultEDID
+		}
+		return "", videoSetEDID(cmd.EDID)
+	case "getEDID":
+		return videoGetEDID()
+	case "status":
+		return videoLogStatus(), nil
+	case "start":
+		return "", videoStart()
+	case "stop":
+		videoStop()
+	default:
+		return "", fmt.Errorf("unknown native command %q", cmd.Op)
 	}
+	return "", nil
+}
 
-	// Signal that we're ready by writing handshake message to stdout (for parent to read)
-	// Stdout.Write is used to avoid buffering the message
-	_, err = os.Stdout.Write([]byte(proxyOptions.HandshakeMessage + "\n"))
-	if err != nil {
-		logger.Fatal().Err(err).Msg("failed to write handshake message to stdout")
+func writeFrames(conn net.Conn) error {
+	for frame := range videoFrameChan {
+		// Never let a wedged reader pin the encoder indefinitely. A partial
+		// frame cannot be dropped on a stream, so retire the whole child.
+		if err := conn.SetWriteDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			return err
+		}
+		if err := videostream.WriteFrame(conn, frame); err != nil {
+			return err
+		}
 	}
-
-	// Set up signal handling
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGTERM, syscall.SIGINT)
-
-	// Wait for signal
-	sig := <-sigChan
-	logger.Info().
-		Str("signal", sig.String()).
-		Msg("received termination signal")
-
-	// Graceful shutdown might stuck forever,
-	// we will use Stop() instead to force quit the gRPC server,
-	// we can implement a graceful shutdown with a timeout in the future if needed
-	server.Stop()
-	lis.Close()
-
-	logger.Info().Msg("native process exiting")
+	return nil
 }

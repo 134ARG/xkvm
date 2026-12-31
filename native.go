@@ -3,7 +3,6 @@ package kvm
 import (
 	"context"
 	"errors"
-	"os"
 
 	"github.com/134ARG/xkvm/internal/native"
 	"github.com/134ARG/xkvm/internal/videostream"
@@ -20,24 +19,33 @@ func monotonicUS() uint64 {
 	return uint64(ts.Nano() / 1000)
 }
 
-func restoreNativeVideo() {
-	events.Note("xkvm.native_restart", "")
+// The child compares EDID against the driver before writing. Serialize
+// restoration with settings and session handoff on both boot and restart.
+func restoreNativeVideo(restarted bool) error {
 	sessionMu.Lock()
 	defer sessionMu.Unlock()
+	configWriteMu.Lock()
+	err := nativeInstance.VideoSetEDID(currentConfig().Video.EDID)
+	configWriteMu.Unlock()
+	if err != nil {
+		nativeLogger.Warn().Err(err).Msg("restoring HDMI EDID")
+	}
 	if cs := getCurrentSession(); cs != nil {
 		if err := applyRateControl(currentConfig().Video.Tuning); err != nil {
-			nativeLogger.Warn().Err(err).Msg("restoring rate control")
-			return
+			return err
 		}
 		if err := nativeInstance.VideoSetEncoder(cs.videoCodec); err != nil {
-			nativeLogger.Warn().Err(err).Msg("restoring encoder")
-			return
+			return err
 		}
 		if err := nativeInstance.VideoStart(); err != nil {
-			nativeLogger.Warn().Err(err).Msg("restoring video stream")
+			return err
 		}
 		syncEncoderClock()
 	}
+	if restarted {
+		events.Note("xkvm.native_restart", "")
+	}
+	return nil
 }
 
 func initNative(ctx context.Context) func() {
@@ -52,7 +60,7 @@ func initNative(ctx context.Context) func() {
 	proxy, err := native.NewNativeProxy(native.NativeOptions{
 		DefaultBitrateKbps: config.Video.BitrateKbps,
 		MaxRestartAttempts: config.NativeMaxRestart,
-		OnNativeRestart:    restoreNativeVideo,
+		OnReady:            restoreNativeVideo,
 		OnVideoStateChange: func(state native.VideoState) {
 			events.HDMI(state.Ready, state.Error, state.Width, state.Height, state.FramePerSecond)
 			previous := lastVideoState.Swap(&state)
@@ -93,15 +101,6 @@ func initNative(ctx context.Context) func() {
 			return func() {}
 		}
 		nativeLogger.Fatal().Err(err).Msg("failed to start native proxy")
-	}
-	go func() {
-		if err := nativeInstance.VideoSetEDID(currentConfig().Video.EDID); err != nil {
-			nativeLogger.Warn().Err(err).Msg("error setting EDID")
-		}
-	}()
-
-	if os.Getenv("XKVM_CRASH_TESTING") == "1" {
-		nativeInstance.DoNotUseThisIsForCrashTestingOnly()
 	}
 	return proxy.Wait
 }

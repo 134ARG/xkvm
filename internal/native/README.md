@@ -1,9 +1,27 @@
-# xkvm-native
+# XKVM native video
 
-This component (`internal/native/`) acts as a bridge between Golang and native (C/C++) code.
-It manages spawning and communicating with a native process via sockets (gRPC and Unix stream).
+The application launches the same binary with `-subcomponent=native`. The
+helper owns the Rockchip SDK, V4L2 and encoder threads. Each launch gets two
+fresh Unix stream socket pairs via `exec.Cmd.ExtraFiles`; no listening socket,
+environment-based discovery or stdout handshake is involved.
 
-For performance-critical operations such as video frame, **a dedicated Unix socket should be used** to avoid the overhead of gRPC and ensure low-latency communication.
+- FD 3 carries JSON control messages. An `init` request starts the hardware.
+  Its ready response includes any HDMI state already reported. Later snapshots
+  include the streaming status; a slow observer only needs the latest one.
+  There is one outstanding command at a time, so the next non-event reply
+  belongs to it. Keyframe requests are one-way.
+- FD 4 carries encoded frames with the existing 40-byte little-endian header
+  defined in `internal/videostream/frame.go`. Frame bytes never go through JSON.
+  A blocked write times out after 3 seconds. A partial frame cannot be skipped
+  safely, so the helper exits rather than reusing that stream.
+
+Initialization has a 10-second deadline; normal calls have 5 seconds and IDR
+requests 150 ms. A timeout waiting for the control slot does not kill the
+helper. A failed write or missing reply retires that child and its sockets.
+Recovery checks EDID before writing and restores the active session's rate
+control and negotiated codec before starting video. A minute of stable operation
+resets the consecutive restart budget. The optional debug marker enables
+local SIGHUP crash testing only; there is no crash command on the wire.
 
 ## RK3566 video rate checks
 

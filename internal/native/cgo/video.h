@@ -27,7 +27,7 @@ void *run_detect_format(void *arg);
 /**
  * @brief Start the video streaming
  */
-void video_start_streaming();
+int video_start_streaming(void);
 
 /**
  * @brief Stop the video streaming
@@ -63,7 +63,7 @@ int32_t video_get_bitrate_kbps(void);
  *
  * @param encoder The encoder type (0=H.264, 1=H.265)
  */
-void video_set_encoder(int32_t encoder);
+int video_set_encoder(int32_t encoder);
 
 /**
  * @brief Get the encoder type for the video

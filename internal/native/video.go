@@ -13,85 +13,22 @@ type VideoState struct {
 	FramePerSecond float64              `json:"fps"`
 }
 
-// VideoSetRateControl updates all VENC rate parameters with at most one restart.
-func (n *Native) VideoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
+type VideoStreamingStatus uint8
 
-	return videoSetRateControl(bitrateKbps, cbr, gop, maxReencode)
-}
+const (
+	VideoStreamingStatusActive   VideoStreamingStatus = 1
+	VideoStreamingStatusStopping VideoStreamingStatus = 2 // video is stopping, but not yet stopped
+	VideoStreamingStatusInactive VideoStreamingStatus = 0
+)
 
-// VideoGetBitrateKbps gets the bitrate in kbps.
-func (n *Native) VideoGetBitrateKbps() (int32, error) {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	return videoGetBitrateKbps()
-}
-
-// VideoSetEDID sets the EDID for the video stream.
-func (n *Native) VideoSetEDID(edid string) error {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	if edid == "" {
-		edid = DefaultEDID
+func (s VideoStreamingStatus) String() string {
+	switch s {
+	case VideoStreamingStatusActive:
+		return "active"
+	case VideoStreamingStatusStopping:
+		return "stopping"
+	case VideoStreamingStatusInactive:
+		return "inactive"
 	}
-
-	return videoSetEDID(edid)
-}
-
-// VideoGetEDID gets the EDID for the video stream.
-func (n *Native) VideoGetEDID() (string, error) {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	return videoGetEDID()
-}
-
-// VideoLogStatus gets the log status for the video stream.
-func (n *Native) VideoLogStatus() (string, error) {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	return videoLogStatus(), nil
-}
-
-// VideoSetEncoder sets the encoder type for the video stream.
-func (n *Native) VideoSetEncoder(encoder int32) error {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	return videoSetEncoder(encoder)
-}
-
-// VideoGetEncoder gets the encoder type for the video stream.
-func (n *Native) VideoGetEncoder() (int32, error) {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	return videoGetEncoder()
-}
-
-// VideoStop stops the video stream.
-func (n *Native) VideoStop() error {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	videoStop()
-	return nil
-}
-
-// VideoStart starts the video stream.
-func (n *Native) VideoStart() error {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	videoStart()
-	return nil
-}
-
-func (n *Native) VideoRequestIDR() error {
-	videoRequestIDR()
-	return nil
+	return "unknown"
 }

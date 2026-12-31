@@ -85,7 +85,7 @@ Open `http://<device-ip>` in your browser.
 ├── internal/                 # Internal packages
 │   ├── native/               # Native C code interface
 │   │   ├── cgo/              # C implementation (video, HDMI, etc.)
-│   │   └── proto/            # gRPC protocol definitions
+│   │   └── ipc.go            # Private control socket and video FD handoff
 │   ├── usbgadget/            # USB gadget management
 │   ├── network/              # Network monitoring
 │   ├── debupdate/            # Backend package downloads and verification

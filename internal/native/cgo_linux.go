@@ -7,7 +7,7 @@ package native
 
 import (
 	"fmt"
-	"sync"
+	"syscall"
 	"unsafe"
 
 	"github.com/134ARG/xkvm/internal/videostream"
@@ -43,10 +43,6 @@ static inline void xkvm_cgo_setup_video_handler() {
 */
 import "C"
 
-var (
-	cgoLock sync.Mutex
-)
-
 //export xkvm_go_video_state_handler
 func xkvm_go_video_state_handler(state *C.xkvm_video_state_t) {
 	videoState := VideoState{
@@ -57,7 +53,7 @@ func xkvm_go_video_state_handler(state *C.xkvm_video_state_t) {
 		Height:         int(state.height),
 		FramePerSecond: float64(state.frame_per_second),
 	}
-	videoStateChan <- videoState
+	publishState(videoStateChan, videoState)
 }
 
 //export xkvm_go_log_handler
@@ -87,18 +83,12 @@ func xkvm_go_video_handler(frame *C.cuint8_t, len C.ssize_t, t *C.cframe_timing_
 }
 
 func setUpNativeHandlers() {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
 	C.xkvm_cgo_setup_log_handler()
 	C.xkvm_cgo_setup_video_state_handler()
 	C.xkvm_cgo_setup_video_handler()
 }
 
 func videoInit(bitrateKbps int32) error {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
 	bitrateC := C.int32_t(bitrateKbps)
 
 	ret := C.xkvm_video_init(bitrateC)
@@ -108,31 +98,18 @@ func videoInit(bitrateKbps int32) error {
 	return nil
 }
 
-func videoShutdown() {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
-	C.xkvm_video_shutdown()
-}
-
-func videoStart() {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
-	C.xkvm_video_start()
+func videoStart() error {
+	if rc := C.xkvm_video_start(); rc != 0 {
+		return syscall.Errno(rc)
+	}
+	return nil
 }
 
 func videoStop() {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
 	C.xkvm_video_stop()
 }
 
 func videoLogStatus() string {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
 	logStatus := C.xkvm_video_log_status()
 	defer C.free(unsafe.Pointer(logStatus))
 
@@ -145,35 +122,31 @@ func videoLogStatus() string {
 }
 
 func videoGetBitrateKbps() (int32, error) {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
 	bitrateKbps := C.xkvm_video_get_bitrate_kbps()
 	return int32(bitrateKbps), nil
 }
 
 func videoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
-	if C.xkvm_video_set_rate_control(C.int32_t(bitrateKbps), C.bool(cbr), C.int32_t(gop), C.int32_t(maxReencode)) != 0 {
+	rc := C.xkvm_video_set_rate_control(C.int32_t(bitrateKbps), C.bool(cbr), C.int32_t(gop), C.int32_t(maxReencode))
+	if rc > 0 {
+		return syscall.Errno(rc)
+	}
+	if rc < 0 {
 		return fmt.Errorf("invalid bitrate/GOP/re-encode limit: %v/%d/%d", bitrateKbps, gop, maxReencode)
 	}
 	return nil
 }
 
 func videoGetEDID() (string, error) {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
 	edidCStr := C.xkvm_video_get_edid_hex()
+	if edidCStr == nil {
+		return "", fmt.Errorf("failed to read HDMI EDID")
+	}
+	defer C.free(unsafe.Pointer(edidCStr))
 	return C.GoString(edidCStr), nil
 }
 
 func videoSetEDID(edid string) error {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
 	edidCStr := C.CString(edid)
 	defer C.free(unsafe.Pointer(edidCStr))
 	if C.xkvm_video_set_edid(edidCStr) != 0 {
@@ -183,9 +156,6 @@ func videoSetEDID(edid string) error {
 }
 
 func videoGetEncoder() (int32, error) {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
 	encoder := C.xkvm_video_get_encoder()
 	return int32(encoder), nil
 }
@@ -196,10 +166,13 @@ func videoRequestIDR() {
 }
 
 func videoSetEncoder(encoder int32) error {
-	cgoLock.Lock()
-	defer cgoLock.Unlock()
-
-	C.xkvm_video_set_encoder(C.int(encoder))
+	rc := C.xkvm_video_set_encoder(C.int32_t(encoder))
+	if rc > 0 {
+		return syscall.Errno(rc)
+	}
+	if rc < 0 {
+		return fmt.Errorf("invalid video codec: %d", encoder)
+	}
 	return nil
 }
 

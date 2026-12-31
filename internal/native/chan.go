@@ -2,34 +2,19 @@ package native
 
 import (
 	"github.com/134ARG/xkvm/internal/videostream"
-
 	"github.com/rs/zerolog"
 )
 
 var (
-	videoFrameChan chan videostream.Frame = make(chan videostream.Frame)
-	videoStateChan chan VideoState        = make(chan VideoState)
-	logChan        chan nativeLogMessage  = make(chan nativeLogMessage)
+	videoFrameChan = make(chan videostream.Frame)
+	videoStateChan = make(chan VideoState, 1)
+	logChan        = make(chan nativeLogMessage)
 )
 
-func (n *Native) handleVideoFrameChan() {
-	for frame := range videoFrameChan {
-		n.onVideoFrameReceived(frame)
-	}
-}
-
-func (n *Native) handleVideoStateChan() {
-	for {
-		state := <-videoStateChan
-
-		n.onVideoStateChange(state)
-	}
-}
-
-func (n *Native) handleLogChan() {
+func handleLogChan() {
 	for {
 		entry := <-logChan
-		l := n.l.With().
+		l := nativeLogger.With().
 			Str("file", entry.File).
 			Str("func", entry.FuncName).
 			Int("line", entry.Line).

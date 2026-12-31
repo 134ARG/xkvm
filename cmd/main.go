@@ -31,7 +31,7 @@ func program() {
 	}
 	switch subcomponent {
 	case "native":
-		native.RunNativeProcess(os.Args[0])
+		native.RunNativeProcess()
 	case "vfd":
 		vfd.RunVFDProcess(vfdDevicePath, vfdBrightness)
 	default:

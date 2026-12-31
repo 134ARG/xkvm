@@ -73,7 +73,7 @@ Debian 包将示例放在 `/usr/share/doc/xkvm/kvm_config.example.json`，不会
 | `video.pacing_ms` | RTP 帧内调度窗口 | 0（默认，立即发送）、2、4 或 8 ms |
 | `video.playout_max_ms` | RTP 播放延迟上限提示 | 0 ms（默认）、10、20、50 ms 或 `null`（自动，不发送）；未协商时回退到自动，已有配置保持不变 |
 | `video.codec` | 视频编码器 | `-1` = 自动（按客户端 SDP 顺序），`0` = H.264，`1` = H.265 |
-| `native_max_restart_attempts` | native helper 重启上限 | 无符号整数 |
+| `native_max_restart_attempts` | Native 连续重启次数上限 | `0` 使用默认值 5；稳定运行 60 秒后清零 |
 | `keyboard.layout` | 键盘映射 | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
 | `keyboard.macros` | 保存的键盘宏 | `{id,name,sort_order,steps}` 数组；<br>最多 25 个宏、每个宏 10 步、每步 10 个按键 |
 | `video.edid` | 保存的 HDMI EDID | UI 保存的 EDID hex/base64 字符串 |

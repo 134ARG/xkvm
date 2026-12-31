@@ -276,7 +276,7 @@ static uint64_t find_capture(uint64_t submitted)
     return capture;
 }
 
-// Execute on the capture thread, never race VENC channel teardown from gRPC.
+// Execute on the capture thread, never race VENC channel teardown from the control socket.
 void xkvm_video_request_idr(void)
 {
     atomic_store(&idr_requested, true);
@@ -516,7 +516,14 @@ int video_init(int32_t kbps)
     log_info("buf_init completed successfully");
 
     format_thread = malloc(sizeof(pthread_t));
-    pthread_create(format_thread, NULL, run_detect_format, NULL);
+    if (format_thread == NULL)
+        return ENOMEM;
+    int rc = pthread_create(format_thread, NULL, run_detect_format, NULL);
+    if (rc != 0) {
+        free(format_thread);
+        format_thread = NULL;
+        return rc;
+    }
     return RK_SUCCESS;
 }
 
@@ -964,20 +971,18 @@ void video_shutdown()
     log_info("Destroyed memory pool");
 }
 
-static void start_streaming_locked(void)
+static int start_streaming_locked(void)
 {
     log_info("starting video streaming");
     if (streaming_thread != NULL)
     {
-        log_warn("video streaming already started");
-        return;
+        return 0;
     }
 
     pthread_t *new_thread = malloc(sizeof(pthread_t));
     if (new_thread == NULL)
     {
-        log_error("Failed to allocate memory for streaming thread");
-        return;
+        return ENOMEM;
     }
 
     set_streaming_flag(true);
@@ -987,11 +992,12 @@ static void start_streaming_locked(void)
         log_error("Failed to create streaming thread: %s", strerror(result));
         set_streaming_flag(false);
         free(new_thread);
-        return;
+        return result;
     }
 
     // Only set streaming_thread after successful creation
     streaming_thread = new_thread;
+    return 0;
 }
 
 static void stop_streaming_locked(void)
@@ -1022,11 +1028,12 @@ uint8_t video_get_streaming_status() {
 
 // Serialize HDMI format changes with the Go control path. Joining the
 // previous capture thread is the barrier; no fixed delay is required.
-void video_start_streaming(void)
+int video_start_streaming(void)
 {
     pthread_mutex_lock(&lifecycle_mutex);
-    start_streaming_locked();
+    int rc = start_streaming_locked();
     pthread_mutex_unlock(&lifecycle_mutex);
+    return rc;
 }
 
 void video_stop_streaming(void)
@@ -1041,7 +1048,8 @@ static void video_restart_streaming(void)
     pthread_mutex_lock(&lifecycle_mutex);
     if (streaming_thread != NULL) {
         stop_streaming_locked();
-        start_streaming_locked();
+        int rc = start_streaming_locked();
+        if (rc != 0) log_error("failed to restart capture: %s", strerror(rc));
     }
     pthread_mutex_unlock(&lifecycle_mutex);
 }
@@ -1138,6 +1146,7 @@ int video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reen
         (gop != 30 && gop != 60 && gop != 120 && gop != 300)) {
         return -1;
     }
+    int rc = 0;
     pthread_mutex_lock(&lifecycle_mutex);
     if (bitrate_kbps != kbps || use_cbr != cbr || gop_frames != (RK_U32)gop ||
         reencode_limit != max_reencode) {
@@ -1147,35 +1156,28 @@ int video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reen
         use_cbr = cbr;
         gop_frames = (RK_U32)gop;
         reencode_limit = max_reencode;
-        if (restart) start_streaming_locked();
+        if (restart) rc = start_streaming_locked();
     }
     pthread_mutex_unlock(&lifecycle_mutex);
-    return 0;
+    return rc;
 }
 
 int32_t video_get_bitrate_kbps(void) {
     return bitrate_kbps;
 }
 
-void video_set_encoder(int32_t encoder) {
-    fprintf(stderr, "[NATIVE] video_set_encoder called with value: %d\n", encoder);
-    log_info("video_set_encoder called with value: %d", encoder);
-    
-    // Validate encoder value
-    if (encoder != 0 && encoder != 1) {
-        fprintf(stderr, "[NATIVE] Invalid encoder: %d, must be 0 (H.264) or 1 (H.265)\n", encoder);
-        log_error("Invalid encoder: %d, must be 0 (H.264) or 1 (H.265)", encoder);
-        return;
-    }
-    
+int video_set_encoder(int32_t encoder) {
+    if (encoder != 0 && encoder != 1) return -1;
+    int rc = 0;
     pthread_mutex_lock(&lifecycle_mutex);
     if (rk_encoder != encoder) {
         bool restart = streaming_thread != NULL;
         if (restart) stop_streaming_locked();
         rk_encoder = encoder;
-        if (restart) start_streaming_locked();
+        if (restart) rc = start_streaming_locked();
     }
     pthread_mutex_unlock(&lifecycle_mutex);
+    return rc;
 }
 
 int32_t video_get_encoder() {

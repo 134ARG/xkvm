@@ -73,7 +73,7 @@ Dots below denote nesting: `video.bitrate_kbps` is a field of the `video` object
 | `video.pacing_ms` | Intra-frame RTP scheduling window | 0 (default, immediate), 2, 4 or 8 ms |
 | `video.playout_max_ms` | RTP playout delay hint | 0 ms (default), 10, 20, 50 ms or `null` (Auto, no hint). Unnegotiated sessions fall back to Auto. Saved preferences are preserved |
 | `video.codec` | Video encoder | `-1` = Auto (client SDP order), `0` = H.264, `1` = H.265 |
-| `native_max_restart_attempts` | Native helper restart limit | unsigned integer |
+| `native_max_restart_attempts` | Consecutive Native restart limit | `0` uses 5; resets after 60 seconds of stable operation |
 | `keyboard.layout` | Keyboard mapping | `cs-CZ`, `da-DK`, `de-CH`, `de-DE`, `en-UK`,<br>`en-US`, `es-ES`, `nl-BE`, `fr-CH`, `fr-FR`,<br>`it-IT`, `ja-JP`, `nb-NO`, `sv-SE` |
 | `keyboard.macros` | Saved keyboard macros | array of `{id,name,sort_order,steps}`;<br>max 25 macros, 10 steps, 10 keys per step |
 | `video.edid` | Saved HDMI EDID | EDID hex/base64 string as stored by the UI |

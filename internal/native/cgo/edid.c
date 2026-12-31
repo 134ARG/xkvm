@@ -97,6 +97,16 @@ int set_edid(uint8_t *edid, size_t size)
 
     fix_edid_checksum(edid, size);
 
+    // An SDK restart need not disturb HDMI if the driver retained the EDID.
+    uint8_t current[MAX_EDID_SIZE];
+    struct v4l2_edid readback = { .blocks = 2, .edid = current };
+    if (ioctl(fd, VIDIOC_G_EDID, &readback) == 0 &&
+        readback.blocks == size / 128 && memcmp(current, edid, size) == 0)
+    {
+        close(fd);
+        return 0;
+    }
+
     memset(&v4l2_edid, 0, sizeof(v4l2_edid));
     v4l2_edid.pad = 0;
     v4l2_edid.start_block = 0;

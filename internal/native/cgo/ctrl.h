@@ -36,17 +36,16 @@ void xkvm_crash();
 
 int xkvm_video_init(int32_t kbps);
 void xkvm_video_shutdown();
-void xkvm_video_start();
+int xkvm_video_start(void);
 void xkvm_video_stop();
 int xkvm_video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reencode);
 int32_t xkvm_video_get_bitrate_kbps(void);
-void xkvm_video_set_encoder(int32_t encoder);
+int xkvm_video_set_encoder(int32_t encoder);
 int32_t xkvm_video_get_encoder();
 int xkvm_video_set_edid(const char *edid_hex);
 char *xkvm_video_get_edid_hex();
 char *xkvm_video_log_status();
 char *xkvm_video_encoder_status(void);
-xkvm_video_state_t *xkvm_video_get_status();
 
 void video_report_format(bool ready, const char *error, u_int16_t width, u_int16_t height, double frame_per_second);
 void video_send_format_report();

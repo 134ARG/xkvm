@@ -1,44 +1,12 @@
 package native
 
-type EmptyNativeInterface struct {
-}
+type EmptyNativeInterface struct{}
 
-func (e *EmptyNativeInterface) VideoSetRateControl(bitrateKbps int32, cbr bool, gop, maxReencode int32) error {
-	return nil
-}
-
-func (e *EmptyNativeInterface) VideoGetBitrateKbps() (int32, error) {
-	return 0, nil
-}
-
-func (e *EmptyNativeInterface) VideoSetEncoder(encoder int32) error {
-	return nil
-}
-
-func (e *EmptyNativeInterface) VideoGetEncoder() (int32, error) {
-	return 0, nil
-}
-
-func (e *EmptyNativeInterface) VideoSetEDID(edid string) error {
-	return nil
-}
-
-func (e *EmptyNativeInterface) VideoGetEDID() (string, error) {
-	return "", nil
-}
-
-func (e *EmptyNativeInterface) VideoLogStatus() (string, error) {
-	return "", nil
-}
-
-func (e *EmptyNativeInterface) VideoStop() error {
-	return nil
-}
-
-func (e *EmptyNativeInterface) VideoStart() error {
-	return nil
-}
-
-func (e *EmptyNativeInterface) DoNotUseThisIsForCrashTestingOnly() {}
-
-func (e *EmptyNativeInterface) VideoRequestIDR() error { return nil }
+func (*EmptyNativeInterface) VideoSetRateControl(int32, bool, int32, int32) error { return nil }
+func (*EmptyNativeInterface) VideoSetEncoder(int32) error                         { return nil }
+func (*EmptyNativeInterface) VideoSetEDID(string) error                           { return nil }
+func (*EmptyNativeInterface) VideoGetEDID() (string, error)                       { return "", nil }
+func (*EmptyNativeInterface) VideoLogStatus() (string, error)                     { return "", nil }
+func (*EmptyNativeInterface) VideoStop() error                                    { return nil }
+func (*EmptyNativeInterface) VideoStart() error                                   { return nil }
+func (*EmptyNativeInterface) VideoRequestIDR() error                              { return nil }

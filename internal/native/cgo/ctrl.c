@@ -14,7 +14,10 @@
 #include "log.h"
 #include "log_handler.h"
 
-xkvm_video_state_t state;
+// Format detection and capture can report concurrently. Serialize each
+// snapshot through the callback; the Go receiver never waits for IPC here.
+static pthread_mutex_t state_mutex = PTHREAD_MUTEX_INITIALIZER;
+static xkvm_video_state_t state;
 xkvm_video_state_handler_t *video_state_handler = NULL;
 xkvm_video_handler_t *video_handler = NULL;
 
@@ -29,6 +32,7 @@ void xkvm_set_video_handler(xkvm_video_handler_t *handler) {
 
 void video_report_format(bool ready, const char *error, u_int16_t width, u_int16_t height, double frame_per_second)
 {
+    pthread_mutex_lock(&state_mutex);
     state.streaming = video_get_streaming_status();
     state.ready = ready;
     state.error = error;
@@ -38,13 +42,16 @@ void video_report_format(bool ready, const char *error, u_int16_t width, u_int16
     if (video_state_handler != NULL) {
         (*video_state_handler)(&state);
     }
+    pthread_mutex_unlock(&state_mutex);
 }
 
 void video_send_format_report() {
+    pthread_mutex_lock(&state_mutex);
     state.streaming = video_get_streaming_status();
     if (video_state_handler != NULL) {
         (*video_state_handler)(&state);
     }
+    pthread_mutex_unlock(&state_mutex);
 }
 
 int video_send_frame(const uint8_t *frame, ssize_t len, const xkvm_frame_timing_t *timing)
@@ -123,8 +130,8 @@ void xkvm_set_video_state_handler(xkvm_video_state_handler_t *handler) {
     video_state_handler = handler;
 }
 
-void xkvm_video_start() {
-    video_start_streaming();
+int xkvm_video_start(void) {
+    return video_start_streaming();
 }
 
 void xkvm_video_stop() {
@@ -139,9 +146,8 @@ int32_t xkvm_video_get_bitrate_kbps(void) {
     return video_get_bitrate_kbps();
 }
 
-void xkvm_video_set_encoder(int32_t encoder) {
-    fprintf(stderr, "[NATIVE] xkvm_video_set_encoder: Calling video_set_encoder with %d\n", encoder);
-    video_set_encoder(encoder);
+int xkvm_video_set_encoder(int32_t encoder) {
+    return video_set_encoder(encoder);
 }
 
 int32_t xkvm_video_get_encoder() {
@@ -164,10 +170,6 @@ char *xkvm_video_get_edid_hex() {
         return NULL;
     }
     return (char *)bytes_to_hex(edid, edid_len);
-}
-
-xkvm_video_state_t *xkvm_video_get_status() {
-    return &state;
 }
 
 char *xkvm_video_log_status() {
