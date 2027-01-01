@@ -105,6 +105,8 @@ VFD 主题可在硬件设置中即时切换，默认仍为八行数字 `numeric`
 
 ## 进程与日志
 
+网络设置页按需读取 `wlan0`，网关、DNS 和租约详情来自 NetworkManager（`nmcli`）。网络配置交给操作系统，`.local` 主机名由 Avahi 发布。
+
 systemd 直接管理 XKVM 主进程；主进程分别管理 Native 视频和 VFD 子进程。用 `journalctl -u xkvm -f` 查看日志。下载诊断时会附上最近的服务日志（最多 300 条、32 KiB）。
 
 视频初始化失败和运行中退出共用 `native_max_restart_attempts` 重试上限。重试耗尽后，画面区可手动重启视频，无需重连 WebRTC；键鼠、ATX、串口和设置仍可用。HDMI 无信号不会触发重启。若显式设置了 `XKVM_DISABLE_VIDEO=1`，需移除该环境变量并重启服务才能启用视频。

@@ -3,7 +3,6 @@ package kvm
 import (
 	"embed"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/pprof"
@@ -277,28 +276,9 @@ func RunWebServer() {
 	config := currentConfig()
 	r := setupRouter()
 
-	// Determine the binding address based on the config
-	var bindAddress string
-	listenPort := 80 // default port
-	useIPv4 := networkDefaults.IPv4Mode.String != "disabled"
-	useIPv6 := networkDefaults.IPv6Mode.String != "disabled"
-
+	bindAddress := ":80"
 	if config.Web.LoopbackOnly {
-		if useIPv4 && useIPv6 {
-			bindAddress = fmt.Sprintf("localhost:%d", listenPort)
-		} else if useIPv4 {
-			bindAddress = fmt.Sprintf("127.0.0.1:%d", listenPort)
-		} else if useIPv6 {
-			bindAddress = fmt.Sprintf("[::1]:%d", listenPort)
-		}
-	} else {
-		if useIPv4 && useIPv6 {
-			bindAddress = fmt.Sprintf(":%d", listenPort)
-		} else if useIPv4 {
-			bindAddress = fmt.Sprintf("0.0.0.0:%d", listenPort)
-		} else if useIPv6 {
-			bindAddress = fmt.Sprintf("[::]:%d", listenPort)
-		}
+		bindAddress = "localhost:80"
 	}
 
 	logger.Info().Str("bindAddress", bindAddress).Bool("loopbackOnly", config.Web.LoopbackOnly).Msg("Starting web server")

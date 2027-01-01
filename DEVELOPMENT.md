@@ -87,11 +87,9 @@ Open `http://<device-ip>` in your browser.
 │   │   ├── cgo/              # C implementation (video, HDMI, etc.)
 │   │   └── ipc.go            # Private control socket and video FD handoff
 │   ├── usbgadget/            # USB gadget management
-│   ├── network/              # Network monitoring
 │   ├── debupdate/            # Backend package downloads and verification
 │   └── ...                   # Other internal packages
-├── pkg/                      # Public packages
-│   └── nmlite/               # Read-only network monitoring
+├── network.go                # On-demand wlan0 snapshot (Linux and NetworkManager)
 ├── ui/                       # React frontend
 │   ├── src/                  # Source code
 │   │   ├── routes/           # Pages

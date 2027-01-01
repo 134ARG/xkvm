@@ -4,7 +4,7 @@ import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 
 import PublicIPCard from "@components/PublicIPCard";
-import { rpc, type NetworkState, useNetworkStateStore, useRTCStore } from "@hooks/stores";
+import { useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
 import { GridCard } from "@components/Card";
 import { SettingsPageHeader } from "@/components/SettingsPageheader";
@@ -14,35 +14,47 @@ import { m } from "@localizations/messages";
 
 dayjs.extend(relativeTime);
 
-export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: string }>) {
-  const [remaining, setRemaining] = useState<string | null>(null);
+interface IPv6Address {
+  address: string;
+  prefix: string;
+  // Seconds remaining (not a timestamp); rendered relative to the client clock.
+  valid_lifetime?: number;
+  preferred_lifetime?: number;
+  flag_deprecated?: boolean;
+  flag_dad_failed?: boolean;
+}
 
-  // rrecalculate remaining time every 30 seconds
-  useEffect(() => {
-    // schedule immediate initial update
-    setInterval(() => setRemaining(dayjs(lifetime).fromNow()), 0);
+interface NetworkState {
+  interface_name: string;
+  hostname: string;
+  mac_address: string;
+  up: boolean;
+  online: boolean;
+  ipv4_address?: string;
+  ipv4_addresses?: string[];
+  ipv6_link_local?: string;
+  ipv6_gateway?: string;
+  ipv6_addresses?: IPv6Address[];
+  netmask?: string;
+  gateway?: string;
+  dns_servers?: string[];
+  server_id?: string;
+  lease_expiry?: string;
+}
 
-    const interval = setInterval(() => {
-      setRemaining(dayjs(lifetime).fromNow());
-    }, 1000 * 30);
-    return () => clearInterval(interval);
-  }, [lifetime]);
-
-  if (lifetime == "") {
-    return <strong>{m.not_applicable()}</strong>;
-  }
-
+function LifeTimeLabel({ lifetime }: { lifetime: string }) {
+  const expiry = dayjs(lifetime);
   return (
     <>
-      <span className="text-sm font-medium">{remaining && <> {remaining}</>}</span>
+      <span className="text-sm font-medium">{expiry.fromNow()}</span>
       <span className="text-xs text-slate-700 dark:text-slate-300">
-        &nbsp;({dayjs(lifetime).format("YYYY-MM-DD HH:mm")})
+        &nbsp;({expiry.format("YYYY-MM-DD HH:mm")})
       </span>
     </>
   );
 }
 
-export function FlagLabel({ flag }: { flag: string }) {
+function FlagLabel({ flag }: { flag: string }) {
   return (
     <span className="ml-2 rounded-sm bg-red-500 px-2 py-1 text-[10px] leading-none font-medium text-white dark:border dark:border-red-700 dark:bg-red-800 dark:text-red-50">
       {flag}
@@ -120,30 +132,44 @@ function ValueList({ items }: { items: string[] }) {
 }
 
 export default function SettingsNetworkRoute() {
-  const networkState = useNetworkStateStore(state => state);
-  const setNetworkState = useNetworkStateStore(state => state.setNetworkState);
-  const channel = useRTCStore(state => state.rpcDataChannel);
-  const [loadedChannel, setLoadedChannel] = useState<RTCDataChannel>();
-  const isLoading = loadedChannel !== channel;
+  const { call, ready } = useJsonRpc();
+  const [snapshot, setSnapshot] = useState<{
+    source: typeof call;
+    state?: NetworkState;
+    error?: string;
+    receivedAt: number;
+  }>();
+  const current = snapshot?.source === call ? snapshot : undefined;
+  const networkState = current?.state;
+  const receivedAt = current?.receivedAt;
 
+  // Replace the entire snapshot, including addresses no longer present.
+  // This single refresh also updates all relative lifetime labels.
   useEffect(() => {
-    if (!channel) return;
-    let disposed = false;
-    rpc
-      .call<NetworkState>("getNetworkState", {}, { channel })
-      .then(state => {
-        if (!disposed) setNetworkState(state);
-      })
-      .catch(error => {
-        if (!disposed) notifications.error(m.network_settings_load_error({ error: error.message }));
-      })
-      .finally(() => {
-        if (!disposed) setLoadedChannel(channel);
-      });
+    if (!ready) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number;
+    async function refresh() {
+      try {
+        const state = await call<NetworkState>("getNetworkState", {}, { signal });
+        if (!signal.aborted) setSnapshot({ source: call, state, receivedAt: Date.now() });
+      } catch (error) {
+        if (!signal.aborted)
+          setSnapshot({
+            source: call,
+            error: error instanceof Error ? error.message : String(error),
+            receivedAt: Date.now(),
+          });
+      }
+      if (!signal.aborted) timer = window.setTimeout(refresh, 10000);
+    }
+    void refresh();
     return () => {
-      disposed = true;
+      controller.abort();
+      window.clearTimeout(timer);
     };
-  }, [channel, setNetworkState]);
+  }, [call, ready]);
 
   const { copy } = useCopyToClipboard();
 
@@ -188,28 +214,29 @@ export default function SettingsNetworkRoute() {
     },
   ];
 
-  const lease = networkState?.dhcp_lease;
-  const primaryIpv4 = lease?.ip || networkState?.ipv4_address;
-  // Exclude the primary IPv4 even when it appears in CIDR form (e.g. "192.168.1.111/24").
-  const additionalIpv4 = (networkState?.ipv4_addresses || []).filter(
-    a => a.split("/")[0] !== primaryIpv4,
-  );
+  const primaryIpv4 = networkState?.ipv4_address;
+  const additionalIpv4 = networkState?.ipv4_addresses ?? [];
 
   const ipv4Fields: Field[] = [];
   if (primaryIpv4) ipv4Fields.push({ label: m.ip_address(), value: primaryIpv4 });
-  if (lease?.netmask) ipv4Fields.push({ label: m.subnet_mask(), value: lease.netmask });
-  if (lease?.routers?.length)
-    ipv4Fields.push({ label: m.dhcp_lease_gateway(), value: <ValueList items={lease.routers} /> });
-  if (lease?.server_id) ipv4Fields.push({ label: m.dhcp_server(), value: lease.server_id });
-  if (lease?.dns_servers?.length)
-    ipv4Fields.push({ label: m.dns_servers(), value: <ValueList items={lease.dns_servers} /> });
-  if (lease?.lease_expiry)
+  if (networkState?.netmask)
+    ipv4Fields.push({ label: m.subnet_mask(), value: networkState.netmask });
+  if (networkState?.gateway)
+    ipv4Fields.push({ label: m.dhcp_lease_gateway(), value: networkState.gateway });
+  if (networkState?.server_id)
+    ipv4Fields.push({ label: m.dhcp_server(), value: networkState.server_id });
+  if (networkState?.dns_servers?.length)
+    ipv4Fields.push({
+      label: m.dns_servers(),
+      value: <ValueList items={networkState.dns_servers} />,
+    });
+  if (networkState?.lease_expiry)
     ipv4Fields.push({
       label: m.dhcp_lease_lease_expires(),
-      value: <LifeTimeLabel lifetime={`${lease.lease_expiry}`} />,
+      value: <LifeTimeLabel lifetime={networkState.lease_expiry} />,
     });
-  if (lease?.dhcp_client)
-    ipv4Fields.push({ label: m.network_dhcp_client_title(), value: lease.dhcp_client });
+  if (networkState?.server_id || networkState?.lease_expiry)
+    ipv4Fields.push({ label: m.network_dhcp_client_title(), value: "NetworkManager" });
   if (additionalIpv4.length)
     ipv4Fields.push({
       label: m.network_additional_addresses(),
@@ -238,7 +265,7 @@ export default function SettingsNetworkRoute() {
         }
       />
 
-      {isLoading ? (
+      {!current ? (
         <GridCard>
           <div className="p-4">
             <div className="space-y-4">
@@ -253,10 +280,13 @@ export default function SettingsNetworkRoute() {
         </GridCard>
       ) : (
         <div className="space-y-4">
-          {/* Summary — identity and status only, no addresses */}
-          <InfoCard title={m.network_status_title()}>
-            <FieldColumns fields={summaryFields} />
-          </InfoCard>
+          {current.error ? (
+            <p role="alert">{m.network_settings_load_error({ error: current.error })}</p>
+          ) : (
+            <InfoCard title={m.network_status_title()}>
+              <FieldColumns fields={summaryFields} />
+            </InfoCard>
+          )}
 
           <PublicIPCard />
 
@@ -316,7 +346,9 @@ export default function SettingsNetworkRoute() {
                             label={m.ipv6_valid_lifetime()}
                             value={
                               <LifeTimeLabel
-                                lifetime={dayjs().add(addr.valid_lifetime, "second").toISOString()}
+                                lifetime={dayjs(receivedAt)
+                                  .add(addr.valid_lifetime, "second")
+                                  .toISOString()}
                               />
                             }
                           />
@@ -327,7 +359,7 @@ export default function SettingsNetworkRoute() {
                             label={m.ipv6_preferred_lifetime()}
                             value={
                               <LifeTimeLabel
-                                lifetime={dayjs()
+                                lifetime={dayjs(receivedAt)
                                   .add(addr.preferred_lifetime, "second")
                                   .toISOString()}
                               />
@@ -341,29 +373,6 @@ export default function SettingsNetworkRoute() {
               </div>
             )}
           </InfoCard>
-
-          {/* Information Notice */}
-          <GridCard>
-            <div className="p-4">
-              <div className="flex items-start gap-3">
-                <LuInfo className="mt-0.5 h-5 w-5 shrink-0 text-blue-500" />
-                <div className="space-y-2">
-                  <h4 className="font-medium text-slate-900 dark:text-white">
-                    {m.network_configuration_read_only_title()}
-                  </h4>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    {m.network_configuration_read_only_description()}
-                  </p>
-                  <ul className="ml-2 list-inside list-disc space-y-1 text-sm text-slate-600 dark:text-slate-400">
-                    <li>NetworkManager (nmcli, nmtui)</li>
-                    <li>{m.network_systemd_networkd()}</li>
-                    <li>{m.network_manual_config_files()}</li>
-                    <li>{m.network_distribution_tools()}</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          </GridCard>
         </div>
       )}
     </div>

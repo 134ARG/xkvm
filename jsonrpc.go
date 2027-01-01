@@ -272,7 +272,7 @@ func pair[A, B any](first, second string, fn func(A, B) error) rpcCall {
 
 var rpcHandlers = map[string]rpcMethod{
 	"getDeviceID":          {rpcAsync, value(GetDeviceID)},
-	"getNetworkState":      {rpcAsync, value(rpcGetNetworkState)},
+	"getNetworkState":      {rpcAsync, query(rpcGetNetworkState)},
 	"getPublicIPAddresses": {rpcAsync, query(rpcGetPublicIPAddresses)},
 	"getHostEvents":        {rpcAsync, withArg("query", rpcGetHostEvents)},
 	"setHostEventConfig":   {rpcWrite, withArg("settings", rpcSetHostEventConfig)},

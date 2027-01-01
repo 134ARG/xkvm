@@ -3,11 +3,17 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@components/Button";
 import { GridCard } from "@components/Card";
-import { PublicIP } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import notifications from "@/notifications";
 import { formatters } from "@/utils";
+
+interface PublicIP {
+  family: "ipv4" | "ipv6";
+  ip?: string;
+  last_updated?: string;
+  error?: string;
+}
 
 const TimeAgoLabel = ({ date }: { date: Date }) => {
   const [timeAgo, setTimeAgo] = useState<string | undefined>(formatters.timeAgo(date));

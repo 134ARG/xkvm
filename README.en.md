@@ -103,6 +103,8 @@ The original numeric theme and smart numeric share vertical digit rolls. Only ch
 
 ## Processes and logs
 
+The network page reads `wlan0` on demand. NetworkManager (`nmcli`) supplies gateway, DNS and lease details. The OS manages networking and Avahi publishes the `.local` hostname.
+
 systemd manages the XKVM application directly. The application manages the Native video and VFD helpers separately. Follow logs with `journalctl -u xkvm -f`. Diagnostic downloads include up to 300 recent service log entries (32 KiB).
 
 Video startup failures and runtime exits share the `native_max_restart_attempts` limit. After retries run out, restart video from the video pane without reconnecting WebRTC. Keyboard, mouse, ATX, serial and settings remain available. Loss of HDMI signal does not restart the helper. If you set `XKVM_DISABLE_VIDEO=1`, unset it and restart the service to enable video.

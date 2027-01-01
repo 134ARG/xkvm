@@ -11,9 +11,7 @@ import api, { type Device } from "@/api";
 import {
   KeyboardLedState,
   KeysDownState,
-  NetworkState,
   useHidStore,
-  useNetworkStateStore,
   useRTCStore,
   useSettingsStore,
   useUiStore,
@@ -248,7 +246,6 @@ export default function DeviceRoute() {
     setRpcDataChannel,
   ]);
 
-  const { setNetworkState } = useNetworkStateStore();
   const { setHdmiState } = useVideoStore();
   const setKeyboardLedState = useHidStore(s => s.setKeyboardLedState);
   const setKeysDownState = useHidStore(s => s.setKeysDownState);
@@ -265,11 +262,6 @@ export default function DeviceRoute() {
       const hdmiState = resp.params as Parameters<VideoState["setHdmiState"]>[0];
       console.debug("Setting HDMI state", hdmiState);
       setHdmiState(hdmiState);
-    }
-
-    if (resp.method === "networkState") {
-      console.debug("Setting network state", resp.params);
-      setNetworkState(resp.params as NetworkState);
     }
 
     if (resp.method === "keyboardLedState") {

@@ -55,16 +55,6 @@ func Main() {
 
 	http.DefaultClient.Timeout = 1 * time.Minute
 
-	// Initialize network
-	setProcTitle("initNetwork")
-	initNetwork()
-
-	// Initialize mDNS
-	setProcTitle("initMdns")
-	if err := initMdns(); err != nil {
-		logger.Error().Err(err).Msg("failed to initialize mDNS")
-	}
-
 	setProcTitle("initPrometheus")
 	initPrometheus()
 	if err := initImagesFolder(); err != nil {

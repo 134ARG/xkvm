@@ -2,30 +2,23 @@ package kvm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/134ARG/xkvm/internal/mdns"
-	"github.com/134ARG/xkvm/internal/network/types"
-	"github.com/134ARG/xkvm/pkg/nmlite"
+	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 )
 
-const (
-	NetIfName             = "wlan0"
-	publicIPLookupTimeout = 5 * time.Second
-)
-
-var (
-	networkManager *nmlite.NetworkManager
-	// Only nmlite defaults are used. Legacy network_config is not persisted.
-	networkDefaults types.NetworkConfig
-)
+const publicIPLookupTimeout = 5 * time.Second
 
 type RpcPublicIP struct {
 	Family      string     `json:"family"`
@@ -34,88 +27,137 @@ type RpcPublicIP struct {
 	Error       string     `json:"error,omitempty"`
 }
 
-func getMdnsOptions() *mdns.MDNSOptions {
-	if networkManager == nil {
+// Network configuration and .local discovery belong to Linux. Read a new
+// snapshot only while a client has the network settings page open.
+type networkSnapshot struct {
+	InterfaceName string        `json:"interface_name"`
+	Hostname      string        `json:"hostname"`
+	MACAddress    string        `json:"mac_address"`
+	Up            bool          `json:"up"`
+	Online        bool          `json:"online"`
+	IPv4Address   string        `json:"ipv4_address,omitempty"`
+	IPv4Addresses []string      `json:"ipv4_addresses,omitempty"`
+	IPv6LinkLocal string        `json:"ipv6_link_local,omitempty"`
+	IPv6Gateway   string        `json:"ipv6_gateway,omitempty"`
+	IPv6Addresses []ipv6Address `json:"ipv6_addresses,omitempty"`
+	Netmask       string        `json:"netmask,omitempty"`
+	Gateway       string        `json:"gateway,omitempty"`
+	DNS           []string      `json:"dns_servers,omitempty"`
+	ServerID      string        `json:"server_id,omitempty"`
+	LeaseExpiry   *time.Time    `json:"lease_expiry,omitempty"`
+}
+
+type ipv6Address struct {
+	Address           string `json:"address"`
+	Prefix            string `json:"prefix"`
+	ValidLifetime     *int   `json:"valid_lifetime,omitempty"`
+	PreferredLifetime *int   `json:"preferred_lifetime,omitempty"`
+	Deprecated        bool   `json:"flag_deprecated,omitempty"`
+	DADFailed         bool   `json:"flag_dad_failed,omitempty"`
+}
+
+func lifetime(seconds int) *int {
+	if seconds < 0 || seconds == 0xffffffff {
 		return nil
 	}
-
-	var ipv4, ipv6 bool
-	switch networkDefaults.MDNSMode.String {
-	case "auto":
-		ipv4 = true
-		ipv6 = true
-	case "ipv4_only":
-		ipv4 = true
-	case "ipv6_only":
-		ipv6 = true
-	}
-
-	return &mdns.MDNSOptions{
-		LocalNames: []string{
-			networkManager.Hostname(),
-			networkManager.FQDN(),
-		},
-		ListenOptions: &mdns.MDNSListenOptions{
-			IPv4: ipv4,
-			IPv6: ipv6,
-		},
-	}
+	return &seconds
 }
 
-func restartMdns() {
-	if mDNS == nil {
+func rpcGetNetworkState() (*networkSnapshot, error) {
+	const iface = "wlan0"
+	link, err := netlink.LinkByName(iface)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", iface, err)
+	}
+	addrs, err := netlink.AddrList(link, netlink.FAMILY_ALL)
+	if err != nil {
+		return nil, err
+	}
+	hostname, _ := os.Hostname()
+	hostname, _, _ = strings.Cut(hostname, ".")
+	state := &networkSnapshot{
+		InterfaceName: iface,
+		Hostname:      hostname,
+		MACAddress:    link.Attrs().HardwareAddr.String(),
+		Up:            link.Attrs().OperState == netlink.OperUp,
+	}
+	for _, a := range addrs {
+		switch {
+		case a.IP.To4() != nil:
+			if state.IPv4Address == "" {
+				state.IPv4Address = a.IP.String()
+				state.Netmask = net.IP(a.Mask).String()
+			} else if len(state.IPv4Addresses) < 4 {
+				state.IPv4Addresses = append(state.IPv4Addresses, a.IPNet.String())
+			}
+		case a.IP.IsLinkLocalUnicast():
+			state.IPv6LinkLocal = a.IP.String()
+		case a.IP.IsGlobalUnicast() && len(state.IPv6Addresses) < 4:
+			state.IPv6Addresses = append(state.IPv6Addresses, ipv6Address{
+				Address: a.IP.String(), Prefix: (&net.IPNet{IP: a.IP.Mask(a.Mask), Mask: a.Mask}).String(),
+				ValidLifetime: lifetime(a.ValidLft), PreferredLifetime: lifetime(a.PreferedLft),
+				Deprecated: a.Flags&unix.IFA_F_DEPRECATED != 0, DADFailed: a.Flags&unix.IFA_F_DADFAILED != 0,
+			})
+		}
+		if state.Up && a.IP.IsGlobalUnicast() {
+			state.Online = true
+		}
+	}
+	if state.Up {
+		state.readNetworkManager()
+	}
+	// Keep the response small enough for a single SCTP DATA chunk in Firefox.
+	for data, _ := json.Marshal(state); len(data) > 1024; data, _ = json.Marshal(state) {
+		switch {
+		case len(state.IPv6Addresses) > 1:
+			state.IPv6Addresses = state.IPv6Addresses[:len(state.IPv6Addresses)-1]
+		case len(state.IPv4Addresses) > 0:
+			state.IPv4Addresses = state.IPv4Addresses[:len(state.IPv4Addresses)-1]
+		case len(state.DNS) > 0:
+			state.DNS = state.DNS[:len(state.DNS)-1]
+		default:
+			return state, nil
+		}
+	}
+	return state, nil
+}
+
+// nmcli is optional: a missing or busy daemon must not hide kernel addresses.
+func (s *networkSnapshot) readNetworkManager() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "nmcli", "-t", "-e", "no", "-f", "IP4.GATEWAY,IP4.DNS,IP6.GATEWAY,DHCP4.OPTION", "device", "show", s.InterfaceName)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
+	if err != nil {
 		return
 	}
-
-	options := getMdnsOptions()
-	if options == nil {
-		return
+	for line := range strings.Lines(string(out)) {
+		field, value, _ := strings.Cut(strings.TrimSpace(line), ":")
+		key, _, _ := strings.Cut(field, "[")
+		switch key {
+		case "IP4.GATEWAY":
+			s.Gateway = value
+		case "IP6.GATEWAY":
+			s.IPv6Gateway = value
+		case "IP4.DNS":
+			if value != "" && len(s.DNS) < 4 {
+				s.DNS = append(s.DNS, value)
+			}
+		case "DHCP4.OPTION":
+			option, v, _ := strings.Cut(value, "=")
+			v = strings.TrimSpace(v)
+			switch strings.TrimSpace(option) {
+			case "dhcp_server_identifier":
+				s.ServerID = v
+			case "expiry":
+				if sec, err := strconv.ParseInt(v, 10, 64); err == nil && sec > 0 {
+					expiry := time.Unix(sec, 0).UTC()
+					s.LeaseExpiry = &expiry
+				}
+			}
+		}
 	}
-
-	if err := mDNS.SetOptions(options); err != nil {
-		networkLogger.Error().Err(err).Msg("failed to restart mDNS")
-	}
-}
-
-func networkStateChanged(_ string, state types.InterfaceState) {
-	// do not block the main thread
-
-	if cs := getCurrentSession(); cs != nil {
-		writeJSONRPCEvent("networkState", state.ToRpcInterfaceState(), cs)
-	}
-
-	if state.Online {
-		networkLogger.Info().Msg("network state changed to online")
-	}
-
-	// always restart mDNS when the network state changes
-	if mDNS != nil {
-		restartMdns()
-	}
-}
-
-func initNetwork() {
-	// On full Linux systems, we only read network state - no configuration management
-	// Network management is handled by the OS (NetworkManager, systemd-networkd, etc.)
-	networkLogger.Info().Msg("initializing network manager in read-only mode")
-
-	// Create a minimal network manager for status reading only
-	nm := nmlite.NewNetworkManager(context.Background(), networkLogger)
-	nm.SetOnInterfaceStateChange(networkStateChanged)
-
-	// Try to add interface for monitoring only - don't fail if it doesn't work
-	if err := nm.AddInterface(NetIfName, &networkDefaults); err != nil {
-		networkLogger.Warn().Err(err).Str("interface", NetIfName).Msg("failed to add interface for monitoring - network status may be limited")
-		// Don't return error - we can still function without full network monitoring
-	}
-
-	networkManager = nm
-	networkLogger.Info().Msg("network manager initialized in read-only mode")
-}
-
-func rpcGetNetworkState() *types.RpcInterfaceState {
-	state, _ := networkManager.GetInterfaceState(NetIfName)
-	return state.ToRpcInterfaceState()
 }
 
 func rpcGetPublicIPAddresses() ([]RpcPublicIP, error) {
