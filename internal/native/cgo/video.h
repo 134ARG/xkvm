@@ -14,15 +14,7 @@ int video_init(int32_t kbps);
 /**
  * @brief Shutdown the video subsystem
  */
-void video_shutdown();
-
-/**
- * @brief Run the detect format thread
- *
- * @param arg The argument to pass to the thread
- * @return void* The result of the thread
- */
-void *run_detect_format(void *arg);
+void video_shutdown(void);
 
 /**
  * @brief Start the video streaming
@@ -32,14 +24,14 @@ int video_start_streaming(void);
 /**
  * @brief Stop the video streaming
  */
-void video_stop_streaming();
+void video_stop_streaming(void);
 
 /**
  * @brief Get the streaming status of the video
  *
  * @return uint8_t 1 if the video streaming is active, 2 if the video streaming is stopping, 0 otherwise
  */
-uint8_t video_get_streaming_status();
+uint8_t video_get_streaming_status(void);
 
 /**
  * @brief Update rate control and GOP in a single restart
@@ -70,6 +62,6 @@ int video_set_encoder(int32_t encoder);
  *
  * @return int32_t The encoder type (0=H.264, 1=H.265)
  */
-int32_t video_get_encoder();
+int32_t video_get_encoder(void);
 
 #endif //VIDEO_DAEMON_VIDEO_H

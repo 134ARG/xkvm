@@ -25,6 +25,13 @@ exits count toward the same limit. At the limit the monitor waits for the
 `restartVideo` RPC; the WebRTC session and controls stay up. HDMI signal
 loss is not a helper failure. `XKVM_DISABLE_VIDEO=1` skips the helper entirely.
 
+The capture thread owns V4L2 buffers and VENC. Format and control changes
+join the previous capture thread before changing its parameters. The HDMI
+detector waits for signal changes; missing, unlocked and unsupported signals
+do not consume the retry budget. Unrecoverable capture, encoder or detector
+errors terminate the helper with a journal message. The parent then uses
+the same recovery path as for an SDK crash.
+
 The optional debug marker enables local SIGHUP crash testing only; there
 is no crash command on the wire.
 

@@ -1,37 +1,3 @@
-/*
- * Supported Pixel Formats (Camera video-camera0 → Rockchip Encoder)
- * ===================================================================
- * 
- * Format    | V4L2 Constant          | Rockchip Constant        | bpp | Notes
- * ----------|------------------------|--------------------------|-----|---------------------------
- * YUV 4:2:2 Formats (16 bpp)
- * ----------|------------------------|--------------------------|-----|---------------------------
- * UYVY  [0] | V4L2_PIX_FMT_UYVY      | RK_FMT_YUV422_UYVY       | 16  | Default
- * 422P  [1] | V4L2_PIX_FMT_YUV422P   | RK_FMT_YUV422P           | 16  | Planar Y/U/V
- * NV16  [2] | V4L2_PIX_FMT_NV16      | RK_FMT_YUV422SP          | 16  | Semi-planar Y/UV
- * NV61  [3] | V4L2_PIX_FMT_NV61      | RK_FMT_YUV422SP_VU       | 16  | Semi-planar Y/VU
- * YM16  [4] | V4L2_PIX_FMT_NV16M     | RK_FMT_YUV422SP          | 16  | Multi-planar Y/UV
- * ----------|------------------------|--------------------------|-----|---------------------------
- * YUV 4:2:0 Formats (12 bpp - Best for encoding)
- * ----------|------------------------|--------------------------|-----|---------------------------
- * NV21  [5] | V4L2_PIX_FMT_NV21      | RK_FMT_YUV420SP_VU       | 12  | Best for encoding
- * NV12  [6] | V4L2_PIX_FMT_NV12      | RK_FMT_YUV420SP          | 12  | Best for encoding
- * NM21  [7] | V4L2_PIX_FMT_NV21M     | RK_FMT_YUV420SP_VU       | 12  | Multi-planar Y/VU
- * NM12  [8] | V4L2_PIX_FMT_NV12M     | RK_FMT_YUV420SP          | 12  | Multi-planar Y/UV
- * YU12  [9] | V4L2_PIX_FMT_YUV420    | RK_FMT_YUV420P           | 12  | Planar Y/U/V (I420)
- * ----------|------------------------|--------------------------|-----|---------------------------
- * YUV 4:4:4 Formats (24 bpp - Highest quality)
- * ----------|------------------------|--------------------------|-----|---------------------------
- * YM24 [10] | V4L2_PIX_FMT_YUV444M   | RK_FMT_YUV444P           | 24  | Planar 4:4:4, max quality
- * ----------|------------------------|--------------------------|-----|---------------------------
- * 
- * Recommendations:
- *   - NV12/NV21: Best for H.264/H.265 encoding (industry standard, 25% less bandwidth than 4:2:2)
- *   - UYVY:      Default choice (good quality, simple packed format)
- *   - NV16/NV61: Alternative 4:2:2 (better memory layout than UYVY)
- *   - YM24:      Maximum quality (2x bandwidth of 4:2:2, no chroma subsampling)
- */
-
 #define _GNU_SOURCE
 #include <unistd.h>
 #include <time.h>
@@ -39,24 +5,18 @@
 #include <rk_mpi_venc.h>
 #include <rk_mpi_sys.h>
 #include <string.h>
-#include <rk_debug.h>
-#include <malloc.h>
+#include <stdlib.h>
+#include <stdio.h>
 #include <stdbool.h>
 #include <rk_mpi_mb.h>
 #include <fcntl.h>
 #include <linux/videodev2.h>
 #include <sys/ioctl.h>
 #include <errno.h>
-#include <unistd.h>
+#include <poll.h>
 #include <stdatomic.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
 #include <rk_mpi_mmz.h>
 #include <pthread.h>
-#include <assert.h>
-#include <sys/un.h>
-#include <sys/socket.h>
 #include "video.h"
 #include "venc_rate.h"
 #include "ctrl.h"
@@ -67,8 +27,6 @@
 
 #define RK_ALIGN(x, a) (((x) + (a)-1) & ~((a)-1))
 #define RK_ALIGN_2(x) RK_ALIGN(x, 2)
-#define RK_ALIGN_16(x) RK_ALIGN(x, 16)
-#define RK_ALIGN_32(x) RK_ALIGN(x, 32)
 
 // Use packed 4:2:2 to avoid the chroma downsampling/siting artifacts seen
 // with NV12 4:2:0 on sharp desktop/video capture content.
@@ -76,80 +34,41 @@
 #define V4L2_PIXEL_FORMAT V4L2_PIX_FMT_UYVY
 #define CAPTURE_BUFFER_CAPACITY ((RK_U64)1920 * 1080 * 3)
 
-int sub_dev_fd = -1;
 #define VENC_CHANNEL 0
-MB_POOL memPool = MB_INVALID_POOLID;
+
+static int sub_dev_fd = -1;
+static MB_POOL memPool = MB_INVALID_POOLID;
 
 static atomic_bool should_exit;
 static int32_t bitrate_kbps = 5000; // Store bitrate in kbps (1000-20000)
-int32_t rk_encoder = 0; // 0=H.264, 1=H.265
-static bool use_cbr = false;
+static int32_t rk_encoder = 0; // 0=H.264, 1=H.265
+static bool use_cbr;
 static RK_U32 gop_frames = 30;
 static int32_t reencode_limit;
 static int32_t active_reencode_limit = -1;
 
 static void *venc_read_stream(void *arg);
 
-static RK_U32 get_frame_buffer_size(RK_U32 vir_width, RK_U32 vir_height)
+// The Go parent owns retries. Never leave a healthy-looking IPC server
+// behind a dead worker, or call into a partially torn down SDK again.
+static _Noreturn void video_fatal(const char *operation, int code)
 {
-    switch (RK_PIXEL_FORMAT)
-    {
-    case RK_FMT_YUV422_UYVY:
-        return vir_width * vir_height * 2;
-    case RK_FMT_YUV420SP:
-    default:
-        return vir_width * vir_height * 3 / 2;
-    }
+    dprintf(STDERR_FILENO, "native video: %s failed (%d)\n", operation, code);
+    _exit(EXIT_FAILURE);
 }
 
-static RK_U32 get_vir_width_from_bytesperline(RK_U32 width, RK_U32 bytesperline)
+static int video_ioctl(int fd, unsigned long op, void *arg)
 {
-    if (bytesperline == 0)
-    {
-        return RK_ALIGN_2(width);
-    }
-
-    switch (V4L2_PIXEL_FORMAT)
-    {
-    case V4L2_PIX_FMT_UYVY:
-        return bytesperline / 2;
-    case V4L2_PIX_FMT_NV12:
-    default:
-        return bytesperline;
-    }
+    int rc;
+    do {
+        rc = ioctl(fd, op, arg);
+    } while (rc < 0 && errno == EINTR);
+    return rc;
 }
 
-static RK_U32 get_vir_height_from_sizeimage(RK_U32 height, RK_U32 bytesperline, RK_U32 sizeimage)
+static RK_U32 get_frame_buffer_size(RK_U32 width, RK_U32 height)
 {
-    RK_U32 fallback = RK_ALIGN_2(height);
-    if (bytesperline == 0 || sizeimage == 0)
-    {
-        return fallback;
-    }
-
-    RK_U32 derived_height = fallback;
-    switch (V4L2_PIXEL_FORMAT)
-    {
-    case V4L2_PIX_FMT_UYVY:
-        if (sizeimage % bytesperline == 0)
-        {
-            derived_height = sizeimage / bytesperline;
-        }
-        break;
-    case V4L2_PIX_FMT_NV12:
-    default:
-    {
-        uint64_t numerator = (uint64_t)sizeimage * 2;
-        uint64_t denominator = (uint64_t)bytesperline * 3;
-        if (denominator > 0 && numerator % denominator == 0)
-        {
-            derived_height = (RK_U32)(numerator / denominator);
-        }
-        break;
-    }
-    }
-
-    return derived_height >= height ? derived_height : fallback;
+    return width * height * 2; // packed UYVY
 }
 
 static void set_vui_bt709_limited(void)
@@ -191,7 +110,7 @@ static void set_vui_bt709_limited(void)
     }
 }
 
-RK_U64 get_us()
+static RK_U64 get_us(void)
 {
     struct timespec time = {0, 0};
     clock_gettime(CLOCK_MONOTONIC, &time);
@@ -204,36 +123,23 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 fps, RK_U32 width
     memset(stAttr, 0, sizeof(*stAttr));
     venc_rate_control(&stAttr->stRcAttr, rk_encoder == 1, use_cbr, fps, gop_frames, (RK_U32)bitrate_kbps);
 
-    // Set video type based on encoder
-    if (rk_encoder == 1) {
-        stAttr->stVencAttr.enType = RK_VIDEO_ID_HEVC;
-    } else {
-        stAttr->stVencAttr.enType = RK_VIDEO_ID_AVC;
-    }
-    
+    stAttr->stVencAttr.enType = rk_encoder == 1 ? RK_VIDEO_ID_HEVC : RK_VIDEO_ID_AVC;
+    stAttr->stVencAttr.u32Profile = rk_encoder == 1 ? H265E_PROFILE_MAIN : H264E_PROFILE_HIGH;
     stAttr->stVencAttr.enPixelFormat = RK_PIXEL_FORMAT;
-    
-    // Set profile based on encoder type
-    if (rk_encoder == 1) {
-        stAttr->stVencAttr.u32Profile = H265E_PROFILE_MAIN;
-    } else {
-        stAttr->stVencAttr.u32Profile = H264E_PROFILE_HIGH;
-    }
-    
     stAttr->stVencAttr.u32PicWidth = width;
     stAttr->stVencAttr.u32PicHeight = height;
-    
+
     // Set virtual width/height to the capture buffer stride/height so VENC
     // reads the real DMA buffer layout instead of assuming packed dimensions.
     stAttr->stVencAttr.u32VirWidth = vir_width;
     stAttr->stVencAttr.u32VirHeight = vir_height;
-    
+
     stAttr->stVencAttr.u32StreamBufCnt = 3;
     stAttr->stVencAttr.u32BufSize = get_frame_buffer_size(vir_width, vir_height);
     stAttr->stVencAttr.enMirror = MIRROR_NONE;
 }
 
-pthread_t *venc_read_thread = NULL;
+static pthread_t venc_read_thread;
 static atomic_bool venc_running;
 static atomic_bool idr_requested;
 static uint32_t venc_generation;
@@ -381,18 +287,14 @@ static void read_venc_status(RK_U32 requested_fps)
     pthread_mutex_unlock(&status_mutex);
 }
 
-static int32_t venc_start(RK_U32 fps, RK_U32 width, RK_U32 height, RK_U32 vir_width, RK_U32 vir_height)
+static void venc_start(RK_U32 fps, RK_U32 width, RK_U32 height, RK_U32 vir_width, RK_U32 vir_height)
 {
     int32_t ret;
     VENC_CHN_ATTR_S stAttr;
     populate_venc_attr(&stAttr, fps, width, height, vir_width, vir_height);
 
     ret = RK_MPI_VENC_CreateChn(VENC_CHANNEL, &stAttr);
-    if (ret < 0)
-    {
-        RK_LOGE("error RK_MPI_VENC_CreateChn, %d", ret);
-        return ret;
-    }
+    if (ret != RK_SUCCESS) video_fatal("VENC CreateChn", ret);
 
     set_venc_channel_rate(fps);
     set_venc_reencode_limit();
@@ -402,56 +304,31 @@ static int32_t venc_start(RK_U32 fps, RK_U32 width, RK_U32 height, RK_U32 vir_wi
     memset(&stRecvParam, 0, sizeof(VENC_RECV_PIC_PARAM_S));
     stRecvParam.s32RecvPicNum = -1;
     ret = RK_MPI_VENC_StartRecvFrame(VENC_CHANNEL, &stRecvParam);
-    if (ret < 0)
-    {
-        RK_LOGE("error RK_MPI_VENC_StartRecvFrame, %d", ret);
-        return ret;
-    }
+    if (ret != RK_SUCCESS) video_fatal("VENC StartRecvFrame", ret);
 
     read_venc_status(fps);
     ++venc_generation;
     venc_codec = rk_encoder;
     venc_running = true;
-    venc_read_thread = malloc(sizeof(pthread_t));
-    if (pthread_create(venc_read_thread, NULL, venc_read_stream, NULL) != 0)
-    {
-        RK_LOGE("Failed to create venc_read_thread");
-        return RK_FAILURE;
-    }
-
-    return RK_SUCCESS;
+    int rc = pthread_create(&venc_read_thread, NULL, venc_read_stream, NULL);
+    if (rc != 0) video_fatal("create VENC reader", rc);
 }
 
-static int32_t venc_stop()
+// Only the capture thread owns VENC. A successful start always has a
+// joinable reader; do not destroy its channel until the reader has left.
+static void venc_stop(void)
 {
     venc_running = false;
+    int rc = RK_MPI_VENC_StopRecvFrame(VENC_CHANNEL);
+    if (rc != RK_SUCCESS) video_fatal("VENC StopRecvFrame", rc);
+    rc = pthread_join(venc_read_thread, NULL);
+    if (rc != 0) video_fatal("join VENC reader", rc);
+    rc = RK_MPI_VENC_DestroyChn(VENC_CHANNEL);
+    if (rc != RK_SUCCESS) video_fatal("VENC DestroyChn", rc);
+
     pthread_mutex_lock(&status_mutex);
     encoder_status[0] = '\0';
     pthread_mutex_unlock(&status_mutex);
-
-    int32_t ret;
-    ret = RK_MPI_VENC_StopRecvFrame(VENC_CHANNEL);
-    if (ret != RK_SUCCESS)
-    {
-        RK_LOGE("Failed to stop receiving frames for VENC_CHANNEL, error code: %d", ret);
-        return ret;
-    }
-
-    if (venc_read_thread != NULL)
-    {
-        pthread_join(*venc_read_thread, NULL);
-        free(venc_read_thread);
-        venc_read_thread = NULL;
-    }
-
-    ret = RK_MPI_VENC_DestroyChn(VENC_CHANNEL);
-    if (ret != RK_SUCCESS)
-    {
-        RK_LOGE("Failed to destroy VENC_CHANNEL, error code: %d", ret);
-        return ret;
-    }
-
-    return RK_SUCCESS;
 }
 
 struct buffer
@@ -460,147 +337,73 @@ struct buffer
     MB_BLK mb_blk;
 };
 
-const int input_buffer_count = 3;
+enum { input_buffer_count = 3 };
 
-static int32_t buf_init()
-{
-    MB_POOL_CONFIG_S stMbPoolCfg;
-    memset(&stMbPoolCfg, 0, sizeof(MB_POOL_CONFIG_S));
-    stMbPoolCfg.u64MBSize = CAPTURE_BUFFER_CAPACITY;
-    stMbPoolCfg.u32MBCnt = input_buffer_count;
-    stMbPoolCfg.enAllocType = MB_ALLOC_TYPE_DMA;
-    stMbPoolCfg.bPreAlloc = RK_TRUE;
-    memPool = RK_MPI_MB_CreatePool(&stMbPoolCfg);
-    if (memPool == MB_INVALID_POOLID)
-    {
-        return -1;
-    }
-    log_info("created memory pool");
-
-    return RK_SUCCESS;
-}
-
-pthread_t *format_thread = NULL;
+static pthread_t format_thread;
+static void *run_detect_format(void *arg);
 
 int video_init(int32_t kbps)
 {
-    if (kbps < 1000 || kbps > 20000) {
-        bitrate_kbps = 5000; // Default to 5000 kbps
-    } else {
-        bitrate_kbps = kbps;
-    }
+    bitrate_kbps = (kbps >= 1000 && kbps <= 20000) ? kbps : 5000;
+    int rc = RK_MPI_SYS_Init();
+    if (rc != RK_SUCCESS) return rc;
+    sub_dev_fd = open(SUB_DEV, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (sub_dev_fd < 0) return errno;
 
-    if (RK_MPI_SYS_Init() != RK_SUCCESS)
-    {
-        log_error("RK_MPI_SYS_Init failed");
-        return RK_FAILURE;
-    }
-
-    if (sub_dev_fd < 0)
-    {
-        sub_dev_fd = open(SUB_DEV, O_RDWR);
-        if (sub_dev_fd < 0)
-        {
-            log_error("failed to open control sub device %s: %s", SUB_DEV, strerror(errno));
-            return errno;
-        }
-        log_info("opened control sub device %s", SUB_DEV);
-    }
-
-    int32_t ret = buf_init();
-    if (ret != RK_SUCCESS)
-    {
-        log_error("buf_init failed with error: %d", ret);
-        return ret;
-    }
-    log_info("buf_init completed successfully");
-
-    format_thread = malloc(sizeof(pthread_t));
-    if (format_thread == NULL)
-        return ENOMEM;
-    int rc = pthread_create(format_thread, NULL, run_detect_format, NULL);
-    if (rc != 0) {
-        free(format_thread);
-        format_thread = NULL;
-        return rc;
-    }
-    return RK_SUCCESS;
+    MB_POOL_CONFIG_S pool = {
+        .u64MBSize = CAPTURE_BUFFER_CAPACITY,
+        .u32MBCnt = input_buffer_count,
+        .enAllocType = MB_ALLOC_TYPE_DMA,
+        .bPreAlloc = RK_TRUE,
+    };
+    memPool = RK_MPI_MB_CreatePool(&pool);
+    if (memPool == MB_INVALID_POOLID) return ENOMEM;
+    return pthread_create(&format_thread, NULL, run_detect_format, NULL);
 }
 
-/**
- * @brief Continuously reads encoded video streams and sends them over unix socket.
- *
- * @param arg Unused parameter (void pointer for thread compatibility)
- * @return NULL Always returns NULL
- */
 static void *venc_read_stream(void *arg)
 {
     (void)arg;
-    void *pData = RK_NULL;
-    int loopCount = 0;
-    int s32Ret;
-
-    VENC_STREAM_S stFrame;
-    stFrame.pstPack = malloc(sizeof(VENC_PACK_S));
+    VENC_PACK_S pack = {0};
+    VENC_STREAM_S stFrame = {.pstPack = &pack};
     while (venc_running)
     {
-        log_trace("RK_MPI_VENC_GetStream");
-        s32Ret = RK_MPI_VENC_GetStream(VENC_CHANNEL, &stFrame, 200); // blocks max 200ms
-        if (s32Ret == RK_SUCCESS)
-        {
-            RK_U64 nowUs = get_us();
-            log_trace("chn:0, loopCount:%d enc->seq:%d wd:%d pts=%lu delay=%luus",
-                   loopCount, stFrame.u32Seq, stFrame.pstPack->u32Len,
-                   stFrame.pstPack->u64PTS, nowUs - stFrame.pstPack->u64PTS);
-            pData = RK_MPI_MB_Handle2VirAddr(stFrame.pstPack->pMbBlk);
-            xkvm_frame_timing_t timing = {
-                .capture_us = find_capture(stFrame.pstPack->u64PTS),
-                .submitted_us = stFrame.pstPack->u64PTS,
-                .encoded_us = nowUs,
-                .generation = venc_generation,
-                .codec = venc_codec,
-                .max_reencode = active_reencode_limit,
-            };
-            video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, &timing);
-            s32Ret = RK_MPI_VENC_ReleaseStream(VENC_CHANNEL, &stFrame);
-            if (s32Ret != RK_SUCCESS)
-            {
-                log_error("RK_MPI_VENC_ReleaseStream fail %x", s32Ret);
-            }
-            loopCount++;
+        int rc = RK_MPI_VENC_GetStream(VENC_CHANNEL, &stFrame, 200);
+        if (rc == RK_ERR_VENC_BUF_EMPTY) continue;
+        if (rc != RK_SUCCESS) {
+            // StopRecvFrame can wake a blocked reader during normal teardown.
+            if (!venc_running) break;
+            video_fatal("VENC GetStream", rc);
         }
-        else
-        {
-            if (s32Ret == RK_ERR_VENC_BUF_EMPTY)
-            {
-                continue;
-            }
-            log_error("RK_MPI_VENC_GetStream fail %x", s32Ret);
-            break;
-        }
+        xkvm_frame_timing_t timing = {
+            .encoded_us = get_us(),
+            .capture_us = find_capture(pack.u64PTS),
+            .submitted_us = pack.u64PTS,
+            .generation = venc_generation,
+            .codec = venc_codec,
+            .max_reencode = active_reencode_limit,
+        };
+        void *data = RK_MPI_MB_Handle2VirAddr(pack.pMbBlk);
+        if (!data) video_fatal("map VENC output", EFAULT);
+        video_send_frame(data, (ssize_t)pack.u32Len, &timing);
+        rc = RK_MPI_VENC_ReleaseStream(VENC_CHANNEL, &stFrame);
+        if (rc != RK_SUCCESS) video_fatal("VENC ReleaseStream", rc);
     }
-    log_info("exiting venc_read_stream");
-    free(stFrame.pstPack);
     return NULL;
 }
 
-static atomic_uint detected_width, detected_height, detected_fps;
+// lifecycle_mutex serializes format changes and control commands. The
+// capture thread reads an immutable mode until its owner joins it.
+static uint32_t detected_width, detected_height, detected_fps;
 static atomic_bool detected_signal;
-static atomic_bool streaming_flag;
-static atomic_bool streaming_stopped = true;
 static pthread_mutex_t lifecycle_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_t *streaming_thread;
+static pthread_t streaming_thread;
+enum { STREAM_IDLE, STREAM_ACTIVE, STREAM_STOPPING };
+static atomic_uchar stream_status;
 
-static void set_streaming_flag(bool flag)
+uint8_t video_get_streaming_status(void)
 {
-    streaming_flag = flag;
-    video_send_format_report();
-}
-
-static void set_streaming_stopped(bool stopped)
-{
-    streaming_stopped = stopped;
-    video_send_format_report();
+    return stream_status;
 }
 
 static void report_capture_out_of_range(uint32_t width, uint32_t height)
@@ -609,431 +412,209 @@ static void report_capture_out_of_range(uint32_t width, uint32_t height)
     video_report_format(false, "out_of_range", width, height, 0);
 }
 
-static void cleanup_capture_setup(int video_dev_fd, struct buffer buffers[])
+// A missing signal, an unsupported mode and an explicit stop are not
+// failures. Only retry temporary capture stalls while a signal is present.
+static bool capturing(void)
 {
-    struct v4l2_requestbuffers req_free;
-    memset(&req_free, 0, sizeof(req_free));
-    req_free.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-    req_free.memory = V4L2_MEMORY_DMABUF;
-
-    if (ioctl(video_dev_fd, VIDIOC_REQBUFS, &req_free) < 0)
-    {
-        log_error("Failed to free V4L2 buffers: %s", strerror(errno));
-    }
-
-    for (int i = 0; i < input_buffer_count; i++)
-    {
-        if (buffers[i].mb_blk != NULL)
-        {
-            RK_MPI_MB_ReleaseMB(buffers[i].mb_blk);
-        }
-    }
-
-    close(video_dev_fd);
+    return stream_status == STREAM_ACTIVE && detected_signal;
 }
 
-void write_buffer_to_file(const uint8_t *buffer, size_t length, const char *filename)
+static int queue_buffers(int fd, struct buffer buffers[])
 {
-    FILE *file = fopen(filename, "wb");
-    fwrite(buffer, 1, length, file);
-    fclose(file);
+    struct v4l2_requestbuffers req = {
+        .count = input_buffer_count,
+        .type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE,
+        .memory = V4L2_MEMORY_DMABUF,
+    };
+    if (video_ioctl(fd, VIDIOC_REQBUFS, &req) < 0) return errno;
+    if (req.count < input_buffer_count) return ENOBUFS;
+
+    for (unsigned i = 0; i < input_buffer_count; i++) {
+        struct v4l2_plane *plane = &buffers[i].plane_buffer;
+        struct v4l2_buffer buf = {
+            .type = req.type, .memory = req.memory, .index = i,
+            .m.planes = plane, .length = 1,
+        };
+        if (video_ioctl(fd, VIDIOC_QUERYBUF, &buf) < 0) return errno;
+        if (plane->length > CAPTURE_BUFFER_CAPACITY) return ERANGE;
+        MB_BLK blk = RK_MPI_MB_GetMB(memPool, plane->length, RK_FALSE);
+        if (!blk) video_fatal("allocate capture buffer", ENOMEM);
+        buffers[i].mb_blk = blk;
+        plane->m.fd = RK_MPI_MB_Handle2Fd(blk);
+        if (plane->m.fd < 0) video_fatal("map capture buffer", EBADF);
+        if (video_ioctl(fd, VIDIOC_QBUF, &buf) < 0) {
+            // This driver returns EFAULT for unsupported capture sizes.
+            return errno == EFAULT ? ERANGE : errno;
+        }
+    }
+    return 0;
 }
 
-void *run_video_stream(void *arg)
+static void release_buffers(int fd, struct buffer buffers[])
 {
-    enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-
-    log_info("running video stream");
-
-    set_streaming_stopped(false);
-    while (streaming_flag)
-    {
-        if (detected_signal == false)
-        {
-            usleep(10000); // Reduced to 10ms for better responsiveness to streaming_flag changes
-            continue;
-        }
-
-        int video_dev_fd = open(VIDEO_DEV, O_RDWR);
-        if (video_dev_fd < 0)
-        {
-            log_error("failed to open video capture device %s: %s", VIDEO_DEV, strerror(errno));
-            usleep(1000000);
-            continue;
-        }
-        log_info("opened video capture device %s", VIDEO_DEV);
-
-        uint32_t width = detected_width;
-        uint32_t height = detected_height;
-        uint32_t fps = detected_fps;
-        struct v4l2_format fmt;
-        memset(&fmt, 0, sizeof(struct v4l2_format));
-        fmt.type = type;
-        fmt.fmt.pix_mp.width = width;
-        fmt.fmt.pix_mp.height = height;
-        fmt.fmt.pix_mp.pixelformat = V4L2_PIXEL_FORMAT;
-        fmt.fmt.pix_mp.field = V4L2_FIELD_ANY;
-        fmt.fmt.pix_mp.colorspace = V4L2_COLORSPACE_REC709;
-        fmt.fmt.pix_mp.ycbcr_enc = V4L2_YCBCR_ENC_709;
-        fmt.fmt.pix_mp.quantization = V4L2_QUANTIZATION_LIM_RANGE;
-        fmt.fmt.pix_mp.xfer_func = V4L2_XFER_FUNC_709;
-
-        if (ioctl(video_dev_fd, VIDIOC_S_FMT, &fmt) < 0)
-        {
-            log_error("Set format fail: %s", strerror(errno));
-            usleep(100000); // Sleep for 100 milliseconds
-            close(video_dev_fd);
-            continue;
-        }
-
-        width = fmt.fmt.pix_mp.width;
-        height = fmt.fmt.pix_mp.height;
-
-        uint32_t capture_bytesperline = fmt.fmt.pix_mp.plane_fmt[0].bytesperline;
-        uint32_t capture_sizeimage = fmt.fmt.pix_mp.plane_fmt[0].sizeimage;
-        uint32_t capture_vir_width = get_vir_width_from_bytesperline(width, capture_bytesperline);
-        uint32_t capture_vir_height = get_vir_height_from_sizeimage(height, capture_bytesperline, capture_sizeimage);
-
-        if ((RK_U64)capture_sizeimage > CAPTURE_BUFFER_CAPACITY)
-        {
-            log_warn("video format %ux%u requires %u capture bytes; maximum is %llu",
-                     width, height, capture_sizeimage,
-                     (unsigned long long)CAPTURE_BUFFER_CAPACITY);
-            report_capture_out_of_range(width, height);
-            close(video_dev_fd);
-            continue;
-        }
-
-        struct v4l2_buffer buf;
-        struct buffer buffers[3] = {};
-
-        struct v4l2_requestbuffers req;
-        memset(&req, 0, sizeof(req));
-        req.count = input_buffer_count;
-        req.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-        req.memory = V4L2_MEMORY_DMABUF;
-
-        if (ioctl(video_dev_fd, VIDIOC_REQBUFS, &req) < 0)
-        {
-            log_error("VIDIOC_REQBUFS failed: %s", strerror(errno));
-            close(video_dev_fd);
-            goto stream_thread_exit;
-        }
-        log_info("VIDIOC_REQBUFS successful");
-
-        log_info("allocated buffers");
-
-        for (int i = 0; i < input_buffer_count; i++)
-        {
-            struct v4l2_plane *planes_buffer = &buffers[i].plane_buffer;
-            memset(planes_buffer, 0, sizeof(struct v4l2_plane));
-
-            memset(&buf, 0, sizeof(buf));
-            buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-            buf.memory = V4L2_MEMORY_DMABUF;
-            buf.m.planes = planes_buffer;
-            buf.length = 1;
-            buf.index = i;
-
-            if (-1 == ioctl(video_dev_fd, VIDIOC_QUERYBUF, &buf))
-            {
-                log_error("VIDIOC_QUERYBUF failed: %s", strerror(errno));
-                cleanup_capture_setup(video_dev_fd, buffers);
-                goto stream_thread_exit;
-            }
-            log_info("VIDIOC_QUERYBUF successful for buffer %d", i);
-
-            log_info("plane: length = %d", planes_buffer->length);
-            log_info("plane: offset = %d", planes_buffer->m.mem_offset);
-
-            MB_BLK blk = RK_MPI_MB_GetMB(memPool, (planes_buffer)->length, RK_TRUE);
-            if (blk == NULL)
-            {
-                log_error("get mb blk failed!");
-                cleanup_capture_setup(video_dev_fd, buffers);
-                goto stream_thread_exit;
-            }
-            log_info("Got memory block for buffer %d", i);
-
-            buffers[i].mb_blk = blk;
-
-            RK_S32 buf_fd = (RK_MPI_MB_Handle2Fd(blk));
-            if (buf_fd < 0)
-            {
-                log_error("RK_MPI_MB_Handle2Fd failed!");
-                cleanup_capture_setup(video_dev_fd, buffers);
-                goto stream_thread_exit;
-            }
-            log_info("Converted memory block to file descriptor for buffer %d", i);
-            planes_buffer->m.fd = buf_fd;
-        }
-
-        bool capture_out_of_range = false;
-        for (int i = 0; i < input_buffer_count; ++i)
-        {
-            struct v4l2_buffer buf;
-            memset(&buf, 0, sizeof(buf));
-            buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-            buf.memory = V4L2_MEMORY_DMABUF;
-            buf.length = 1;
-            buf.index = i;
-            buf.m.planes = &buffers[i].plane_buffer;
-            if (ioctl(video_dev_fd, VIDIOC_QBUF, &buf) < 0)
-            {
-                int qbuf_errno = errno;
-                log_error("VIDIOC_QBUF failed: %s", strerror(qbuf_errno));
-                if (qbuf_errno == EFAULT)
-                {
-                    report_capture_out_of_range(width, height);
-                }
-                cleanup_capture_setup(video_dev_fd, buffers);
-                if (qbuf_errno == EFAULT)
-                {
-                    capture_out_of_range = true;
-                    break;
-                }
-                goto stream_thread_exit;
-            }
-            log_info("VIDIOC_QBUF successful for buffer %d", i);
-        }
-
-        if (capture_out_of_range)
-        {
-            continue;
-        }
-
-        if (ioctl(video_dev_fd, VIDIOC_STREAMON, &type) < 0)
-        {
-            log_error("VIDIOC_STREAMON failed: %s", strerror(errno));
-            cleanup_capture_setup(video_dev_fd, buffers);
-            goto stream_thread_exit;
-        }
-
-        struct v4l2_plane tmp_plane;
-
-        RK_S32 ret = venc_start(fps, width, height, capture_vir_width, capture_vir_height);
-        if (ret != RK_SUCCESS)
-        {
-            log_error("Set VENC parameters failed with %#x", ret);
-            goto cleanup;
-        }
-
-        fd_set fds;
-        struct timeval tv;
-        int r;
-        uint32_t num = 0;
-        VIDEO_FRAME_INFO_S stFrame;
-
-
-
-        while (streaming_flag)
-        {
-            FD_ZERO(&fds);
-            FD_SET(video_dev_fd, &fds);
-            tv.tv_sec = 1;
-            tv.tv_usec = 0;
-
-            r = select(video_dev_fd + 1, &fds, NULL, NULL, &tv);
-            if (r == 0)
-            {
-                log_info("select timeout");
-                break;
-            }
-            if (r == -1)
-            {
-                if (errno == EINTR)
-                {
-                    continue;
-                }
-                log_error("select in video streaming");
-                break;
-            }
-            memset(&buf, 0, sizeof(buf));
-            memset(&tmp_plane, 0, sizeof(tmp_plane));
-            buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-            buf.memory = V4L2_MEMORY_DMABUF;
-            buf.m.planes = &tmp_plane;
-            buf.length = 1;
-            if (ioctl(video_dev_fd, VIDIOC_DQBUF, &buf) < 0)
-            {
-                log_error("VIDIOC_DQBUF failed: %s", strerror(errno));
-                break;
-            }
-            log_trace("got frame, bytesused = %d", tmp_plane.bytesused);
-            memset(&stFrame, 0, sizeof(VIDEO_FRAME_INFO_S));
-            MB_BLK blk = RK_NULL;
-            blk = RK_MPI_MMZ_Fd2Handle(tmp_plane.m.fd);
-            assert(blk != RK_NULL);
-            stFrame.stVFrame.pMbBlk = blk;
-            stFrame.stVFrame.u32Width = width;
-            stFrame.stVFrame.u32Height = height;
-            
-            // Virtual width/height must match the actual V4L2 capture buffer
-            // stride, not the encoder's internal alignment.
-            stFrame.stVFrame.u32VirWidth = capture_vir_width;
-            stFrame.stVFrame.u32VirHeight = capture_vir_height;
-            
-            stFrame.stVFrame.u32TimeRef = num; // frame number
-            if (atomic_exchange(&idr_requested, false)) {
-                // The bundled RK3566 Rockit rejects bInstant=RK_TRUE
-                // (0xa0048008). Its venc_force_idr example uses RK_FALSE.
-                RK_S32 rc = RK_MPI_VENC_RequestIDR(VENC_CHANNEL, RK_FALSE);
-                if (rc != RK_SUCCESS) log_warn("RequestIDR failed: %x", rc);
-            }
-            stFrame.stVFrame.u64PTS = get_us();
-            remember_capture(&buf, stFrame.stVFrame.u64PTS);
-            stFrame.stVFrame.enPixelFormat = RK_PIXEL_FORMAT;
-            stFrame.stVFrame.u32FrameFlag |= 0;
-            stFrame.stVFrame.enCompressMode = COMPRESS_MODE_NONE;
-            bool retried = false;
-        retry_send_frame:
-            if (RK_MPI_VENC_SendFrame(VENC_CHANNEL, &stFrame, 2000) != RK_SUCCESS)
-            {
-                if (retried == true)
-                {
-                    log_error("RK_MPI_VENC_SendFrame retry failed");
-                }
-                else
-                {
-                    log_error("RK_MPI_VENC_SendFrame failed,retrying");
-                    retried = true;
-                    usleep(1000llu);
-                    goto retry_send_frame;
-                }
-            }
-
-            num++;
-
-            if (ioctl(video_dev_fd, VIDIOC_QBUF, &buf) < 0)
-                log_error("failure VIDIOC_QBUF: %s", strerror(errno));
-        }
-    cleanup:
-        log_info("cleaning up video capture device %s", VIDEO_DEV);
-        if (ioctl(video_dev_fd, VIDIOC_STREAMOFF, &type) < 0)
-        {
-            log_error("VIDIOC_STREAMOFF failed: %s", strerror(errno));
-        }
-
-        // Explicitly free V4L2 buffer queue
-        struct v4l2_requestbuffers req_free;
-        memset(&req_free, 0, sizeof(req_free));
-        req_free.count = 0;
-        req_free.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-        req_free.memory = V4L2_MEMORY_DMABUF;
-
-        if (ioctl(video_dev_fd, VIDIOC_REQBUFS, &req_free) < 0)
-        {
-            log_error("Failed to free V4L2 buffers: %s", strerror(errno));
-        }
-
-        venc_stop();
-
-        for (int i = 0; i < input_buffer_count; i++)
-        {
-            if (buffers[i].mb_blk != NULL)
-            {
-                RK_MPI_MB_ReleaseMB((buffers + i)->mb_blk);
-            }
-        }
-
-        log_info("closing video capture device %s", VIDEO_DEV);
-        close(video_dev_fd);
+    struct v4l2_requestbuffers req = {
+        .type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE,
+        .memory = V4L2_MEMORY_DMABUF,
+    };
+    if (video_ioctl(fd, VIDIOC_REQBUFS, &req) < 0)
+        video_fatal("free V4L2 buffers", errno);
+    for (unsigned i = 0; i < input_buffer_count; i++) {
+        if (!buffers[i].mb_blk) continue;
+        int rc = RK_MPI_MB_ReleaseMB(buffers[i].mb_blk);
+        if (rc != RK_SUCCESS) video_fatal("release capture buffer", rc);
     }
+}
 
-stream_thread_exit:
-    log_info("video stream thread exiting");
+static void capture_frames(int fd, const struct v4l2_pix_format_mplane *pix, unsigned *stalls)
+{
+    // V4L2's packed UYVY stride, not the encoder's internal alignment.
+    uint32_t stride = pix->plane_fmt[0].bytesperline;
+    uint32_t size = pix->plane_fmt[0].sizeimage;
+    uint32_t vir_width = stride ? stride / 2 : RK_ALIGN_2(pix->width);
+    uint32_t vir_height = stride && size % stride == 0 && size / stride >= pix->height
+                              ? size / stride : RK_ALIGN_2(pix->height);
+    venc_start(detected_fps, pix->width, pix->height, vir_width, vir_height);
 
-    set_streaming_stopped(true);
+    struct pollfd input = {.fd = fd, .events = POLLIN};
+    uint32_t num = 0;
+    while (capturing()) {
+        int rc = poll(&input, 1, 1000);
+        if (rc < 0 && errno == EINTR) continue;
+        if (rc < 0) video_fatal("poll capture", errno);
+        if (!capturing()) break;
+        if (rc == 0 || !(input.revents & POLLIN)) {
+            (*stalls)++;
+            break;
+        }
 
+        struct v4l2_plane plane = {0};
+        struct v4l2_buffer buf = {
+            .type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, .memory = V4L2_MEMORY_DMABUF,
+            .m.planes = &plane, .length = 1,
+        };
+        if (video_ioctl(fd, VIDIOC_DQBUF, &buf) < 0) {
+            if (errno == EAGAIN) continue;
+            if (errno == EIO || !capturing()) {
+                (*stalls)++;
+                break;
+            }
+            video_fatal("VIDIOC_DQBUF", errno);
+        }
+        *stalls = 0;
+        MB_BLK blk = RK_MPI_MMZ_Fd2Handle(plane.m.fd);
+        if (!blk) video_fatal("lookup capture buffer", EBADF);
+        VIDEO_FRAME_INFO_S frame = {0};
+        frame.stVFrame.pMbBlk = blk;
+        frame.stVFrame.u32Width = pix->width;
+        frame.stVFrame.u32Height = pix->height;
+        frame.stVFrame.u32VirWidth = vir_width;
+        frame.stVFrame.u32VirHeight = vir_height;
+        frame.stVFrame.u32TimeRef = num++;
+        if (atomic_exchange(&idr_requested, false)) {
+            // RK3566 Rockit rejects bInstant=RK_TRUE.
+            rc = RK_MPI_VENC_RequestIDR(VENC_CHANNEL, RK_FALSE);
+            if (rc != RK_SUCCESS) log_warn("RequestIDR failed: %x", rc);
+        }
+        frame.stVFrame.u64PTS = get_us();
+        remember_capture(&buf, frame.stVFrame.u64PTS);
+        frame.stVFrame.enPixelFormat = RK_PIXEL_FORMAT;
+        frame.stVFrame.enCompressMode = COMPRESS_MODE_NONE;
+        rc = RK_MPI_VENC_SendFrame(VENC_CHANNEL, &frame, 2000);
+        if (rc != RK_SUCCESS && capturing()) {
+            usleep(1000);
+            rc = RK_MPI_VENC_SendFrame(VENC_CHANNEL, &frame, 2000);
+            if (rc != RK_SUCCESS && capturing()) video_fatal("VENC SendFrame", rc);
+        }
+        if (video_ioctl(fd, VIDIOC_QBUF, &buf) < 0 && capturing())
+            video_fatal("VIDIOC_QBUF", errno);
+    }
+}
+
+static void *run_video_stream(void *arg)
+{
+    (void)arg;
+    unsigned stalls = 0;
+    while (stream_status == STREAM_ACTIVE) {
+        if (!detected_signal) {
+            stalls = 0;
+            usleep(10000);
+            continue;
+        }
+        int fd = open(VIDEO_DEV, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) video_fatal("open " VIDEO_DEV, errno);
+
+        enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+        struct v4l2_format fmt = {.type = type};
+        struct v4l2_pix_format_mplane *pix = &fmt.fmt.pix_mp;
+        pix->width = detected_width;
+        pix->height = detected_height;
+        pix->pixelformat = V4L2_PIXEL_FORMAT;
+        pix->field = V4L2_FIELD_ANY;
+        pix->colorspace = V4L2_COLORSPACE_REC709;
+        pix->ycbcr_enc = V4L2_YCBCR_ENC_709;
+        pix->quantization = V4L2_QUANTIZATION_LIM_RANGE;
+        pix->xfer_func = V4L2_XFER_FUNC_709;
+
+        if (video_ioctl(fd, VIDIOC_S_FMT, &fmt) < 0) {
+            int err = errno;
+            close(fd);
+            if (capturing() && ++stalls >= 3) video_fatal("VIDIOC_S_FMT", err);
+            usleep(100000);
+            continue;
+        }
+        if (pix->plane_fmt[0].sizeimage > CAPTURE_BUFFER_CAPACITY) {
+            report_capture_out_of_range(pix->width, pix->height);
+            close(fd);
+            continue;
+        }
+
+        struct buffer buffers[input_buffer_count] = {0};
+        int err = queue_buffers(fd, buffers);
+        if (err == ERANGE) {
+            report_capture_out_of_range(pix->width, pix->height);
+        } else if (err != 0) {
+            if (capturing()) video_fatal("prepare V4L2 buffers", err);
+        } else if (video_ioctl(fd, VIDIOC_STREAMON, &type) < 0) {
+            if (capturing()) video_fatal("VIDIOC_STREAMON", errno);
+        } else {
+            capture_frames(fd, pix, &stalls);
+            if (video_ioctl(fd, VIDIOC_STREAMOFF, &type) < 0)
+                video_fatal("VIDIOC_STREAMOFF", errno);
+            venc_stop();
+        }
+        release_buffers(fd, buffers);
+        close(fd);
+        if (stalls >= 3 && capturing()) video_fatal("capture", ETIMEDOUT);
+    }
     return NULL;
 }
 
-void video_shutdown()
+static void start_streaming_locked(void)
 {
-    if (should_exit == true)
-    {
-        log_info("shutting down in progress already");
-        return;
-    }
-    video_stop_streaming();
-
-    should_exit = true;
-    if (sub_dev_fd > 0)
-    {
-        shutdown(sub_dev_fd, SHUT_RDWR);
-        log_info("Closed sub_dev_fd");
-    }
-
-    if (memPool != MB_INVALID_POOLID)
-    {
-        RK_MPI_MB_DestroyPool(memPool);
-    }
-    log_info("Destroyed memory pool");
-}
-
-static int start_streaming_locked(void)
-{
-    log_info("starting video streaming");
-    if (streaming_thread != NULL)
-    {
-        return 0;
-    }
-
-    pthread_t *new_thread = malloc(sizeof(pthread_t));
-    if (new_thread == NULL)
-    {
-        return ENOMEM;
-    }
-
-    set_streaming_flag(true);
-    int result = pthread_create(new_thread, NULL, run_video_stream, NULL);
-    if (result != 0)
-    {
-        log_error("Failed to create streaming thread: %s", strerror(result));
-        set_streaming_flag(false);
-        free(new_thread);
-        return result;
-    }
-
-    // Only set streaming_thread after successful creation
-    streaming_thread = new_thread;
-    return 0;
+    if (stream_status != STREAM_IDLE) return;
+    stream_status = STREAM_ACTIVE;
+    int rc = pthread_create(&streaming_thread, NULL, run_video_stream, NULL);
+    if (rc != 0) video_fatal("create capture thread", rc);
+    video_send_format_report();
 }
 
 static void stop_streaming_locked(void)
 {
-    if (streaming_thread == NULL) {
-        log_info("video streaming already stopped");
-        return;
-    }
-
-    log_info("stopping video streaming");
-    set_streaming_flag(false);
-
-    log_info("waiting for video streaming thread to exit");
-
-    pthread_join(*streaming_thread, NULL);
-    free(streaming_thread);
-    streaming_thread = NULL;
-
-    log_info("video streaming stopped");
+    if (stream_status == STREAM_IDLE) return;
+    stream_status = STREAM_STOPPING;
+    video_send_format_report();
+    int rc = pthread_join(streaming_thread, NULL);
+    if (rc != 0) video_fatal("join capture thread", rc);
+    stream_status = STREAM_IDLE;
+    video_send_format_report();
 }
 
-uint8_t video_get_streaming_status() {
-    // streaming flag can be false when stopping streaming
-    if (streaming_flag) return 1;
-    if (!streaming_stopped) return 2;
-    return 0;
-}
-
-// Serialize HDMI format changes with the Go control path. Joining the
-// previous capture thread is the barrier; no fixed delay is required.
 int video_start_streaming(void)
 {
     pthread_mutex_lock(&lifecycle_mutex);
-    int rc = start_streaming_locked();
+    start_streaming_locked();
     pthread_mutex_unlock(&lifecycle_mutex);
-    return rc;
+    return 0;
 }
 
 void video_stop_streaming(void)
@@ -1043,102 +624,78 @@ void video_stop_streaming(void)
     pthread_mutex_unlock(&lifecycle_mutex);
 }
 
-static void video_restart_streaming(void)
+void video_shutdown(void)
 {
+    if (atomic_exchange(&should_exit, true)) return;
+    int rc = pthread_join(format_thread, NULL);
+    if (rc != 0) video_fatal("join HDMI detector", rc);
+    video_stop_streaming();
+    close(sub_dev_fd);
+    rc = RK_MPI_MB_DestroyPool(memPool);
+    if (rc != RK_SUCCESS) video_fatal("destroy capture pool", rc);
+}
+
+static void update_format(const struct v4l2_bt_timings *bt)
+{
+    double rate = hdmi_frame_rate(bt);
+    uint32_t fps = venc_nominal_fps(rate);
     pthread_mutex_lock(&lifecycle_mutex);
-    if (streaming_thread != NULL) {
-        stop_streaming_locked();
-        int rc = start_streaming_locked();
-        if (rc != 0) log_error("failed to restart capture: %s", strerror(rc));
+    bool changed = !detected_signal || bt->width != detected_width ||
+                   bt->height != detected_height || fps != detected_fps;
+    bool restart = changed && stream_status == STREAM_ACTIVE;
+    if (restart) stop_streaming_locked();
+    if (changed) {
+        detected_width = bt->width;
+        detected_height = bt->height;
+        detected_fps = fps;
+        detected_signal = true;
     }
+    video_report_format(true, NULL, bt->width, bt->height, rate);
+    if (restart) start_streaming_locked();
     pthread_mutex_unlock(&lifecycle_mutex);
 }
 
-void *run_detect_format(void *arg)
+static void *run_detect_format(void *arg)
 {
-    struct v4l2_event_subscription sub;
-    struct v4l2_event ev;
-    struct v4l2_dv_timings dv_timings;
+    (void)arg;
+    struct v4l2_event_subscription sub = {.type = V4L2_EVENT_SOURCE_CHANGE};
+    if (video_ioctl(sub_dev_fd, VIDIOC_SUBSCRIBE_EVENT, &sub) < 0)
+        video_fatal("VIDIOC_SUBSCRIBE_EVENT", errno);
 
-    memset(&sub, 0, sizeof(sub));
-    sub.type = V4L2_EVENT_SOURCE_CHANGE;
-    if (ioctl(sub_dev_fd, VIDIOC_SUBSCRIBE_EVENT, &sub) == -1)
-    {
-        log_error("cannot subscribe to event");
-        goto exit;
-    }
-
-    while (!should_exit)
-    {
-        memset(&dv_timings, 0, sizeof(dv_timings));
-        if (ioctl(sub_dev_fd, VIDIOC_QUERY_DV_TIMINGS, &dv_timings) != 0)
-        {
+    struct pollfd events = {.fd = sub_dev_fd, .events = POLLPRI};
+    while (!should_exit) {
+        struct v4l2_dv_timings timings = {0};
+        if (video_ioctl(sub_dev_fd, VIDIOC_QUERY_DV_TIMINGS, &timings) == 0) {
+            update_format(&timings.bt);
+        } else {
+            const char *error;
+            switch (errno) {
+            case ENOLINK: error = "no_signal"; break;
+            case ENOLCK: error = "no_lock"; break;
+            case ERANGE: error = "out_of_range"; break;
+            case EAGAIN: usleep(10000); continue;
+            default: video_fatal("VIDIOC_QUERY_DV_TIMINGS", errno);
+            }
             detected_signal = false;
-            if (errno == ENOLINK)
-            {
-                // No timings could be detected because no signal was found.
-                log_info("HDMI status: no signal");
-                video_report_format(false, "no_signal", 0, 0, 0);
-            }
-            else if (errno == ENOLCK)
-            {
-                // The signal was unstable and the hardware could not lock on to it.
-                log_info("HDMI status: no lock");
-                video_report_format(false, "no_lock", 0, 0, 0);
-            }
-            else if (errno == ERANGE)
-            {
-                // Timings were found, but they are out of range of the hardware capabilities.
-                log_warn("HDMI status: out of range");
-                video_report_format(false, "out_of_range", 0, 0, 0);
-            }
-            else
-            {
-                log_error("error VIDIOC_QUERY_DV_TIMINGS: %s", strerror(errno));
-                sleep(1);
-                continue;
-            }
-        }
-        else
-        {
-            log_info("Active width: %d", dv_timings.bt.width);
-            log_info("Active height: %d", dv_timings.bt.height);
-            double frames_per_second = hdmi_frame_rate(&dv_timings.bt);
-            uint32_t fps = venc_nominal_fps(frames_per_second);
-            log_info("HDMI %.3f fps, VENC nominal %u fps", frames_per_second, fps);
-
-            bool should_restart = !detected_signal || dv_timings.bt.width != detected_width ||
-                                  dv_timings.bt.height != detected_height || fps != detected_fps;
-            detected_width = dv_timings.bt.width;
-            detected_height = dv_timings.bt.height;
-            detected_fps = fps;
-            detected_signal = true;
-            video_report_format(true, NULL, detected_width, detected_height, frames_per_second);
-
-            if (should_restart) {
-                log_info("restarting video streaming due to format change");
-                video_restart_streaming();
-            }
+            video_report_format(false, error, 0, 0, 0);
         }
 
-        memset(&ev, 0, sizeof(ev));
-        if (ioctl(sub_dev_fd, VIDIOC_DQEVENT, &ev) != 0)
-        {
-            log_error("failed to VIDIOC_DQEVENT: %s", strerror(errno));
-            break;
+        // Wait for a source change, with a bounded wait for standalone shutdown.
+        while (!should_exit) {
+            int rc = poll(&events, 1, 500);
+            if (rc == 0 || (rc < 0 && errno == EINTR)) continue;
+            if (rc < 0) video_fatal("poll HDMI", errno);
+            if (!(events.revents & POLLPRI)) video_fatal("HDMI event source", EIO);
+            struct v4l2_event ev;
+            if (video_ioctl(sub_dev_fd, VIDIOC_DQEVENT, &ev) < 0) {
+                if (errno == EAGAIN) continue;
+                video_fatal("VIDIOC_DQEVENT", errno);
+            }
+            if (ev.type == V4L2_EVENT_SOURCE_CHANGE) break;
         }
-        log_info("New event of type %u", ev.type);
-        if (ev.type != V4L2_EVENT_SOURCE_CHANGE)
-        {
-            continue;
-        }
-        log_info("source change detected!");
     }
-exit:
-    close(sub_dev_fd);
     return NULL;
 }
-
 
 int video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reencode)
 {
@@ -1146,20 +703,19 @@ int video_set_rate_control(int32_t kbps, bool cbr, int32_t gop, int32_t max_reen
         (gop != 30 && gop != 60 && gop != 120 && gop != 300)) {
         return -1;
     }
-    int rc = 0;
     pthread_mutex_lock(&lifecycle_mutex);
     if (bitrate_kbps != kbps || use_cbr != cbr || gop_frames != (RK_U32)gop ||
         reencode_limit != max_reencode) {
-        bool restart = streaming_thread != NULL;
+        bool restart = stream_status == STREAM_ACTIVE;
         if (restart) stop_streaming_locked();
         bitrate_kbps = kbps;
         use_cbr = cbr;
         gop_frames = (RK_U32)gop;
         reencode_limit = max_reencode;
-        if (restart) rc = start_streaming_locked();
+        if (restart) start_streaming_locked();
     }
     pthread_mutex_unlock(&lifecycle_mutex);
-    return rc;
+    return 0;
 }
 
 int32_t video_get_bitrate_kbps(void) {
@@ -1168,18 +724,17 @@ int32_t video_get_bitrate_kbps(void) {
 
 int video_set_encoder(int32_t encoder) {
     if (encoder != 0 && encoder != 1) return -1;
-    int rc = 0;
     pthread_mutex_lock(&lifecycle_mutex);
     if (rk_encoder != encoder) {
-        bool restart = streaming_thread != NULL;
+        bool restart = stream_status == STREAM_ACTIVE;
         if (restart) stop_streaming_locked();
         rk_encoder = encoder;
-        if (restart) rc = start_streaming_locked();
+        if (restart) start_streaming_locked();
     }
     pthread_mutex_unlock(&lifecycle_mutex);
-    return rc;
+    return 0;
 }
 
-int32_t video_get_encoder() {
+int32_t video_get_encoder(void) {
     return rk_encoder;
 }
