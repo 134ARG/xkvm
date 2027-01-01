@@ -31,34 +31,35 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
   const videoElm = useRef<HTMLVideoElement>(null);
   const fullscreenContainerRef = useRef<HTMLDivElement>(null);
   const videoFrameRef = useRef<HTMLDivElement>(null);
-  const [videoElement, setLocalVideoElement] = useState<HTMLVideoElement | null>(null);
+  const videoElement = useVideoStore(s => s.videoElement);
   const [casFrameSize, setCasFrameSize] = useState({ width: 0, height: 0 });
   const [casReadyElement, setCasReadyElement] = useState<HTMLVideoElement | null>(null);
-  const { mediaStream, peerConnectionState } = useRTCStore();
+  const mediaStream = useRTCStore(s => s.mediaStream);
+  const peerConnectionState = useRTCStore(s => s.peerConnectionState);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPointerLockActive, setIsPointerLockActive] = useState(false);
   const nativePointerLockActiveRef = useRef(false);
   const [isKeyboardLockActive, setIsKeyboardLockActive] = useState(false);
 
   // Store hooks
-  const settings = useSettingsStore();
   const { handleKeyPress, resetKeyboardState } = useKeyboard();
   const {
     setClientSize: setVideoClientSize,
     setSize: setVideoSize,
-    width: videoWidth,
-    height: videoHeight,
-    hdmiState,
-    helper,
     setVideoElement,
-  } = useVideoStore();
-
-  // Video enhancement settings
-  const { videoSaturation, videoBrightness, videoContrast, videoSharpness } = useSettingsStore();
+  } = useVideoStore.getState();
+  const videoWidth = useVideoStore(s => s.width);
+  const videoHeight = useVideoStore(s => s.height);
+  const hdmiState = useVideoStore(s => s.hdmiState);
+  const helper = useVideoStore(s => s.helper);
+  const mouseMode = useSettingsStore(s => s.mouseMode);
+  const isCursorHidden = useSettingsStore(s => s.isCursorHidden);
+  const casResolution = useSettingsStore(s => s.casResolution);
+  const videoSaturation = useSettingsStore(s => s.videoSaturation);
+  const videoBrightness = useSettingsStore(s => s.videoBrightness);
+  const videoContrast = useSettingsStore(s => s.videoContrast);
+  const videoSharpness = useSettingsStore(s => s.videoSharpness);
   const isCasEnabled = videoSharpness > 0;
-
-  // RTC related states
-  const { peerConnection } = useRTCStore();
 
   // HDMI and UI states
   const hdmiError =
@@ -77,7 +78,6 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
   const handleResize = useCallback(
     ({ width, height }: { width: number | undefined; height: number | undefined }) => {
       if (!videoElm.current) return;
-      // Do something with width and height, e.g.:
       setVideoClientSize(width || 0, height || 0);
       setVideoSize(videoElm.current.videoWidth, videoElm.current.videoHeight);
     },
@@ -143,23 +143,21 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
   const setVideoNode = useCallback(
     (element: HTMLVideoElement | null) => {
       videoElm.current = element;
-      setLocalVideoElement(element);
       setVideoElement(element);
-      if (element) {
-        if (mediaStream && element.srcObject !== mediaStream) element.srcObject = mediaStream;
-        updateVideoSizeStore(element);
-      }
     },
-    [mediaStream, setVideoElement, updateVideoSizeStore],
+    [setVideoElement],
   );
 
-  // On mount, get the video size
-  useEffect(
-    function updateVideoSizeOnMount() {
-      if (videoElm.current) updateVideoSizeStore(videoElm.current);
-    },
-    [updateVideoSizeStore],
-  );
+  useEffect(() => {
+    if (!videoElement) return;
+    setIsPlaying(false);
+    setCasReadyElement(null);
+    videoElement.srcObject = mediaStream;
+    updateVideoSizeStore(videoElement);
+    return () => {
+      videoElement.srcObject = null;
+    };
+  }, [videoElement, mediaStream, updateVideoSizeStore]);
 
   useEffect(
     function updateCasFrameOnLayoutChange() {
@@ -262,7 +260,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
 
       if (
         !isPointerLockAvailable ||
-        settings.mouseMode !== "relative" ||
+        mouseMode !== "relative" ||
         document.pointerLockElement ||
         nativePointerLockActiveRef.current
       )
@@ -286,7 +284,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
         console.warn("Pointer lock request failed", error);
       }
     },
-    [setNativeCursorLock, settings.mouseMode],
+    [setNativeCursorLock, mouseMode],
   );
 
   const requestKeyboardLock = useCallback(async () => {
@@ -367,7 +365,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
         if (nativePointerLockActiveRef.current) void setNativeCursorLock(false, reason);
       };
 
-      if (settings.mouseMode !== "relative") {
+      if (mouseMode !== "relative") {
         releaseNativePointerLock("mouse mode changed");
         return;
       }
@@ -394,7 +392,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
         releaseNativePointerLock("cleanup");
       };
     },
-    [setNativeCursorLock, settings.mouseMode],
+    [setNativeCursorLock, mouseMode],
   );
 
   // setup to release the keyboard lock anytime the fullscreen ends
@@ -534,60 +532,6 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
     [handleKeyPress, isWindowsClient],
   );
 
-  const videoKeyUpHandler = useCallback((e: KeyboardEvent) => {
-    if (!videoElm.current) return;
-
-    // In fullscreen mode in chrome & safari, the space key is used to pause/play the video
-    // there is no way to prevent this, so we need to simply force play the video when it's paused.
-    // Fix only works in chrome based browsers.
-    if (e.code === "Space") {
-      if (videoElm.current.paused) {
-        console.debug("Force playing video");
-        videoElm.current.play();
-      }
-    }
-  }, []);
-
-  const addStreamToVideoElm = useCallback(
-    (mediaStream: MediaStream) => {
-      if (!videoElm.current) return;
-      const videoElmRefValue = videoElm.current;
-      if (videoElmRefValue.srcObject !== mediaStream) videoElmRefValue.srcObject = mediaStream;
-      updateVideoSizeStore(videoElmRefValue);
-    },
-    [updateVideoSizeStore],
-  );
-
-  useEffect(
-    function updateVideoStreamOnNewTrack() {
-      if (!peerConnection) return;
-      const abortController = new AbortController();
-      const signal = abortController.signal;
-
-      peerConnection.addEventListener(
-        "track",
-        (e: RTCTrackEvent) => {
-          addStreamToVideoElm(e.streams[0]);
-        },
-        { signal },
-      );
-
-      return () => {
-        abortController.abort();
-      };
-    },
-    [addStreamToVideoElm, peerConnection],
-  );
-
-  useEffect(
-    function updateVideoStream() {
-      if (!mediaStream) return;
-      // We set the as early as possible
-      addStreamToVideoElm(mediaStream);
-    },
-    [addStreamToVideoElm, mediaStream],
-  );
-
   // Setup Keyboard Events
   useEffect(
     function setupKeyboardEvents() {
@@ -607,47 +551,16 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
     [keyDownHandler, keyUpHandler, resetKeyboardState],
   );
 
-  // Setup Video Event Listeners
-  useEffect(
-    function setupVideoEventListeners() {
-      const videoElmRefValue = videoElm.current;
-      if (!videoElmRefValue) return;
-
-      const abortController = new AbortController();
-      const signal = abortController.signal;
-
-      // To prevent the video from being paused when the user presses a space in fullscreen mode
-      videoElmRefValue.addEventListener("keyup", videoKeyUpHandler, { signal });
-
-      // We need to know when the video is playing to update state and video size
-      videoElmRefValue.addEventListener("playing", onVideoPlaying, { signal });
-
-      return () => {
-        abortController.abort();
-      };
-    },
-    [onVideoPlaying, videoKeyUpHandler],
-  );
-
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  const hasNoAutoPlayPermissions = useMemo(() => {
-    if (peerConnection?.connectionState !== "connected") return false;
-    if (isPlaying) return false;
-    if (hdmiError) return false;
-    if (videoHeight === 0 || videoWidth === 0) return false;
-    return true;
-  }, [hdmiError, isPlaying, peerConnection?.connectionState, videoHeight, videoWidth]);
-
-  const showPointerLockBar = useMemo(() => {
-    if (settings.mouseMode !== "relative") return false;
-    if (!isPointerLockAvailable) return false;
-    if (isPointerLockActive) return false;
-    if (isVideoLoading) return false;
-    if (!isPlaying) return false;
-    if (videoHeight === 0 || videoWidth === 0) return false;
-    return true;
-  }, [isPlaying, isPointerLockActive, isVideoLoading, settings.mouseMode, videoHeight, videoWidth]);
+  const hasSize = videoHeight > 0 && videoWidth > 0;
+  const hasNoAutoPlayPermissions =
+    peerConnectionState === "connected" && !isPlaying && !hdmiError && hasSize;
+  const showPointerLockBar =
+    mouseMode === "relative" &&
+    isPointerLockAvailable &&
+    !isPointerLockActive &&
+    isPlaying &&
+    !hdmiError &&
+    hasSize;
 
   // Conditionally set the filter style so we don't fallback to software rendering if these values are default of 1.0
   const videoStyle = useMemo(() => {
@@ -664,14 +577,14 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
     <div className="grid h-full w-full grid-rows-(--grid-layout)">
       <div className="flex min-h-[39.5px] flex-col">
         <div className="flex flex-col">
-          <fieldset disabled={peerConnection?.connectionState !== "connected"} className="contents">
+          <fieldset disabled={peerConnectionState !== "connected"} className="contents">
             <Actionbar requestFullscreen={requestFullscreen} />
             <MacroBar />
           </fieldset>
         </div>
       </div>
 
-      <div ref={containerRef} className="h-full overflow-hidden">
+      <div className="h-full overflow-hidden">
         <div className="relative h-full">
           <div
             className={cx(
@@ -706,7 +619,11 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
                           controls={false}
                           onResize={e => updateVideoSizeStore(e.currentTarget)}
                           onPlaying={onVideoPlaying}
-                          onPlay={onVideoPlaying}
+                          onKeyUp={event => {
+                            // Chrome can pause the video on Space in fullscreen.
+                            if (event.code === "Space" && event.currentTarget.paused)
+                              void event.currentTarget.play();
+                          }}
                           muted
                           playsInline
                           disablePictureInPicture
@@ -715,7 +632,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
                           className={cx(
                             "h-full w-full object-contain transition-all duration-1000",
                             {
-                              "cursor-none": settings.isCursorHidden,
+                              "cursor-none": isCursorHidden,
                               "opacity-0!":
                                 isVideoLoading ||
                                 isCasActive ||
@@ -730,9 +647,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
                         {canRenderCas && (
                           <VideoCasCanvas
                             video={videoElement}
-                            displaySize={
-                              settings.casResolution === "display" ? casFrameSize : undefined
-                            }
+                            displaySize={casResolution === "display" ? casFrameSize : undefined}
                             sharpness={videoSharpness}
                             saturation={videoSaturation}
                             brightness={videoBrightness}
@@ -742,7 +657,7 @@ export default function WebRTCVideo({ hasConnectionIssues }: { hasConnectionIssu
                           />
                         )}
                       </div>
-                      {peerConnection?.connectionState == "connected" && !hasConnectionIssues && (
+                      {peerConnectionState === "connected" && !hasConnectionIssues && (
                         <div
                           style={{ animationDuration: "500ms" }}
                           className="pointer-events-none absolute inset-0 flex animate-slideUpFade items-center justify-center"

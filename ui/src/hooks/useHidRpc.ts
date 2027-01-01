@@ -31,67 +31,39 @@ const HANDSHAKE_TIMEOUT = 30 * 1000; // 30 seconds
 const HANDSHAKE_MAX_ATTEMPTS = 10;
 const logger = new Logger({ name: "hidrpc" });
 
-export function doRpcHidHandshake(
-  rpcHidChannel: RTCDataChannel,
-  setRpcHidProtocolVersion: (version: number | null) => void,
-) {
+// Called once on open. The peer may still be waiting for its control
+// channel, so retry the handshake only while this is the current channel.
+export function bindHidChannel(channel: RTCDataChannel) {
+  useRTCStore.setState({ rpcHidChannel: channel, rpcHidProtocolVersion: null });
+  const started = Date.now();
+  const hello = new HandshakeMessage(HID_RPC_VERSION).marshal();
   let attempts = 0;
-  let lastConnectedTime: Date | undefined;
-  let lastSendTime: Date | undefined;
-  let handshakeCompleted = false;
-  let handshakeInterval: ReturnType<typeof setInterval> | null = null;
-
-  const shouldGiveUp = () => {
-    if (attempts > HANDSHAKE_MAX_ATTEMPTS) {
-      logger.error(`Failed to send handshake message after ${HANDSHAKE_MAX_ATTEMPTS} attempts`);
-      return true;
+  let timer: number;
+  function handshake() {
+    const rtc = useRTCStore.getState();
+    if (
+      rtc.rpcHidChannel !== channel ||
+      channel.readyState !== "open" ||
+      rtc.rpcHidProtocolVersion !== null
+    )
+      return;
+    if (attempts >= HANDSHAKE_MAX_ATTEMPTS || Date.now() - started > HANDSHAKE_TIMEOUT) {
+      logger.error("HID handshake timed out");
+      return;
     }
-
-    const timeSinceConnected = lastConnectedTime ? Date.now() - lastConnectedTime.getTime() : 0;
-    if (timeSinceConnected > HANDSHAKE_TIMEOUT) {
-      logger.error(`Handshake timed out after ${timeSinceConnected}ms`);
-      return true;
-    }
-
-    return false;
-  };
-
-  const sendHandshake = (initial: boolean) => {
-    if (handshakeCompleted) return;
-
     attempts++;
-    lastSendTime = new Date();
-
-    if (!initial && shouldGiveUp()) {
-      if (handshakeInterval) {
-        clearInterval(handshakeInterval);
-        handshakeInterval = null;
-      }
-      return;
-    }
-
-    let data: Uint8Array | undefined;
     try {
-      const message = new HandshakeMessage(HID_RPC_VERSION);
-      data = message.marshal();
-    } catch (e) {
-      logger.error("Failed to marshal message", e);
-      return;
+      channel.send(hello as Uint8Array<ArrayBuffer>);
+    } catch (error) {
+      logger.warn("Failed to send HID handshake", error);
     }
-    if (!data) return;
-    rpcHidChannel.send(data as unknown as ArrayBuffer);
-
-    if (initial) {
-      handshakeInterval = setInterval(() => {
-        sendHandshake(false);
-      }, 1000);
-    }
-  };
+    timer = window.setTimeout(handshake, 1000);
+  }
 
   // One decoder per channel, independent of how many controls mount useKeyboard.
   const onMessage = (ev: MessageEvent) => {
     const rtc = useRTCStore.getState();
-    if (rtc.rpcHidChannel !== rpcHidChannel || typeof ev.data === "string") return;
+    if (rtc.rpcHidChannel !== channel || typeof ev.data === "string") return;
     let message: RpcMessage | undefined;
     try {
       message = unmarshalHidRpcMessage(new Uint8Array(ev.data));
@@ -100,7 +72,7 @@ export function doRpcHidHandshake(
       return;
     }
     if (!(message instanceof HandshakeMessage)) {
-      if (rtc.hidRpcDisabled || !handshakeCompleted) return;
+      if (rtc.hidRpcDisabled || rtc.rpcHidProtocolVersion === null) return;
       const hid = useHidStore.getState();
       if (message instanceof KeysDownStateMessage) hid.setKeysDownState(message.keysDownState);
       if (message instanceof KeyboardLedStateMessage)
@@ -109,78 +81,24 @@ export function doRpcHidHandshake(
         hid.setPasteModeEnabled(message.state);
       return;
     }
-    if (handshakeCompleted) return;
-    if (!message.version) {
-      logger.error("Received handshake message without version", message);
+    if (rtc.rpcHidProtocolVersion !== null) return;
+    if (!message.version || message.version > HID_RPC_VERSION) {
+      logger.error("Unsupported HID protocol version", message);
       return;
     }
-
-    if (message.version > HID_RPC_VERSION) {
-      // we assume that the UI is always using the latest version of the HID RPC protocol
-      // so we can't support this
-      // TODO: use capabilities to determine rather than version number
-      logger.error("Server is using a newer version than the client", message);
-      return;
-    }
-
-    setRpcHidProtocolVersion(message.version);
-
-    const timeUsed = lastSendTime ? Date.now() - lastSendTime.getTime() : 0;
-    logger.info(
-      `Handshake completed in ${timeUsed}ms after ${attempts} attempts (Version: ${message.version} / ${HID_RPC_VERSION})`,
-    );
-
-    lastButtons.delete(rpcHidChannel);
-    resetHandshake({ completed: true });
+    window.clearTimeout(timer);
+    useRTCStore.setState({ rpcHidProtocolVersion: message.version });
   };
 
-  const resetHandshake = ({
-    lastConnectedTime: newLastConnectedTime,
-    completed,
-  }: {
-    lastConnectedTime?: Date | undefined;
-    completed?: boolean;
-  }) => {
-    if (newLastConnectedTime) lastConnectedTime = newLastConnectedTime;
-    lastSendTime = undefined;
-    attempts = 0;
-    if (completed !== undefined) handshakeCompleted = completed;
-    if (handshakeInterval) {
-      clearInterval(handshakeInterval);
-      handshakeInterval = null;
-    }
+  channel.onmessage = onMessage;
+  channel.onclose = () => {
+    window.clearTimeout(timer);
+    channel.onmessage = null;
+    if (useRTCStore.getState().rpcHidChannel !== channel) return;
+    useRTCStore.setState({ rpcHidProtocolVersion: null, rpcHidChannel: null });
+    useHidStore.getState().setPasteModeEnabled(false);
   };
-
-  const onConnected = () => {
-    if (useRTCStore.getState().rpcHidChannel !== rpcHidChannel) return;
-    const hid = useHidStore.getState();
-    if (hid.isPasteInProgress) hid.setPasteModeEnabled(false);
-    resetHandshake({ lastConnectedTime: new Date() });
-    logger.info("Channel connected");
-
-    rpcHidChannel.addEventListener("message", onMessage);
-    sendHandshake(true);
-  };
-
-  const onClose = () => {
-    resetHandshake({ lastConnectedTime: undefined, completed: false });
-
-    logger.info("Channel closed");
-    if (useRTCStore.getState().rpcHidChannel === rpcHidChannel) {
-      setRpcHidProtocolVersion(null);
-      useHidStore.getState().setPasteModeEnabled(false);
-    }
-
-    rpcHidChannel.removeEventListener("message", onMessage);
-  };
-
-  rpcHidChannel.addEventListener("open", onConnected);
-  rpcHidChannel.addEventListener("close", onClose);
-
-  // handle case where channel is already open when the hook is mounted
-  if (rpcHidChannel.readyState === "open") {
-    onConnected();
-  }
+  handshake();
 }
 
 export function useHidRpc() {
@@ -189,14 +107,9 @@ export function useHidRpc() {
   const rpcHidProtocolVersion = useRTCStore(s => s.rpcHidProtocolVersion);
   const hidRpcDisabled = useRTCStore(s => s.hidRpcDisabled);
 
-  const rpcHidReady = useMemo(() => {
-    if (hidRpcDisabled) return false;
-    return rpcHidChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
-  }, [rpcHidChannel, rpcHidProtocolVersion, hidRpcDisabled]);
-
-  const rpcHidUnreliableReady = useMemo(() => {
-    return rpcHidUnreliableChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
-  }, [rpcHidProtocolVersion, rpcHidUnreliableChannel?.readyState]);
+  const rpcHidReady =
+    !hidRpcDisabled && rpcHidChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
+  const rpcHidUnreliableReady = rpcHidReady && rpcHidUnreliableChannel?.readyState === "open";
 
   const rpcHidStatus = useMemo(() => {
     if (hidRpcDisabled) return "disabled";

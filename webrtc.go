@@ -357,7 +357,7 @@ func newSession(logger *zerolog.Logger, videoCodec int32) (*Session, error) {
 		scopedLogger.Info().Str("label", d.Label()).Uint16("id", *d.ID()).Msg("New DataChannel")
 
 		switch d.Label() {
-		case "hidrpc", "hidrpc-unreliable-ordered", "hidrpc-unreliable-nonordered":
+		case "hidrpc", "hidrpc-unreliable-ordered":
 			if d.Label() == "hidrpc" {
 				session.HidChannel.Store(d)
 			}

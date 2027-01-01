@@ -15,18 +15,22 @@ import notifications from "@/notifications";
 import VideoPipelineStats from "./VideoPipelineStats";
 import { receiverStats, type ReceiverStats } from "./videoStats";
 
-export default function ConnectionStatsSidebar() {
-  const { sidebarView, setSidebarView } = useUiStore();
-  const {
-    mediaStream,
-    peerConnection,
-    inboundRtpStats: inboundVideoRtpStats,
-    appendInboundRtpStats: appendInboundVideoRtpStats,
-    candidatePairStats: iceCandidatePairStats,
-    appendCandidatePairStats,
-    appendDiskDataChannelStats,
-  } = useRTCStore();
+// Charts sample at one-second resolution, independently of the receiver's
+// half-second deltas. Keep their bounded history local to this panel.
+function appendSample<T extends { timestamp: number }>(history: Map<number, T>, sample: T) {
+  const next = new Map(history);
+  next.set(Math.floor(sample.timestamp / 1000), sample);
+  if (next.size > 130) next.delete(next.keys().next().value!);
+  return next;
+}
 
+export default function ConnectionStatsSidebar() {
+  const sidebarView = useUiStore(s => s.sidebarView);
+  const setSidebarView = useUiStore(s => s.setSidebarView);
+  const peerConnection = useRTCStore(s => s.peerConnection);
+  const mediaStream = useRTCStore(s => s.mediaStream);
+  const [inboundVideoRtpStats, setInbound] = useState(new Map<number, RTCInboundRtpStreamStats>());
+  const [iceCandidatePairStats, setPairs] = useState(new Map<number, RTCIceCandidatePairStats>());
   const [remoteIPAddress, setRemoteIPAddress] = useState<string | null>(null);
 
   const [receiver, setReceiver] = useState<ReceiverStats>();
@@ -35,6 +39,8 @@ export default function ConnectionStatsSidebar() {
 
   useEffect(() => {
     previous.current = undefined;
+    setInbound(new Map());
+    setPairs(new Map());
     setReceiver(undefined);
     setRemoteIPAddress(null);
   }, [peerConnection, mediaStream]);
@@ -65,7 +71,7 @@ export default function ConnectionStatsSidebar() {
               r => r.type === "candidate-pair" && r.nominated && r.state === "succeeded",
             );
         if (pair) {
-          appendCandidatePairStats(pair);
+          setPairs(prev => appendSample(prev, pair));
           const remote = stats.get(pair.remoteCandidateId);
           setRemoteIPAddress(remote?.address ?? null);
         }
@@ -76,7 +82,7 @@ export default function ConnectionStatsSidebar() {
             (!r.trackIdentifier || r.trackIdentifier === videoTrack.id),
         );
         if (inbound) {
-          appendInboundVideoRtpStats(inbound);
+          setInbound(prev => appendSample(prev, inbound));
           setReceiver(
             receiverStats(previous.current, inbound, stats.get(inbound.codecId)?.mimeType),
           );
@@ -84,10 +90,6 @@ export default function ConnectionStatsSidebar() {
           setReceiver(undefined);
         }
         previous.current = inbound;
-        for (const report of reports) {
-          if (report.type === "data-channel" && report.label === "disk")
-            appendDiskDataChannelStats(report);
-        }
       } catch (error) {
         console.debug("WebRTC stats unavailable", error);
       } finally {
@@ -141,7 +143,7 @@ export default function ConnectionStatsSidebar() {
         <div className="space-y-4">
           {sidebarView === "connection-stats" && (
             <div className="space-y-8">
-              <VideoPipelineStats receiver={receiver} />
+              <VideoPipelineStats key={mediaStream?.id} receiver={receiver} />
               {/* Connection Group */}
               <div className="space-y-3">
                 <SettingsSectionHeader

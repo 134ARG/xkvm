@@ -4,25 +4,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { CasResolution } from "@/video/layout";
 import type { BufferStatus } from "@/video/buffer";
 import { MAX_STEPS_PER_MACRO, MAX_TOTAL_MACROS, MAX_KEYS_PER_STEP } from "@/constants/macros";
-import { JsonRpcClient } from "@/utils/jsonrpc";
-
-// Utility function to append stats to a Map
-const appendStatToMap = <T extends { timestamp: number }>(
-  stat: T,
-  prevMap: Map<number, T>,
-  maxEntries = 130,
-): Map<number, T> => {
-  if (prevMap.size > maxEntries) {
-    const firstKey = prevMap.keys().next().value;
-    if (firstKey !== undefined) {
-      prevMap.delete(firstKey);
-    }
-  }
-
-  const date = Math.floor(stat.timestamp / 1000);
-  const newStat = { ...prevMap.get(date), ...stat };
-  return new Map(prevMap).set(date, newStat);
-};
+import { JsonRpcClient, RpcMethodNotFound } from "@/utils/jsonrpc";
 
 // Constants and types
 export type AvailableSidebarViews = "connection-stats";
@@ -70,129 +52,28 @@ export const useUiStore = create<UIState>(set => ({
     set({ isAttachedVirtualKeyboardVisible: enabled }),
 }));
 
-export interface RTCState {
+interface RTCState {
   peerConnection: RTCPeerConnection | null;
-  setPeerConnection: (pc: RTCState["peerConnection"]) => void;
-
-  setRpcDataChannel: (channel: RTCDataChannel | null) => void;
-  rpcDataChannel: RTCDataChannel | null;
-
-  hidRpcDisabled: boolean;
-  setHidRpcDisabled: (disabled: boolean) => void;
-
-  rpcHidProtocolVersion: number | null;
-  setRpcHidProtocolVersion: (version: number | null) => void;
-
-  rpcHidChannel: RTCDataChannel | null;
-  setRpcHidChannel: (channel: RTCDataChannel) => void;
-
-  rpcHidUnreliableChannel: RTCDataChannel | null;
-  setRpcHidUnreliableChannel: (channel: RTCDataChannel) => void;
-
-  rpcHidUnreliableNonOrderedChannel: RTCDataChannel | null;
-  setRpcHidUnreliableNonOrderedChannel: (channel: RTCDataChannel) => void;
-
   peerConnectionState: RTCPeerConnectionState | null;
-  setPeerConnectionState: (state: RTCPeerConnectionState) => void;
-
+  rpcDataChannel: RTCDataChannel | null;
+  hidRpcDisabled: boolean;
+  rpcHidProtocolVersion: number | null;
+  rpcHidChannel: RTCDataChannel | null;
+  rpcHidUnreliableChannel: RTCDataChannel | null;
   bufferStatus: BufferStatus;
-  transceiver: RTCRtpTransceiver | null;
-  setTransceiver: (transceiver: RTCRtpTransceiver) => void;
-
   mediaStream: MediaStream | null;
-  setMediaStream: (stream: MediaStream) => void;
-
-  videoStreamStats: RTCInboundRtpStreamStats | null;
-  appendVideoStreamStats: (stats: RTCInboundRtpStreamStats) => void;
-  videoStreamStatsHistory: Map<number, RTCInboundRtpStreamStats>;
-
-  inboundRtpStats: Map<number, RTCInboundRtpStreamStats>;
-  appendInboundRtpStats: (stats: RTCInboundRtpStreamStats) => void;
-  clearInboundRtpStats: () => void;
-
-  candidatePairStats: Map<number, RTCIceCandidatePairStats>;
-  appendCandidatePairStats: (stats: RTCIceCandidatePairStats) => void;
-  clearCandidatePairStats: () => void;
-
-  // Disk data channel stats type doesn't exist as of today
-  diskDataChannelStats: Map<number, RTCDataChannelStats>;
-  appendDiskDataChannelStats: (stats: RTCDataChannelStats) => void;
 }
 
-export const useRTCStore = create<RTCState>(set => ({
+export const useRTCStore = create<RTCState>(() => ({
   peerConnection: null,
-  setPeerConnection: (pc: RTCState["peerConnection"]) =>
-    set(state =>
-      state.peerConnection === pc
-        ? state
-        : {
-            peerConnection: pc,
-            mediaStream: null,
-            transceiver: null,
-            hidRpcDisabled: false,
-            rpcHidChannel: null,
-            rpcHidProtocolVersion: null,
-            rpcHidUnreliableChannel: null,
-            rpcHidUnreliableNonOrderedChannel: null,
-            rpcDataChannel: null,
-          },
-    ),
-
-  rpcDataChannel: null,
-  setRpcDataChannel: channel => set({ rpcDataChannel: channel }),
-
-  hidRpcDisabled: false,
-  setHidRpcDisabled: disabled => set({ hidRpcDisabled: disabled }),
-
-  rpcHidProtocolVersion: null,
-  setRpcHidProtocolVersion: version => set({ rpcHidProtocolVersion: version }),
-
-  rpcHidChannel: null,
-  setRpcHidChannel: channel => set({ rpcHidChannel: channel, rpcHidProtocolVersion: null }),
-
-  rpcHidUnreliableChannel: null,
-  setRpcHidUnreliableChannel: channel => set({ rpcHidUnreliableChannel: channel }),
-
-  rpcHidUnreliableNonOrderedChannel: null,
-  setRpcHidUnreliableNonOrderedChannel: channel =>
-    set({ rpcHidUnreliableNonOrderedChannel: channel }),
-
-  bufferStatus: "unsupported",
-  transceiver: null,
-  setTransceiver: transceiver => set({ transceiver }),
-
   peerConnectionState: null,
-  setPeerConnectionState: state => set({ peerConnectionState: state }),
-
+  rpcDataChannel: null,
+  hidRpcDisabled: false,
+  rpcHidProtocolVersion: null,
+  rpcHidChannel: null,
+  rpcHidUnreliableChannel: null,
+  bufferStatus: "unsupported",
   mediaStream: null,
-  setMediaStream: stream => set({ mediaStream: stream }),
-
-  videoStreamStats: null,
-  appendVideoStreamStats: stats => set({ videoStreamStats: stats }),
-  videoStreamStatsHistory: new Map(),
-
-  inboundRtpStats: new Map(),
-  appendInboundRtpStats: stats => {
-    set(prevState => ({
-      inboundRtpStats: appendStatToMap(stats, prevState.inboundRtpStats),
-    }));
-  },
-  clearInboundRtpStats: () => set({ inboundRtpStats: new Map() }),
-
-  candidatePairStats: new Map(),
-  appendCandidatePairStats: stats => {
-    set(prevState => ({
-      candidatePairStats: appendStatToMap(stats, prevState.candidatePairStats),
-    }));
-  },
-  clearCandidatePairStats: () => set({ candidatePairStats: new Map() }),
-
-  diskDataChannelStats: new Map(),
-  appendDiskDataChannelStats: stats => {
-    set(prevState => ({
-      diskDataChannelStats: appendStatToMap(stats, prevState.diskDataChannelStats),
-    }));
-  },
 }));
 
 export interface MouseMove {
@@ -550,25 +431,74 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
 
 // Bind synchronously when the channel opens so initial device events are not
 // lost while React is rendering, even when no component is awaiting a reply.
-export const rpc = new JsonRpcClient(() => useRTCStore.getState().setRpcDataChannel(null));
+export const rpc = new JsonRpcClient(() => useRTCStore.setState({ rpcDataChannel: null }));
 
 export function refreshUSBStatus() {
   const channel = useRTCStore.getState().rpcDataChannel;
   if (!channel) return;
+  const previous = useHidStore.getState().usbStatus;
   rpc.send(channel, "getUsbStatus", {}, response => {
-    if ("result" in response && useRTCStore.getState().rpcDataChannel === channel)
+    if (
+      "result" in response &&
+      useRTCStore.getState().rpcDataChannel === channel &&
+      useHidStore.getState().usbStatus === previous
+    )
       useHidStore.setState({ usbStatus: response.result as USBStatus });
   });
 }
 
-rpc.subscribe(event => {
-  if (event.method === "usbStatus") useHidStore.setState({ usbStatus: event.params as USBStatus });
+rpc.subscribe(({ method, params }) => {
+  switch (method) {
+    case "usbStatus":
+      useHidStore.setState({ usbStatus: params as USBStatus });
+      break;
+    case "videoInputState":
+      useVideoStore.getState().setHdmiState(params as HdmiState);
+      break;
+    case "keyboardLedState":
+      useHidStore.getState().setKeyboardLedState(params as KeyboardLedState);
+      break;
+    case "keysDownState":
+      useHidStore.getState().setKeysDownState(params as KeysDownState);
+      break;
+  }
 });
 
 useRTCStore.subscribe((state, previous) => {
-  if (state.rpcDataChannel === previous.rpcDataChannel) return;
-  rpc.setChannel(state.rpcDataChannel);
+  if (state.peerConnection !== previous.peerConnection) {
+    const { keyboardLedState, keysDownState } = useHidStore.getInitialState();
+    useHidStore.setState({ keyboardLedState, keysDownState, isPasteInProgress: false });
+  }
+  const channel = state.rpcDataChannel;
+  if (channel === previous.rpcDataChannel) return;
+  rpc.setChannel(channel);
   useHidStore.setState({ usbStatus: null });
-  refreshUSBStatus();
   useVideoStore.getState().setHdmiState({ ready: false });
+  if (!channel) return;
+
+  // A newer live event or a replacement channel wins over initial replies.
+  const current = () => useRTCStore.getState().rpcDataChannel === channel;
+  const video = useVideoStore.getState();
+  const hid = useHidStore.getState();
+  refreshUSBStatus();
+  rpc.send(channel, "getVideoState", {}, resp => {
+    if (current() && "result" in resp && useVideoStore.getState().helper === video.helper)
+      video.setHdmiState(resp.result as HdmiState);
+  });
+  rpc.send(channel, "getKeyboardLedState", {}, resp => {
+    if (
+      current() &&
+      "result" in resp &&
+      useHidStore.getState().keyboardLedState === hid.keyboardLedState
+    )
+      hid.setKeyboardLedState(resp.result as KeyboardLedState);
+  });
+  rpc.send(channel, "getKeyDownState", {}, resp => {
+    if (!current()) return;
+    if ("error" in resp) {
+      if (resp.error.code === RpcMethodNotFound) useRTCStore.setState({ hidRpcDisabled: true });
+    } else if (useHidStore.getState().keysDownState === hid.keysDownState) {
+      hid.setKeysDownState(resp.result as KeysDownState);
+    }
+  });
 });
